@@ -142,12 +142,12 @@ public class XmlParser implements Parser {
                     document = htmlMode ?
                             visitor.visitHtmlDocument(parser.htmlDocument()) :
                             visitor.visitDocument(parser.document());
-                } catch (XmlParserVisitor.ContentOutsideRootException e) {
+                } catch (XmlParserVisitor.ContentOutsideRootException | XmlParserVisitor.TemplatedStartTagException e) {
                     if (!htmlMode) {
                         throw e;
                     }
-                    // An HTML page with markup that closes no open element stays editable as text, marked so that it
-                    // is still reported as not parsed as markup
+                    // An HTML page with markup that closes no open element, or with template syntax that breaks a
+                    // start tag, stays editable as text, marked so that it is still reported as not parsed as markup
                     PlainText text = PlainText.builder()
                             .sourcePath(path)
                             .charsetName(is.getCharset().name())
