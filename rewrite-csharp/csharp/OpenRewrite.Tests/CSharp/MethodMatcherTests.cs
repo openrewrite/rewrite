@@ -412,24 +412,30 @@ public class MethodMatcherTests
     }
 
     [Fact]
-    public void NameOnlyFallbackMatchesVerbatimInvocationName()
+    public void DoesNotMatchCallWithoutType()
     {
-        var mm = new MethodMatcher("* event(..)");
-        var mi = new MethodInvocation(
-            Guid.NewGuid(), OpenRewrite.Core.Space.Empty, OpenRewrite.Core.Markers.Empty,
-            null, TestHelpers.MakeId("@event"), null,
-            new JContainer<Expression>(OpenRewrite.Core.Space.Empty, [], OpenRewrite.Core.Markers.Empty),
-            null);
-        Assert.True(mm.Matches(mi));
+        var calls = new List<MethodInvocation>();
+        new CallCollector(calls).Visit(new CSharpParser().Parse("class C { void M() { d.Delete(); } }"), 0);
+
+        Assert.False(new MethodMatcher("*..* Delete(..)").Matches(Assert.Single(calls)));
     }
 
     [Fact]
-    public void NameOnlyFallbackMatchesEscapedDeclarationName()
+    public void MatchesUnknownDeclaringTypeOnlyByWildcard()
     {
-        var mm = new MethodMatcher("* ab(..)");
-        var cu = new CSharpParser().Parse("class A { void \\u0061b() { } }");
-        var md = (MethodDeclaration)((ClassDeclaration)cu.Members[0].Element).Body.Statements[0].Element;
-        Assert.True(mm.Matches(md.WithMethodType(null)));
+        var method = new JavaType.Method { Name = "Delete" };
+
+        Assert.False(new MethodMatcher("System.IO.File Delete(..)").Matches(method));
+        Assert.True(new MethodMatcher("*..* Delete(..)").Matches(method));
+    }
+
+    private class CallCollector(List<MethodInvocation> calls) : CSharpVisitor<int>
+    {
+        public override J VisitMethodInvocation(MethodInvocation mi, int p)
+        {
+            calls.Add(mi);
+            return base.VisitMethodInvocation(mi, p);
+        }
     }
 
     [Fact]
