@@ -36,6 +36,20 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(\"hello\"); } }"
+            ),
+            SharedSources.UsingSystem
+        );
+    }
+
+    [Fact]
+    public void MatchesByNameWhereTheCompilerCannotResolveTheCode()
+    {
+        RewriteRun(
+            spec => spec.SetRecipe(FindMethodInvocation("Console.WriteLine(\"hello\")"))
+                .ExpectInputCompiles(expectedErrors: ["CS0103"]),
+            CSharp(
+                "class C { void M() { Console.WriteLine(\"hello\"); } }",
+                "class C { void M() { /*~~>*/Console.WriteLine(\"hello\"); } }"
             )
         );
     }
@@ -48,7 +62,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M(string value) { Console.WriteLine(@value); } }",
                 "class C { void M(string value) { /*~~>*/Console.WriteLine(@value); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -59,7 +74,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation("Console.Write(\"hello\")")),
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -72,7 +88,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -86,7 +103,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Math.Max(1, 2); } }",
                 "class C { void M() { /*~~>*/Math.Max(1, 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -98,7 +116,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation($"Math.Max({a})")),
             CSharp(
                 "class C { void M() { Math.Max(1, 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -109,8 +128,8 @@ public class PatternMatchTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(FindMethodInvocation($"{expr}.ToString()")),
             CSharp(
-                "class C { void M() { var x = obj.ToString(); } }",
-                "class C { void M() { var x = /*~~>*/obj.ToString(); } }"
+                "class C { void M(object obj) { var x = obj.ToString(); } }",
+                "class C { void M(object obj) { var x = /*~~>*/obj.ToString(); } }"
             )
         );
     }
@@ -122,9 +141,10 @@ public class PatternMatchTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(FindMethodInvocation($"Console.WriteLine({inner}.ToString())")),
             CSharp(
-                "class C { void M() { Console.WriteLine(x.ToString()); } }",
-                "class C { void M() { /*~~>*/Console.WriteLine(x.ToString()); } }"
-            )
+                "class C { void M(object x) { Console.WriteLine(x.ToString()); } }",
+                "class C { void M(object x) { /*~~>*/Console.WriteLine(x.ToString()); } }"
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -140,7 +160,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { var x = Console.Out; } }",
                 "class C { void M() { var x = /*~~>*/Console.Out; } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -151,7 +172,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindFieldAccess("Console.Error")),
             CSharp(
                 "class C { void M() { var x = Console.Out; } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -177,8 +199,8 @@ public class PatternMatchTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(FindLiteral("null")),
             CSharp(
-                "class C { void M() { var x = null; } }",
-                "class C { void M() { var x = /*~~>*/null; } }"
+                "class C { void M() { object x = null; } }",
+                "class C { void M() { object x = /*~~>*/null; } }"
             )
         );
     }
@@ -208,7 +230,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation("Console.WriteLine(\"hello\")")),
             CSharp(
                 "class C { void M() { Console.WriteLine(\"world\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -398,7 +421,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { var x = new Exception(\"oops\"); } }",
                 "class C { void M() { var x = /*~~>*/new Exception(\"oops\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -500,7 +524,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { throw new Exception(); } }",
                 "class C { void M() { /*~~>*/throw new Exception(); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -513,7 +538,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { throw new Exception(\"oops\"); } }",
                 "class C { void M() { /*~~>*/throw new Exception(\"oops\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -586,8 +612,8 @@ public class PatternMatchTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(FindForEachLoop("foreach (var x in items) { }")),
             CSharp(
-                "class C { void M() { foreach (var x in items) { } } }",
-                "class C { void M() { /*~~>*/foreach (var x in items) { } } }"
+                "class C { void M(int[] items) { foreach (var x in items) { } } }",
+                "class C { void M(int[] items) { /*~~>*/foreach (var x in items) { } } }"
             )
         );
     }
@@ -631,7 +657,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { try { } catch (Exception e) { } } }",
                 "class C { void M() { /*~~>*/try { } catch (Exception e) { } } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -958,7 +985,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Foo(); } }",
                 "class C { void M() { /*~~>*/Foo(); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -972,7 +1000,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Foo(1, 2, 3); } }",
                 "class C { void M() { /*~~>*/Foo(1, 2, 3); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -985,7 +1014,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 // Only 1 arg — min is 2, should NOT match
                 "class C { void M() { Foo(1); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -998,7 +1028,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 // 3 args — max is 1, should NOT match
                 "class C { void M() { Foo(1, 2, 3); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1019,7 +1050,8 @@ public class PatternMatchTests : RewriteTest
                 """
                 class C { [/*~~>*/Fact] void M() {} }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -1036,7 +1068,8 @@ public class PatternMatchTests : RewriteTest
                 """
                 class C { [/*~~>*/Fact(DisplayName = "test")] void M() {} }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -1049,7 +1082,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Math.Max(1, 1); } }",
                 "class C { void M() { /*~~>*/Math.Max(1, 1); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1061,7 +1095,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation($"Math.Max({expr}, {expr})")),
             CSharp(
                 "class C { void M() { Math.Max(1, 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1074,7 +1109,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(1 + 2); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(1 + 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1577,7 +1613,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1589,7 +1626,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation($"Console.WriteLine({expr})")),
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1604,7 +1642,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1618,7 +1657,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation($"Console.WriteLine({expr})")),
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1636,7 +1676,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
         // The context passed to the constraint should contain the cursor from the visitor
         Assert.NotNull(capturedCtx);
@@ -1659,7 +1700,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Math.Max(1, 2); } }",
                 "class C { void M() { /*~~>*/Math.Max(1, 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1677,7 +1719,8 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation($"Math.Max({a}, {b})")),
             CSharp(
                 "class C { void M() { Math.Max(1, 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1691,7 +1734,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Foo(1, 2); } }",
                 "class C { void M() { /*~~>*/Foo(1, 2); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1705,7 +1749,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 // 2 args — constraint requires 3
                 "class C { void M() { Foo(1, 2); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1720,7 +1765,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Foo(1, 2, 3); } }",
                 "class C { void M() { /*~~>*/Foo(1, 2, 3); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1734,8 +1780,9 @@ public class PatternMatchTests : RewriteTest
             spec => spec.SetRecipe(FindMethodInvocation($"Foo({args})")),
             CSharp(
                 // x is an Identifier, not a Literal — should fail
-                "class C { void M() { Foo(1, x, 3); } }"
-            )
+                "class C { void M(int x) { Foo(1, x, 3); } }"
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1753,7 +1800,8 @@ public class PatternMatchTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine((\"hello\")); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine((\"hello\")); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
