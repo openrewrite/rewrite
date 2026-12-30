@@ -54,7 +54,7 @@ public class MethodMatcher
         _matchOverrides = matchOverrides;
         var (declaringType, methodName, args) = ParsePattern(methodPattern);
 
-        _declaringTypePattern = GlobToRegex(declaringType);
+        _declaringTypePattern = GlobToRegex(KeywordToFqn.GetValueOrDefault(declaringType, declaringType));
         _methodNamePattern = GlobToRegex(methodName);
 
         if (args == "..")
