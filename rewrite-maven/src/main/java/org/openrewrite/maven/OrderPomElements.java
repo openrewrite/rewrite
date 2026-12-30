@@ -187,9 +187,7 @@ public class OrderPomElements extends Recipe {
                         }
                     }
 
-                    if (!groupedContent.isEmpty()) {
-                        otherContent.addAll(groupedContent);
-                    }
+                    otherContent.addAll(groupedContent);
 
                     if ((groupPos > artifactPos ||
                          (versionPos > -1 && (artifactPos > versionPos)))) {
