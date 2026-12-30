@@ -899,6 +899,16 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, PrintOutputCapture<P> p) {
+        beforeSyntax(positionalPattern, p);
+        visit(positionalPattern.getPattern(), p);
+        visit(positionalPattern.getProperties(), p);
+        visit(positionalPattern.getDesignation(), p);
+        afterSyntax(positionalPattern, p);
+        return positionalPattern;
+    }
+
+    @Override
     public J visitDeconstructionPattern(J.DeconstructionPattern deconstructionPattern, PrintOutputCapture<P> p) {
         beforeSyntax(deconstructionPattern, p);
 
@@ -2872,6 +2882,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     public J visitSlicePattern(Cs.SlicePattern slicePattern, PrintOutputCapture<P> p) {
         beforeSyntax(slicePattern, p);
         p.append("..");
+        visit(slicePattern.getPattern(), p);
         afterSyntax(slicePattern, p);
         return slicePattern;
     }

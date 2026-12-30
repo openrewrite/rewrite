@@ -3128,6 +3128,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         var prefix = ExtractPrefix(node);
         _cursor = node.VarKeyword.Span.End;
 
+        if (node.Designation is ParenthesizedVariableDesignationSyntax)
+        {
+            var type = _typeMapping?.Type(node);
+            return new DeclarationExpression(Tree.RandomId(), prefix, Markers.Empty,
+                new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "var", type, null),
+                ParseVariableDesignation(node.Designation, type));
+        }
+
         // Create 'var' as the type
         var varType = new Identifier(Tree.RandomId(), prefix, Markers.Empty, [], "var", _typeMapping?.Type(node), null);
 
@@ -3376,6 +3384,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 elements.Add(new JRightPadded<J>(subpattern, afterSpace, Markers.Empty));
             }
 
+            if (elements.Count == 0 && ExtractSpaceBefore(clause.CloseParenToken) is { IsEmpty: false } inside)
+            {
+                elements.Add(new JRightPadded<J>(new Empty(Tree.RandomId(), inside, Markers.Empty), Space.Empty, Markers.Empty));
+            }
+
             _cursor = clause.CloseParenToken.Span.End;
             var nested = new JContainer<J>(containerPrefix, elements, Markers.Empty);
 
@@ -3386,72 +3399,27 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 ? te
                 : new Empty(Tree.RandomId(), Space.Empty, Markers.Empty);
 
-            return new DeconstructionPattern(
+            if (node.PropertyPatternClause == null && node.Designation == null)
+            {
+                return new DeconstructionPattern(Tree.RandomId(), prefix, Markers.Empty, deconstructor, nested, null);
+            }
+
+            return new PositionalPattern(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
-                deconstructor,
-                nested,
-                null
+                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, null),
+                node.PropertyPatternClause != null
+                    ? new PropertyPattern(Tree.RandomId(), Space.Empty, Markers.Empty, null, ParseSubpatterns(node.PropertyPatternClause))
+                    : null,
+                ParseDesignation(node.Designation)
             );
         }
 
-        // Property pattern clause (e.g., "{ Length: > 5 }")
-        JContainer<Expression> subpatterns;
-        if (node.PropertyPatternClause != null)
-        {
-            var clause = node.PropertyPatternClause;
-            var containerPrefix = ExtractSpaceBefore(clause.OpenBraceToken);
-            _cursor = clause.OpenBraceToken.Span.End;
-
-            var elements = new List<JRightPadded<Expression>>();
-            for (var i = 0; i < clause.Subpatterns.Count; i++)
-            {
-                var subpatternSyntax = clause.Subpatterns[i];
-                var subpattern = VisitSubpattern(subpatternSyntax);
-
-                Space afterSpace;
-                var elemMarkers = Markers.Empty;
-                if (i < clause.Subpatterns.Count - 1)
-                {
-                    // Non-last element: consume separator
-                    var separator = clause.Subpatterns.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                }
-                else if (clause.Subpatterns.SeparatorCount > i)
-                {
-                    // Last element with trailing comma
-                    var separator = clause.Subpatterns.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                    var suffix = ExtractSpaceBefore(clause.CloseBraceToken);
-                    elemMarkers = elemMarkers.Add(new TrailingComma(Tree.RandomId(), suffix));
-                }
-                else
-                {
-                    // Last element without trailing comma
-                    afterSpace = ExtractSpaceBefore(clause.CloseBraceToken);
-                }
-
-                elements.Add(new JRightPadded<Expression>(subpattern, afterSpace, elemMarkers));
-            }
-
-            // For empty property patterns like { }, use J.Empty to hold whitespace before }
-            if (elements.Count == 0)
-            {
-                var endSpace = ExtractSpaceBefore(clause.CloseBraceToken);
-                elements.Add(new JRightPadded<Expression>(
-                    new Empty(Tree.RandomId(), endSpace, Markers.Empty), Space.Empty, Markers.Empty));
-            }
-            _cursor = clause.CloseBraceToken.Span.End;
-            subpatterns = new JContainer<Expression>(containerPrefix, elements, Markers.Empty);
-        }
-        else
-        {
-            // Should not happen for property patterns, but handle gracefully
-            subpatterns = new JContainer<Expression>(Space.Empty, [], Markers.Empty);
-        }
+        // Property pattern clause (e.g., "{ Length: > 5 }"); without one there is no such pattern, but handle gracefully
+        var subpatterns = node.PropertyPatternClause != null
+            ? ParseSubpatterns(node.PropertyPatternClause)
+            : new JContainer<Expression>(Space.Empty, [], Markers.Empty);
 
         // Parse optional designation (variable name after the pattern, e.g., "{ } varBlock")
         Identifier? designation = null;
@@ -3467,6 +3435,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 null
                 );
         }
+        else if (node.Designation is DiscardDesignationSyntax discard)
+        {
+            var discardPrefix = ExtractSpaceBefore(discard.UnderscoreToken);
+            _cursor = discard.UnderscoreToken.Span.End;
+            designation = new Identifier(Tree.RandomId(), discardPrefix, Markers.Empty, [], "_", null, null);
+        }
 
         return new PropertyPattern(
             Tree.RandomId(),
@@ -3478,11 +3452,59 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         );
     }
 
+    private JContainer<Expression> ParseSubpatterns(PropertyPatternClauseSyntax clause)
+    {
+        var containerPrefix = ExtractSpaceBefore(clause.OpenBraceToken);
+        _cursor = clause.OpenBraceToken.Span.End;
+
+        var elements = new List<JRightPadded<Expression>>();
+        for (var i = 0; i < clause.Subpatterns.Count; i++)
+        {
+            var subpatternSyntax = clause.Subpatterns[i];
+            var subpattern = VisitSubpattern(subpatternSyntax);
+
+            Space afterSpace;
+            var elemMarkers = Markers.Empty;
+            if (i < clause.Subpatterns.Count - 1)
+            {
+                // Non-last element: consume separator
+                var separator = clause.Subpatterns.GetSeparator(i);
+                afterSpace = ExtractSpaceBefore(separator);
+                _cursor = separator.Span.End;
+            }
+            else if (clause.Subpatterns.SeparatorCount > i)
+            {
+                // Last element with trailing comma
+                var separator = clause.Subpatterns.GetSeparator(i);
+                afterSpace = ExtractSpaceBefore(separator);
+                _cursor = separator.Span.End;
+                var suffix = ExtractSpaceBefore(clause.CloseBraceToken);
+                elemMarkers = elemMarkers.Add(new TrailingComma(Tree.RandomId(), suffix));
+            }
+            else
+            {
+                // Last element without trailing comma
+                afterSpace = ExtractSpaceBefore(clause.CloseBraceToken);
+            }
+
+            elements.Add(new JRightPadded<Expression>(subpattern, afterSpace, elemMarkers));
+        }
+
+        // For empty property patterns like { }, use J.Empty to hold whitespace before }
+        if (elements.Count == 0)
+        {
+            var endSpace = ExtractSpaceBefore(clause.CloseBraceToken);
+            elements.Add(new JRightPadded<Expression>(
+                new Empty(Tree.RandomId(), endSpace, Markers.Empty), Space.Empty, Markers.Empty));
+        }
+        _cursor = clause.CloseBraceToken.Span.End;
+        return new JContainer<Expression>(containerPrefix, elements, Markers.Empty);
+    }
+
     private J VisitPositionalSubpattern(SubpatternSyntax node)
     {
-        // For positional patterns, subpatterns are just patterns without names
-        // e.g., in (int x, int y), each "int x" is a subpattern
-        return Visit(node.Pattern)!;
+        // A subpattern can name the component it tests, as in (X: 1, Y: 2)
+        return node.NameColon != null || node.ExpressionColon != null ? VisitSubpattern(node) : Visit(node.Pattern)!;
     }
 
     private new NamedExpression VisitSubpattern(SubpatternSyntax node)
@@ -8034,6 +8056,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return ParseDeclarationExpression(node);
     }
 
+    private VariableDesignation? ParseDesignation(VariableDesignationSyntax? designation) =>
+        designation != null ? (VariableDesignation)ParseVariableDesignation(designation, null) : null;
+
     /// <param name="type">The type of the whole declaration, which a discard or a list of variables has no symbol for.</param>
     private Expression ParseVariableDesignation(VariableDesignationSyntax designation, JavaType? type)
     {
@@ -10309,7 +10334,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
         _cursor = node.DotDotToken.Span.End;
-        return new SlicePattern(Tree.RandomId(), prefix, Markers.Empty);
+        var pattern = node.Pattern != null ? VisitPatternAsExpression(node.Pattern) : null;
+        return new SlicePattern(Tree.RandomId(), prefix, Markers.Empty, pattern);
     }
 
     public override J VisitListPattern(ListPatternSyntax node)
@@ -10325,22 +10351,28 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var pattern = (Pattern)VisitPatternAsExpression(node.Patterns[i]);
 
             Space afterSpace;
-            if (i < node.Patterns.Count - 1)
+            var elemMarkers = Markers.Empty;
+            if (i < node.Patterns.SeparatorCount)
             {
                 var separatorToken = node.Patterns.GetSeparator(i);
                 afterSpace = ExtractSpaceBefore(separatorToken);
                 _cursor = separatorToken.Span.End;
+                if (i == node.Patterns.Count - 1)
+                {
+                    elemMarkers = elemMarkers.Add(new TrailingComma(Tree.RandomId(), ExtractSpaceBefore(node.CloseBracketToken)));
+                }
             }
             else
             {
                 afterSpace = ExtractSpaceBefore(node.CloseBracketToken);
             }
 
-            patterns.Add(new JRightPadded<Pattern>(pattern, afterSpace, Markers.Empty));
+            patterns.Add(new JRightPadded<Pattern>(pattern, afterSpace, elemMarkers));
         }
 
         _cursor = node.CloseBracketToken.Span.End;
-        return new ListPattern(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Pattern>(bracketPrefix, patterns, Markers.Empty), null);
+        return new ListPattern(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Pattern>(bracketPrefix, patterns, Markers.Empty),
+            ParseDesignation(node.Designation));
     }
 
     public override J VisitAliasQualifiedName(AliasQualifiedNameSyntax node)

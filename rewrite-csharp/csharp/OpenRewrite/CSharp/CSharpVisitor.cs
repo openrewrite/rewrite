@@ -57,6 +57,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             InitializerExpression ie => VisitInitializerExpression(ie, p),
             RelationalPattern rp => VisitRelationalPattern(rp, p),
             PropertyPattern pp => VisitPropertyPattern(pp, p),
+            PositionalPattern pop => VisitPositionalPattern(pop, p),
             ConstrainedTypeParameter ctp => VisitConstrainedTypeParameter(ctp, p),
             InterpolatedString istr => VisitInterpolatedString(istr, p),
             Interpolation interp => VisitInterpolation(interp, p),
@@ -500,6 +501,21 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             .WithTypeQualifier((TypeTree?)Visit(node.TypeQualifier, p))
             .WithSubpatterns(VisitContainer(node.Subpatterns, p)!)
             .WithDesignation((Identifier?)Visit(node.Designation, p));
+    }
+
+    public virtual J VisitPositionalPattern(PositionalPattern positional, P p)
+    {
+        positional = positional
+            .WithPrefix(VisitSpace(positional.Prefix, p))
+            .WithMarkers(VisitMarkers(positional.Markers, p));
+
+        var exprResult = VisitExpression(positional, p);
+        if (exprResult is not PositionalPattern node) return exprResult;
+
+        return node
+            .WithPattern((DeconstructionPattern)Visit(node.Pattern, p)!)
+            .WithProperties((PropertyPattern?)Visit(node.Properties, p))
+            .WithDesignation((VariableDesignation?)Visit(node.Designation, p));
     }
 
     public virtual J VisitConstrainedTypeParameter(ConstrainedTypeParameter ctp, P p)
@@ -1107,7 +1123,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         var exprResult = VisitExpression(slicePattern, p);
         if (exprResult is not SlicePattern node) return exprResult;
 
-        return node;
+        return node.WithPattern((Expression?)Visit(node.Pattern, p));
     }
 
     public virtual J VisitListPattern(ListPattern listPattern, P p)
