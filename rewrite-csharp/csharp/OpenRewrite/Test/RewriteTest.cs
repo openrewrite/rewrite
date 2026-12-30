@@ -137,6 +137,15 @@ public abstract class RewriteTest
                 $"The sources of the test don't compile against {recipeSpec.ReferenceAssemblies.TargetFramework}" +
                 ", so types the recipe looks at are missing or wrong");
         }
+        else if (validations.InputCompiles && recipeSpec.Recipe != null && setup != null)
+        {
+            AssertCompiles(compilations.Values.Distinct(), [], recipeSpec.ExpectedInputErrors,
+                $"The sources of the test don't compile against {recipeSpec.ReferenceAssemblies!.TargetFramework}" +
+                ", so types the recipe looks at are missing or wrong",
+                "A test of code that doesn't compile names its errors with " +
+                "spec.ExpectInputCompiles(expectedErrors: [...]), or opts out with " +
+                "spec.SetValidations(new Validations { InputCompiles = false }).");
+        }
 
         SourceFile WithProject(SourceSpec spec, SourceFile source) =>
             projects.Of(spec) is { } project ? SourceSpec.AddMarker(source, project) : source;
@@ -435,7 +444,8 @@ public abstract class RewriteTest
             "and they are not set.");
 
     private static void AssertCompiles(IEnumerable<CSharpCompilation> compilations,
-        IReadOnlyList<Action<CSharpCompilation>> inspections, IReadOnlySet<string> expectedErrors, string headline)
+        IReadOnlyList<Action<CSharpCompilation>> inspections, IReadOnlySet<string> expectedErrors, string headline,
+        string? optOut = null)
     {
         var all = compilations.ToList();
         var reported = all.SelectMany(c => c.GetDiagnostics())
@@ -449,7 +459,8 @@ public abstract class RewriteTest
             Assert.Fail(string.Join("\n", [
                 $"{headline}:",
                 ..errors.Select(e => $"  {e}"),
-                ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}")
+                ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}"),
+                ..optOut == null ? Array.Empty<string>() : [optOut]
             ]));
         }
         if (missing.Count > 0)

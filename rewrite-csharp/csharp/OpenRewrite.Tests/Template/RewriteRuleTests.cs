@@ -24,6 +24,9 @@ namespace OpenRewrite.Tests.Template;
 
 public class RewriteRuleTests : RewriteTest
 {
+    private static readonly SourceSpec FooAttribute =
+        CSharp("class FooAttribute : System.Attribute { }", sourcePath: "FooAttribute.cs");
+
     [Fact]
     public void SimpleBeforeAfterReplacement()
     {
@@ -95,7 +98,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -123,7 +127,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -151,7 +156,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -170,7 +176,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -198,7 +205,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -226,7 +234,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -262,7 +271,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -320,7 +330,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -380,7 +391,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -393,7 +405,7 @@ public class RewriteRuleTests : RewriteTest
                 """
                 class C
                 {
-                    void M()
+                    void M(object x, object y, int z)
                     {
                         var a = x == null;
                         var b = y != null;
@@ -404,7 +416,7 @@ public class RewriteRuleTests : RewriteTest
                 """
                 class C
                 {
-                    void M()
+                    void M(object x, object y, int z)
                     {
                         var a = x is null;
                         var b = y is not null;
@@ -429,7 +441,7 @@ public class RewriteRuleTests : RewriteTest
                 """
                 class C
                 {
-                    void M()
+                    void M(object x, object y)
                     {
                         var a = x is null;
                         var b = y is not null;
@@ -743,7 +755,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            FooAttribute
         );
     }
 
@@ -783,7 +796,8 @@ public class RewriteRuleTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            FooAttribute
         );
     }
 }

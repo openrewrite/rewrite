@@ -96,7 +96,8 @@ public class ParserShapedTreesTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(new ReturnNull(literal => literal
                 .WithValue(null).WithValueSource("null")
-                .WithType(JavaType.Primitive.Of(JavaType.PrimitiveKind.Null)))),
+                .WithType(JavaType.Primitive.Of(JavaType.PrimitiveKind.Null))))
+                .ExpectInputCompiles(expectedErrors: ["CS0103", "CS1001"]),
             CSharp(Returns("0;\n        owner."), Returns("null;\n        owner."))
         );
     }

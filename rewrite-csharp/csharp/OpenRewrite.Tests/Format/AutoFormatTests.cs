@@ -914,7 +914,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class Foo : Exception\n{\npublic Foo() : base(){}\npublic Foo(string m) : base(m){}\n}\n",
                 "class Foo : Exception\n{\n    public Foo() : base()\n    {\n    }\n    public Foo(string m) : base(m)\n    {\n    }\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -986,7 +987,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1002,7 +1004,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1037,7 +1040,8 @@ public class AutoFormatTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1053,7 +1057,9 @@ public class AutoFormatTests : RewriteTest
     {
         RewriteRun(
             spec => spec.SetRecipe(new WriteToWriteLineRecipe()),
-            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine("))
+            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine(")),
+            SharedSources.UsingSystem,
+            SharedSources.FooAndBar
         );
     }
 
@@ -1067,7 +1073,8 @@ public class AutoFormatTests : RewriteTest
             "class C\n{\n\tvoid M(bool b)\n\t{\n\t\tConsole.Write(1);\n\t\tif (b)\n\t\t{\n\t\t\tConsole.Write(2);\n\t\t}\n\t}\n}\n";
         RewriteRun(
             spec => spec.SetRecipe(new WriteToWriteLineRecipe()),
-            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine("))
+            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine(")),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1131,7 +1138,8 @@ public class AutoFormatTests : RewriteTest
                 $"class Foo : Exception\n{{\n{indent}public Foo(string m) : base(m) {{ }}\n}}\n",
                 $"class Foo : Exception\n{{\n{indent}public Foo(string m) : base(m) {{ }}\n\n" +
                 $"{indent}public Foo() : base()\n{indent}{{\n{indent}}}\n}}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1146,7 +1154,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class C\n{\n\tvoid M()\n\t{\n\t\t{\n\t\t\tFoo();\n\t\t\tBar();\n\t\t}\n\t}\n}\n",
                 "class C\n{\n\tvoid M()\n\t{\n\t\tFoo();\n\t\tBar();\n\t}\n}\n"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1162,7 +1171,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class Foo : Exception\n{\n\tpublic Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n\tpublic Foo(string m) : base(m) { }\n\n\tpublic Foo() : base()\n\t{\n\t}\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1178,7 +1188,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n\tpublic Foo() : base()\n\t{\n\t}\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
