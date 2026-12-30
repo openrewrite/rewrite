@@ -29,40 +29,36 @@ import (
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
 
-func TestMergeResolvedDependencies(t *testing.T) {
-	// given: go.sum hashes and a toolchain-resolved build list that overlap on one module
-	fromSum := []golang.GoResolvedDependency{
-		{ModulePath: "github.com/a/b", Version: "v1.0.0", ModuleHash: "h1:mod=", GoModHash: "h1:gomod="},
-		{ModulePath: "github.com/a/b", Version: "v0.9.0", ModuleHash: "h1:stale="}, // superseded version
-	}
-	fromList := []golang.GoResolvedDependency{
-		{ModulePath: "github.com/a/b", Version: "v1.0.0", Indirect: true, ModuleGoVersion: "1.20",
-			Deps: []golang.GoModuleRef{{ModulePath: "github.com/c/d", Version: "v2.0.0"}}},
-	}
+func TestParseGoModListsEachRequiredModuleOnce(t *testing.T) {
+	mrr, err := ParseGoMod("go.mod", `module example.com/app
 
-	// when
-	merged := MergeResolvedDependencies(fromSum, fromList)
+go 1.21
 
-	// then: the build-list node is authoritative and inherits the go.sum hashes
-	require.Len(t, merged, 2, "want 2 entries (1 build-list + 1 stale sum")
-	got := merged[0]
-	require.False(t, got.ModulePath != "github.com/a/b" || got.Version != "v1.0.0", "first entry should be the selected build-list node")
-	assert.False(t, !got.Indirect || got.ModuleGoVersion != "1.20" || len(got.Deps) != 1, "build-list metadata not preserved")
-	assert.False(t, got.ModuleHash != "h1:mod=" || got.GoModHash != "h1:gomod=", "go.sum hashes not inherited onto build-list node")
-	// and: the superseded go.sum row is preserved
-	assert.Falsef(t, merged[1].Version != "v0.9.0" || merged[1].ModuleHash != "h1:stale=", "stale go.sum row should be preserved, got %+v", merged[1])
-}
+require (
+	example.com/a v1.2.0
+	example.com/a v1.10.0
+	example.com/b v1.0.0 // indirect
+	example.com/c v1.0.0
+	example.com/d v1.0.0
+	example.com/excluded v1.0.0
+)
 
-func TestMergeResolvedDependenciesEmpty(t *testing.T) {
-	// given / when: no build list (resolution unavailable) leaves go.sum rows untouched
-	fromSum := []golang.GoResolvedDependency{{ModulePath: "x", Version: "v1", ModuleHash: "h1:x="}}
+exclude example.com/excluded v1.0.0
 
-	// then
-	merged := MergeResolvedDependencies(fromSum, nil)
-	require.False(t, len(merged) != 1 || merged[0].ModuleHash != "h1:x=", "go.sum-only merge should pass through")
-	if got := MergeResolvedDependencies(nil, nil); len(got) != 0 {
-		t.Errorf("empty inputs should yield empty, got %+v", got)
-	}
+replace (
+	example.com/b => example.com/b v1.1.0
+	example.com/b v1.0.0 => example.com/fork v1.0.1
+	example.com/c v0.9.0 => example.com/fork v1.0.1
+	example.com/d => ../d
+)
+`)
+	require.NoError(t, err)
+	assert.Equal(t, []golang.GoResolvedDependency{
+		{ModulePath: "example.com/a", Version: "v1.10.0"},
+		{ModulePath: "example.com/b", Version: "v1.0.0", Indirect: true, ReplacePath: "example.com/fork", ReplaceVersion: "v1.0.1"},
+		{ModulePath: "example.com/c", Version: "v1.0.0"},
+		{ModulePath: "example.com/d", Version: "v1.0.0", ReplacePath: "../d"},
+	}, mrr.ResolvedDependencies)
 }
 
 func TestAttachEdges(t *testing.T) {
@@ -134,6 +130,31 @@ func TestResolveModuleGraphStdlibOnly(t *testing.T) {
 	}
 	assert.Truef(t, sawStdlib, "expected stdlib package fmt with Standard=true in %+v", pkgs)
 	assert.Truef(t, sawMain, "expected the main package mapped to its module in %+v", pkgs)
+}
+
+// TestResolveModuleGraphAttachesGoSumHashes resolves a module this package's own tests
+// depend on, so it is already in the module cache.
+func TestResolveModuleGraphAttachesGoSumHashes(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.21\n\nrequire github.com/davecgh/go-spew v1.1.1\n")
+	writeFile(t, dir, "go.sum", `github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
+github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
+`)
+	writeFile(t, dir, "app.go", "package app\n\nimport _ \"github.com/davecgh/go-spew/spew\"\n")
+
+	mods, _, err := ResolveModuleGraph(dir)
+
+	require.NoError(t, err)
+	assert.Contains(t, mods, golang.GoResolvedDependency{
+		ModulePath: "github.com/davecgh/go-spew",
+		Version:    "v1.1.1",
+		ModuleHash: "h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=",
+		GoModHash:  "h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=",
+	})
 }
 
 // TestResolveModuleGraphOutsideWorkspace: a module below a go.work that doesn't

@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.AffixedVersion;
+import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
@@ -267,7 +268,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<GroupArtifact, Boolean> superseded = new HashMap<>();
 
         boolean isAlwaysVersioned(GroupArtifact ga) {
-            return lookups.getOrDefault(ga, emptyList()).stream().anyMatch(lookup -> !lookup.isVersionless());
+            return lookups.getOrDefault(ga, emptyList()).stream().anyMatch(lookup ->
+                    !lookup.isVersionless() && lookup.getCurrentVersion() != null);
         }
     }
 
@@ -578,7 +580,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     if (!acc.isAlwaysVersioned(ga)) {
                         // An applied script has no repositories of its own
                         acc.lookups.computeIfAbsent(ga, k -> new ArrayList<>())
-                                .add(new Lookup(versions(), version, null, version == null));
+                                .add(new Lookup(versions(), version, null, false));
                     }
                 }
             }
@@ -759,7 +761,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             private void scanConstraint(GradleDependency constraint, GroupArtifact ga, String configName) {
                 String versionVar = versionVariable(constraint);
-                String version = versionVar == null ? constraint.getDeclaredVersion() : modelConstraintVersion(ga, configName);
+                String version = versionVar == null ? constraint.getDeclaredVersion() : modelConstraintVersion(ga, configName, gradleProject);
                 if (!shouldResolveVersion(ga.getGroupId(), ga.getArtifactId()) || versionVar == null && !isSingleVersion(version)) {
                     return;
                 }
@@ -769,20 +771,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (!acc.isAlwaysVersioned(ga) && !deferToProjectsBlock(ga, version, configName)) {
                     List<MavenRepository> own = repositories(gradleProject, configName);
                     acc.lookups.computeIfAbsent(ga, k -> new ArrayList<>())
-                            .add(new Lookup(versions(), version, own == null || own.isEmpty() ? null : own, version == null));
+                            .add(new Lookup(versions(), version, own == null || own.isEmpty() ? null : own, false));
                 }
-            }
-
-            private @Nullable String modelConstraintVersion(GroupArtifact ga, String configName) {
-                GradleDependencyConfiguration configuration = gradleProject == null ? null : gradleProject.getConfiguration(configName);
-                if (configuration != null) {
-                    for (GradleDependencyConstraint constraint : configuration.getConstraints()) {
-                        if (ga.equals(new GroupArtifact(constraint.getGroupId(), constraint.getArtifactId()))) {
-                            return constraint.approximateEffectiveVersion();
-                        }
-                    }
-                }
-                return null;
             }
 
             private void recordLookup(GroupArtifact ga, @Nullable String currentVersion, String configName, boolean versionless) {
@@ -1335,6 +1325,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             String moved = declaration.getVersion() == null ? movedVariable(declaration, version, acc, scope, ctx) :
                     version.equals(declaration.getVersion()) && scope.includes(declaration) ?
                             movedDeclaration(declaration, acc, ctx) : null;
+            if (moved == null && declaration.getProjectsBlock() != null && scope.includes(declaration)) {
+                moved = movedInsteadOfVariable(declaration, version, acc, ctx);
+            }
             if (moved != null) {
                 return moved;
             }
@@ -1407,6 +1400,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 versionComparator.upgrade(version, singletonList(agreed)).orElse(null);
     }
 
+    private @Nullable String movedInsteadOfVariable(Declaration declaration, String version, DependencyVersionState acc, ExecutionContext ctx) {
+        GroupArtifact ga = declaration.getGa();
+        String variable = declaration.getVersionVariable();
+        DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+        if (variable == null || declaration.getAffixedVersion() != null || !dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) ||
+            safeUpdatedVersion(variable, dependencyMatcher, acc, null, version, ctx) != null) {
+            return null;
+        }
+        ProjectRepositories repositories = declaringRepositories(declaration, acc);
+        try {
+            return selectInsteadOfVariable(acc, ga, variable, version,
+                    repositories == null ? null : repositories.forConfiguration(declaration.getConfigurationName()), ctx);
+        } catch (MavenDownloadingException e) {
+            return null;
+        }
+    }
+
     private @Nullable String movedDeclaration(Declaration declaration, DependencyVersionState acc, ExecutionContext ctx) {
         ProjectRepositories repositories = declaringRepositories(declaration, acc);
         return selectElsewhere(declaration, declaration.getGa(), requireNonNull(declaration.getVersion()),
@@ -1453,8 +1463,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
         for (Set<CatalogLibrary> libraries : asList(acc.catalogLibraries, acc.tools)) {
             for (CatalogLibrary library : libraries) {
-                if (ga.equals(library.getGa()) && library.getVersion() != null) {
+                if (!ga.equals(library.getGa())) {
+                    continue;
+                }
+                if (library.getVersion() != null) {
                     versions.add(library.getVersion());
+                } else if (library.getVersionVariable() != null) {
+                    versions.addAll(acc.variableValues.getOrDefault(library.getVersionVariable(), emptySet()));
                 }
             }
         }
@@ -1526,8 +1541,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                                   @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
         return currentVersion == null ?
                 versions.select(ga, null, new MavenPomDownloader(ctx), repositories, ctx) :
-                versions.upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
-                        new MavenPomDownloader(ctx), repositories, ctx);
+                upgradeVersion(versions, ga, currentVersion, repositories, ctx);
+    }
+
+    /**
+     * Unlike {@link #selectVersion}, selects nothing relative to a current version that isn't known.
+     */
+    private static @Nullable String upgradeVersion(VersionSelector versions, GroupArtifact ga, @Nullable String currentVersion,
+                                                   @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
+        return versions.upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
+                new MavenPomDownloader(ctx), repositories, ctx);
     }
 
     private static @Nullable List<MavenRepository> repositories(@Nullable GradleProject gradleProject, @Nullable String configuration) {
@@ -1653,17 +1676,28 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (acc.gaToNewVersion.containsKey(ga)) {
             return acc.gaToNewVersion.get(ga);
         }
-        if ((acc.lookups.containsKey(ga) || acc.projectsBlockDependencies.containsKey(ga)) && isSuperseded(acc, ga, ctx)) {
+        if (!acc.lookups.containsKey(ga) && !acc.projectsBlockDependencies.containsKey(ga)) {
+            return null;
+        }
+        if (isSuperseded(acc, ga, ctx)) {
             acc.gaToNewVersion.put(ga, null);
             return null;
         }
+        Set<@Nullable String> scanned = scannedVersions(acc, ga);
         List<Lookup> lookups = acc.lookups.remove(ga);
         ProjectsBlockDependency inBlock = acc.projectsBlockDependencies.remove(ga);
         try {
             if (lookups != null) {
                 for (Lookup lookup : lookups) {
                     List<MavenRepository> repositories = lookup.getRepositories() == null ? scannedRepositories(acc, ga) : lookup.getRepositories();
-                    String selected = selectVersion(lookup.getVersions(), ga, lookup.getCurrentVersion(), repositories, ctx);
+                    String currentVersion = lookup.getCurrentVersion();
+                    if (currentVersion == null && !lookup.isVersionless()) {
+                        // A script without a resolved model, as in `buildSrc`, can still set the variable itself
+                        currentVersion = scanned.stream().filter(Objects::nonNull).findFirst().orElse(null);
+                    }
+                    String selected = lookup.isVersionless() ?
+                            selectVersion(lookup.getVersions(), ga, currentVersion, repositories, ctx) :
+                            upgradeVersion(lookup.getVersions(), ga, currentVersion, repositories, ctx);
                     if (selected != null || !lookup.isVersionless()) {
                         acc.gaToNewVersion.put(ga, selected);
                         return selected;
@@ -1685,6 +1719,44 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             return e;
         }
         return null;
+    }
+
+    private static @Nullable String modelConstraintVersion(GroupArtifact ga, String configName, @Nullable GradleProject gradleProject) {
+        GradleDependencyConfiguration configuration = gradleProject == null ? null : gradleProject.getConfiguration(configName);
+        if (configuration != null) {
+            for (GradleDependencyConstraint constraint : configuration.getConstraints()) {
+                if (ga.equals(new GroupArtifact(constraint.getGroupId(), constraint.getArtifactId()))) {
+                    return Stream.of(constraint.getStrictVersion(), constraint.getRequiredVersion(), constraint.getPreferredVersion())
+                            .filter(version -> !StringUtils.isBlank(version))
+                            .findFirst().orElse(null);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The version for a declaration that can't follow its variable, which starts from the version that declaration has now.
+     */
+    private @Nullable String selectInsteadOfVariable(DependencyVersionState acc, GroupArtifact ga, String variable, @Nullable String requested,
+                                                     @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
+        if (isSuperseded(acc, ga, ctx)) {
+            return null;
+        }
+        Set<@Nullable String> currentVersions = requested != null ? singleton(requested) :
+                acc.variableValues.getOrDefault(variable, singleton(null));
+        if (repositories == null || repositories.isEmpty()) {
+            repositories = scannedRepositories(acc, ga);
+        }
+        String selected = null;
+        for (String currentVersion : currentVersions) {
+            String upgraded = upgradeVersion(versions(), ga, currentVersion, repositories, ctx);
+            if (upgraded == null || selected != null && !selected.equals(upgraded)) {
+                return null;
+            }
+            selected = upgraded;
+        }
+        return selected;
     }
 
     /**
@@ -2222,22 +2294,22 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return notation;
             }
             String variable = versionVariable(library);
-            Object selected = null;
-            if (variable == null) {
-                String version = library.getDeclaredVersion();
-                if (isSingleVersion(version)) {
-                    try {
+            String selected = null;
+            try {
+                if (variable == null) {
+                    String version = library.getDeclaredVersion();
+                    if (isSingleVersion(version)) {
                         selected = selectVersion(acc, ga, version, scannedRepositories(acc, ga), ctx);
-                    } catch (MavenDownloadingException e) {
-                        return Markup.warn(notation, e);
                     }
+                } else if (safeUpdatedVersion(variable, dependencyMatcher, acc, gradleProject, ctx) == null) {
+                    // Other libraries that use the variable can't move with it
+                    selected = selectInsteadOfVariable(acc, ga, variable, null,
+                            repositories(gradleProject, library.getConfigurationName()), ctx);
                 }
-            } else if (safeUpdatedVersion(variable, dependencyMatcher, acc, gradleProject, ctx) == null) {
-                // Other libraries that use the variable can't move with it
-                selected = newVersion(acc, ga, ctx);
+            } catch (MavenDownloadingException e) {
+                return Markup.warn(notation, e);
             }
-            return selected instanceof String ?
-                    library.withDeclaredVersion((String) selected).getTree().getArguments().get(0) : notation;
+            return selected == null ? notation : library.withDeclaredVersion(selected).getTree().getArguments().get(0);
         }
 
         @Override
@@ -2356,10 +2428,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             // Check if we have a new version for this dependency
-            Object scanResult = newVersion(acc, new GroupArtifact(declaredGroupId, declaredArtifactId), ctx);
-            if (scanResult instanceof Exception) {
+            if (newVersion(acc, new GroupArtifact(declaredGroupId, declaredArtifactId), ctx) instanceof Exception) {
                 // Can't mark warning on a synthetic tree, so just return unchanged
                 return dependency.getTree();
+            }
+
+            GradleProject resolvingProject = gradleProject;
+            String block = enclosingProjectsBlock(dependency.getCursor());
+            if (resolvingProject != null && block != null && ":".equals(resolvingProject.getPath())) {
+                resolvingProject = resolvingProject.withMavenRepositories(
+                        projectsBlockRepositories(resolvingProject.getMavenRepositories(), block, acc));
             }
 
             // Handle variable references
@@ -2372,13 +2450,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // The variable is shared with another dependency that this upgrade does not target,
                 // or the new version does not resolve uniformly across all sharers. Detach this
                 // call site to a literal version so its neighbours stay on a working version.
-                if (scanResult instanceof String) {
-                    if (dependency.isConstraint()) {
-                        recordWritten(constraintVersions, dependency, (String) scanResult);
+                try {
+                    GroupArtifact ga = new GroupArtifact(declaredGroupId, declaredArtifactId);
+                    String configName = dependency.getConfigurationName();
+                    String requested = dependency.isConstraint() ? modelConstraintVersion(ga, configName, resolvingProject) :
+                            RequestedVersion.find(ga, configName, resolvingProject, null);
+                    String selected = selectInsteadOfVariable(acc, ga, versionVariable, requested,
+                            repositories(resolvingProject, configName), ctx);
+                    if (selected == null) {
+                        return dependency.getTree();
                     }
-                    return dependency.withDeclaredVersion((String) scanResult).getTree();
+                    recordWritten(dependency.isConstraint() ? constraintVersions : declaredVersions, dependency, selected);
+                    return dependency.withDeclaredVersion(selected).getTree();
+                } catch (MavenDownloadingException e) {
+                    return dependency.getTree();
                 }
-                return dependency.getTree();
             }
 
             // If version starts with $, it's a variable reference we can't handle directly
@@ -2387,12 +2473,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             // Select the new version
-            GradleProject resolvingProject = gradleProject;
-            String block = enclosingProjectsBlock(dependency.getCursor());
-            if (resolvingProject != null && block != null && ":".equals(resolvingProject.getPath())) {
-                resolvingProject = resolvingProject.withMavenRepositories(
-                        projectsBlockRepositories(resolvingProject.getMavenRepositories(), block, acc));
-            }
             String selectedVersion;
             try {
                 String configName = dependency.getConfigurationName();
@@ -2575,7 +2655,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (arg instanceof G.GString && ((G.GString) arg).getStrings().get(0) instanceof J.Literal) {
                     G.GString gString = (G.GString) arg;
                     J.Literal literal = (J.Literal) gString.getStrings().get(0);
-                    return gString.withStrings(singletonList(literal.withValue(notation).withValueSource(notation)));
+                    return ChangeStringLiteral.withoutInterpolation(gString, literal.withValue(notation).withValueSource(notation));
                 } else if (arg instanceof K.StringTemplate && ((K.StringTemplate) arg).getStrings().get(0) instanceof J.Literal) {
                     K.StringTemplate template = (K.StringTemplate) arg;
                     J.Literal literal = (J.Literal) template.getStrings().get(0);

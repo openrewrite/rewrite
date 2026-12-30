@@ -33,7 +33,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -47,7 +48,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~(found it)~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -61,7 +63,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~(Avoid Console.WriteLine)~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -77,7 +80,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }",
                 "class C { void M() { /*~~(Found arg: Literal)~~>*/Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -90,7 +94,8 @@ public class AnnotateTests : RewriteTest
                 pat, annotator: (node, _, _) => Markup.CreateWarn(node, "should not appear"))),
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -104,7 +109,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -122,7 +128,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -137,7 +144,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~(found it)~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -152,7 +160,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~(Avoid Console.WriteLine)~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -169,7 +178,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }",
                 "class C { void M() { /*~~(Found arg: Literal)~~>*/Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -183,7 +193,8 @@ public class AnnotateTests : RewriteTest
                     (node, _, _) => Markup.CreateWarn(node, "should not appear")))),
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -205,7 +216,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); Console.WriteLine(\"world\"); } }",
                 "class C { void M() { /*~~(found it)~~>*/Console.WriteLine(\"hello\"); /*~~(found it)~~>*/Console.WriteLine(\"world\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -241,7 +253,8 @@ public class AnnotateTests : RewriteTest
                     "should not appear"))),
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -263,7 +276,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); Console.WriteLine(\"world\"); } }",
                 "class C { void M() { /*~~(Avoid hello)~~>*/Console.WriteLine(\"hello\"); /*~~(Avoid world)~~>*/Console.WriteLine(\"world\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -282,7 +296,8 @@ public class AnnotateTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }",
                 "class C { void M() { /*~~(Generic write)~~>*/Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -299,7 +314,8 @@ public class AnnotateTests : RewriteTest
                 ))),
             CSharp(
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 }

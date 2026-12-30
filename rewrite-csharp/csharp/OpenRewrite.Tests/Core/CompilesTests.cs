@@ -82,7 +82,7 @@ public class CompilesTests : RewriteTest
         ));
 
         Assert.Equal(
-            "The recipe's output doesn't compile against net9.0:\n" +
+            "The recipe's output doesn't compile against net11.0:\n" +
             "  source.cs(7,9): error CS0103: The name 'Missing' does not exist in the current context\n" +
             "source.cs:\n" + Calls("Missing"),
             failure.Message);
@@ -135,6 +135,7 @@ public class CompilesTests : RewriteTest
             spec => spec
                 .SetRecipe(new CombineWhereItResolves())
                 .SetReferenceAssemblies(Assemblies.Net48)
+                .ExpectInputCompiles(expectedErrors: ["CS0234"])
                 .ExpectOutputCompiles(Assemblies.Net90),
             CSharp(Hashing, Hashing.Replace("=> Foo(a, b)", "=> Combine(a, b)"))
         );
@@ -158,11 +159,43 @@ public class CompilesTests : RewriteTest
         ));
 
         Assert.Equal(
-            "The sources of the test don't compile against net9.0, so types the recipe looks at are missing or " +
+            "The sources of the test don't compile against net11.0, so types the recipe looks at are missing or " +
             "wrong:\n" +
             "  source.cs(7,9): error CS0103: The name 'Baz' does not exist in the current context\n" +
             "source.cs:\n" + Calls("Baz"),
             failure.Message);
+    }
+
+    [Fact]
+    public void ARecipeNeedsInputThatCompilesUnlessTheTestOptsOut()
+    {
+        var failure = Assert.Throws<FailException>(() => RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Bar")),
+            CSharp(Calls("Baz"))
+        ));
+
+        Assert.StartsWith("The sources of the test don't compile against net11.0", failure.Message);
+        Assert.EndsWith(
+            "A test of code that doesn't compile names its errors with spec.ExpectInputCompiles(expectedErrors: [...])" +
+            ", or opts out with spec.SetValidations(new Validations { InputCompiles = false }).",
+            failure.Message);
+
+        RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Bar"))
+                .SetValidations(new Validations { InputCompiles = false }),
+            CSharp(Calls("Baz"))
+        );
+    }
+
+    [Fact]
+    public void WithoutARecipeOrReferenceAssembliesTheInputNeedNotCompile()
+    {
+        RewriteRun(CSharp(Calls("Baz")));
+
+        RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Bar")).SetReferenceAssemblies(null),
+            CSharp(Calls("Baz"))
+        );
     }
 
     [Fact]
@@ -365,7 +398,7 @@ public class CompilesTests : RewriteTest
         ));
 
         Assert.StartsWith(
-            "The sources of the test don't compile against net9.0, so types the recipe looks at are missing or " +
+            "The sources of the test don't compile against net11.0, so types the recipe looks at are missing or " +
             "wrong:\n" +
             "  source.cs(7,9): error CS0103: The name 'Baz' does not exist in the current context\n",
             failure.Message);

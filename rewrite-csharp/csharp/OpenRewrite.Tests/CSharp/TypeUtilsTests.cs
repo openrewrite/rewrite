@@ -1301,4 +1301,21 @@ public class TypeUtilsTests
         // Should not stack overflow — cycle protection kicks in
         Assert.False(TypeUtils.IsAssignableTo(a, "System.Object"));
     }
+
+    [Theory]
+    [InlineData(JavaType.PrimitiveKind.Int, "System.Int32", true, true)]
+    [InlineData(JavaType.PrimitiveKind.Int, "int", true, false)]
+    [InlineData(JavaType.PrimitiveKind.Int, "System.Int64", false, false)]
+    [InlineData(JavaType.PrimitiveKind.Int, "System.Object", false, true)]
+    [InlineData(JavaType.PrimitiveKind.Int, "System.ValueType", false, true)]
+    [InlineData(JavaType.PrimitiveKind.String, "System.String", true, true)]
+    [InlineData(JavaType.PrimitiveKind.String, "System.Object", false, true)]
+    [InlineData(JavaType.PrimitiveKind.String, "System.ValueType", false, false)]
+    [InlineData(JavaType.PrimitiveKind.Void, "System.Object", false, false)]
+    public void KeywordTypesByName(JavaType.PrimitiveKind kind, string name, bool isType, bool isAssignable)
+    {
+        var type = JavaType.Primitive.Of(kind);
+        Assert.Equal(isType, TypeUtils.IsOfClassType(type, name));
+        Assert.Equal(isAssignable, TypeUtils.IsAssignableTo(type, name));
+    }
 }

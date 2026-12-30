@@ -19,6 +19,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.config.OptionDescriptor;
 import org.openrewrite.config.RecipeDescriptor;
 import org.openrewrite.config.RecipeExample;
 import org.openrewrite.rpc.internal.FindTreesOfType;
@@ -74,9 +75,49 @@ public class RpcRecipe extends ScanningRecipe<Integer> {
 
     private final boolean causesAnotherCycle;
 
+    private final @Nullable List<PrepareRecipeResponse.OptionValidation> validations;
+
     @Override
     public String getName() {
         return descriptor.getName();
+    }
+
+    /**
+     * The failures the remote reported for this node's options. The inherited reflective check sees
+     * only this class's own RPC plumbing, so it would answer "valid" for options it never saw.
+     */
+    @Override
+    public Validated<Object> validate() {
+        return toValidated(descriptor, validations);
+    }
+
+    static Validated<Object> toValidated(RecipeDescriptor descriptor,
+                                         @Nullable List<PrepareRecipeResponse.OptionValidation> validations) {
+        Validated<Object> validated = Validated.none();
+        if (validations == null) {
+            return validated;
+        }
+        for (PrepareRecipeResponse.OptionValidation validation : validations) {
+            OptionDescriptor option = null;
+            for (OptionDescriptor candidate : descriptor.getOptions()) {
+                if (candidate.getName().equals(validation.getOption())) {
+                    option = candidate;
+                    break;
+                }
+            }
+            // Qualified the way Recipe#validate() qualifies its own reflective findings, so one
+            // failure in a tree of recipes still says which recipe is misconfigured.
+            String property = descriptor.getName() + '.' + validation.getOption();
+            if (option != null && option.isRequired() && option.getValue() == null) {
+                validated = validated.and(Validated.missing(property, null, validation.getMessage()));
+            } else {
+                // The display value, so a rejected secret is not rendered into the failure message
+                // and from there into whatever a host logs.
+                validated = validated.and(Validated.invalid(property,
+                        option == null ? null : option.getDisplayValue(), validation.getMessage()));
+            }
+        }
+        return validated;
     }
 
     @Override

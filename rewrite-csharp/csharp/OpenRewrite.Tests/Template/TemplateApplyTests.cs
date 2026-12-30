@@ -39,7 +39,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -53,7 +54,8 @@ public class TemplateApplyTests : RewriteTest
                 CSharpTemplate.Expression($"Console.WriteLine({expr})"))),
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -88,7 +90,8 @@ public class TemplateApplyTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -102,7 +105,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -114,8 +118,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(new RawSpliceRecipe(expr, methodName)),
             CSharp(
-                "class C { void M() { logger.Debug(\"msg\"); } }",
-                "class C { void M() { logger.Info(\"msg\"); } }"
+                "interface ILogger { void Debug(string message); void Info(string message); } class C { void M(ILogger logger) { logger.Debug(\"msg\"); } }",
+                "interface ILogger { void Debug(string message); void Info(string message); } class C { void M(ILogger logger) { logger.Info(\"msg\"); } }"
             )
         );
     }
@@ -436,7 +440,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { throw new Exception(\"oops\"); } }",
                 "class C { void M() { throw new ArgumentException(\"oops\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -447,7 +452,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<NewClass>(
                 $"new List({arg})",
-                CSharpTemplate.Expression($"new ArrayList({arg})"))),
+                CSharpTemplate.Expression($"new ArrayList({arg})")))
+                .ExpectInputCompiles(expectedErrors: ["CS0246"]),
             CSharp(
                 "class C { void M() { var x = new List(10); } }",
                 "class C { void M() { var x = new ArrayList(10); } }"
@@ -466,7 +472,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(1 + 2); } }",
                 "class C { void M() { Console.WriteLine(1 + 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -482,7 +489,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Trace.Write(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -497,7 +505,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Foo(1, 2, 3); } }",
                 "class C { void M() { Bar(1, 2, 3); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -513,7 +522,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { new Random().Next(10); } }",
                 "class C { void M() { Random.Shared.Next(10); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -529,7 +539,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { new Random().NextDouble(); } }",
                 "class C { void M() { Random.Shared.NextDouble(); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -545,7 +556,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Foo(1, 2, 3); } }",
                 "class C { void M() { Bar(3, 1, 2); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -566,7 +578,8 @@ public class TemplateApplyTests : RewriteTest
                 class C { void M() { Bar(1,2,
                     3); } }
                 """
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -656,7 +669,8 @@ public class TemplateApplyTests : RewriteTest
                 """
                 class C { [Test(DisplayName = "test")] void M() {} }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -675,7 +689,8 @@ public class TemplateApplyTests : RewriteTest
                 """
                 class C { [Test] void M() {} }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -703,7 +718,8 @@ public class TemplateApplyTests : RewriteTest
                     [Test(DisplayName = "test")] void M2() {}
                 }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -718,7 +734,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { var x = DateTime.Now; } }",
                 "class C { void M() { var x = DateTimeOffset.Now; } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1224,7 +1241,8 @@ public class TemplateApplyTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1265,7 +1283,8 @@ public class TemplateApplyTests : RewriteTest
                 }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 

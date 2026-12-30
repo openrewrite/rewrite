@@ -1037,6 +1037,36 @@ class GradleDependencyTest implements RewriteTest {
     }
 
     @Test
+    void withDeclaredVersionKeepsDollarSlashyDelimiters() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher()
+              .artifactId("guice")
+              .asVisitor(dep -> dep.withDeclaredVersion("5.1.0").getTree()))),
+          buildGradle(
+            """
+              plugins { id "java" }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  def guiceVersion = "4.2.3"
+                  implementation $/com.google.inject:guice:${guiceVersion}/$
+              }
+              """,
+            """
+              plugins { id "java" }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  def guiceVersion = "4.2.3"
+                  implementation $/com.google.inject:guice:5.1.0/$
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void withDeclaredVersionLeavesInterpolatedArtifactId() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi())

@@ -123,9 +123,6 @@ github.com/c/d v2.0.0 h1:hashC=
 }
 
 func TestParseGoSumEmptyInput(t *testing.T) {
-	// Empty input must yield a non-nil empty slice: callers assign the result
-	// directly to GoResolutionResult.ResolvedDependencies, and a nil slice
-	// would be serialized as a null list and break the LST write.
 	got := parser.ParseGoSum("")
 	assert.NotNil(t, got, "want non-nil empty slice for empty input, got nil")
 	assert.Len(t, got, 0, "want empty slice for empty input")

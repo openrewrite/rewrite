@@ -18,6 +18,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stretchr/testify/assert"
+
+	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/java"
@@ -120,10 +123,117 @@ func TestParseProjectResolvesTestOnlyDependency(t *testing.T) {
 	assert.Truef(t, sawTestDep, "expected test-only dependency example.com/bar in PackageModules: %+v", mrr.PackageModules)
 }
 
+// TestParseProjectListsReplacedModuleOnce pins that a replaced module is one
+// dependency naming its replacement, whatever versions of it go.sum hashes.
+func TestParseProjectListsReplacedModuleOnce(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	// given: a proxy serving only the replacement
+	proxy := t.TempDir()
+	versions := filepath.Join(proxy, "example.com", "bar", "@v")
+	writeFile(t, filepath.Join(versions, "v1.2.0.mod"), "module example.com/bar\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(versions, "v1.2.0.info"), `{"Version":"v1.2.0"}`)
+	t.Setenv("GOPROXY", "file:///"+strings.TrimPrefix(filepath.ToSlash(proxy), "/"))
+	t.Setenv("GONOPROXY", "none")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	hash, err := dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("module example.com/bar\n\ngo 1.21\n")), nil
+	})
+	require.NoError(t, err)
+
+	// when: go.sum also hashes a version the build does not use
+	mrr := parseGoProject(t, map[string]string{
+		"go.mod":  "module example.com/foo\n\ngo 1.21\n\nrequire example.com/bar v1.0.0\n\nreplace example.com/bar => example.com/bar v1.2.0\n",
+		"go.sum":  "example.com/bar v1.1.0/go.mod " + hash + "\nexample.com/bar v1.2.0/go.mod " + hash + "\n",
+		"main.go": "package main\n\nfunc main() {}\n",
+	})
+
+	// then
+	require.Equal(t, golang.GoResolutionResolved, mrr.ResolutionStatus, mrr.ResolutionError)
+	assert.Equal(t, []golang.GoResolvedDependency{{
+		ModulePath: "example.com/bar", Version: "v1.0.0",
+		ReplacePath: "example.com/bar", ReplaceVersion: "v1.2.0", ModuleGoVersion: "1.21",
+	}}, dependenciesOf(mrr))
+}
+
+// TestParseProjectFallsBackToGoMod pins that go.mod names the versions when the
+// toolchain cannot, and that go.sum adds only their hashes.
+func TestParseProjectFallsBackToGoMod(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	t.Setenv("GOPROXY", "off")
+	mrr := parseGoProject(t, map[string]string{
+		"go.mod": "module example.com/foo\n\ngo 1.21\n\nrequire (\n" +
+			"\texample.com/none/a v1.2.3\n" +
+			"\texample.com/none/b v1.0.0 // indirect\n" +
+			"\texample.com/none/unhashed v0.1.0\n)\n\n" +
+			"replace example.com/none/b => example.com/none/fork v1.0.1\n",
+		"go.sum": "example.com/none/a v1.1.0/go.mod h1:old=\n" +
+			"example.com/none/a v1.2.3 h1:a=\n" +
+			"example.com/none/a v1.2.3/go.mod h1:amod=\n" +
+			"example.com/none/fork v1.0.1 h1:fork=\n",
+		"main.go": "package main\n\nfunc main() {}\n",
+	})
+
+	require.Equal(t, golang.GoResolutionGoSumOnly, mrr.ResolutionStatus)
+	assert.Equal(t, []golang.GoResolvedDependency{
+		{ModulePath: "example.com/none/a", Version: "v1.2.3", ModuleHash: "h1:a=", GoModHash: "h1:amod="},
+		{ModulePath: "example.com/none/b", Version: "v1.0.0", Indirect: true, ReplacePath: "example.com/none/fork", ReplaceVersion: "v1.0.1"},
+		{ModulePath: "example.com/none/unhashed", Version: "v0.1.0"},
+	}, dependenciesOf(mrr))
+}
+
+// TestParseProjectDoesNotTrustAnImportedExcludedRequire pins that a require Go
+// ignores because its version is excluded does not look unused: recipes that
+// remove requires missing from the build list act only on a RESOLVED result.
+func TestParseProjectDoesNotTrustAnImportedExcludedRequire(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	t.Setenv("GOPROXY", "off")
+	mrr := parseGoProject(t, map[string]string{
+		"go.mod":  "module example.com/foo\n\ngo 1.21\n\nrequire example.com/bar v1.0.0\n\nexclude example.com/bar v1.0.0\n",
+		"go.sum":  "example.com/bar v1.0.0 h1:a=\nexample.com/bar v1.0.0/go.mod h1:amod=\n",
+		"main.go": "package main\n\nimport \"example.com/bar\"\n\nfunc main() { bar.Hello() }\n",
+	})
+
+	assert.NotEqual(t, golang.GoResolutionResolved, mrr.ResolutionStatus)
+	assert.Empty(t, dependenciesOf(mrr))
+}
+
+func parseGoProject(t *testing.T, files map[string]string) golang.GoResolutionResult {
+	t.Helper()
+	s, _ := newTestServer(t)
+	projectDir := t.TempDir()
+	for name, content := range files {
+		writeFile(t, filepath.Join(projectDir, name), content)
+	}
+	params, err := json.Marshal(parseProjectRequest{ProjectPath: projectDir, RelativeTo: &projectDir})
+	require.NoError(t, err, "marshal params")
+	if _, rpcErr := s.handleParseProject(params); rpcErr != nil {
+		t.Fatalf("handleParseProject: %v", rpcErr.Message)
+	}
+	return findGoResolutionResult(t, s)
+}
+
+// dependenciesOf is the resolved list without the main module or graph edges.
+func dependenciesOf(mrr golang.GoResolutionResult) []golang.GoResolvedDependency {
+	var deps []golang.GoResolvedDependency
+	for _, d := range mrr.ResolvedDependencies {
+		if !d.Main {
+			d.Deps = nil
+			deps = append(deps, d)
+		}
+	}
+	return deps
+}
+
 // TestParseProjectDegradesToGoSumOnlyWhenModuleUnresolvable pins Defect 2 from
 // moderneinc/customer-requests#3150: when the toolchain cannot resolve the build
 // list (here forced with GOPROXY=off, mimicking a worker behind an unreachable
-// proxy), the parser must fall back to go.sum but say so — set ResolutionStatus
+// proxy), the parser must fall back to go.mod but say so — set ResolutionStatus
 // to GO_SUM_ONLY and attach a warning — rather than silently emitting a partial,
 // stale dependency set that looks like a successful resolution.
 func TestParseProjectDegradesToGoSumOnlyWhenModuleUnresolvable(t *testing.T) {
@@ -153,16 +263,16 @@ func TestParseProjectDegradesToGoSumOnlyWhenModuleUnresolvable(t *testing.T) {
 	// then: the marker reports the degradation instead of a false-clean resolution
 	mrr := findGoResolutionResult(t, s)
 	assert.Equalf(t, golang.GoResolutionGoSumOnly, mrr.ResolutionStatus,
-		"expected go.sum-only fallback, got %q", mrr.ResolutionStatus)
-	// go.sum still supplies the dependency (with its hashes), but this is the
-	// go.sum-recorded set, not the toolchain-selected build list
+		"expected the go.mod fallback, got %q", mrr.ResolutionStatus)
+	// go.mod still supplies the dependency (with its go.sum hashes), but this is
+	// what the module requires, not the toolchain-selected build list
 	require.NotNilf(t, mrr.FindResolved("example.com/does/not/exist/xyz"),
-		"go.sum-derived dependency missing: %+v", mrr.ResolvedDependencies)
+		"go.mod-derived dependency missing: %+v", mrr.ResolvedDependencies)
 
 	// and the degradation is visible as a warning, not just a server log line
 	gm := findGoMod(t, s)
 	assert.Truef(t, hasGoSumOnlyWarning(gm),
-		"expected a Markup.Warn about go.sum-only resolution: %+v", gm.Markers.Entries())
+		"expected a Markup.Warn about the go.mod fallback: %+v", gm.Markers.Entries())
 }
 
 // TestParseProjectRecordsUnresolvedImportsWhenIncomplete pins that an INCOMPLETE
@@ -248,7 +358,7 @@ func findGoMod(t *testing.T, s *server) *golang.GoMod {
 func hasGoSumOnlyWarning(gm *golang.GoMod) bool {
 	for _, m := range gm.Markers.Entries() {
 		if warn, ok := m.(java.Markup); ok && warn.Level == java.MarkupWarnLevel &&
-			strings.Contains(warn.Message, "go.sum alone") {
+			strings.Contains(warn.Message, "read from go.mod") {
 			return true
 		}
 	}

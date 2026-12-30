@@ -36,6 +36,9 @@ public class RecipeCyclesTests : RewriteTest
               {
                   {{name}}();
               }
+
+              void Foo() { }
+              void Bar() { }
           }
           """;
 

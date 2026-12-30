@@ -1514,6 +1514,345 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
     }
 
     @Test
+    void latestPatchOfVariableInScriptPlugin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              apply from: 'gradle/dependencies.gradle'
+              """
+          ),
+          buildGradle(
+            """
+              def v = '2.8.5'
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$v"
+              }
+              """,
+            """
+              def v = '2.8.8'
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$v"
+              }
+              """,
+            spec -> spec.path("gradle/dependencies.gradle")
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfUnknownVersionInScriptPlugin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              apply from: 'gradle/dependencies.gradle'
+              """
+          ),
+          buildGradle(
+            """
+              def v = System.getProperty('caffeine.version', '2.8.5')
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$v"
+              }
+              """,
+            spec -> spec.path("gradle/dependencies.gradle")
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfLibraryInMap() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.versions = [caffeine: '2.8.5']
+              ext.libs = [caffeine: "com.github.ben-manes.caffeine:caffeine:$versions.caffeine"]
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.versions = [caffeine: '2.8.8']
+              ext.libs = [caffeine: "com.github.ben-manes.caffeine:caffeine:$versions.caffeine"]
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfLibraryInMapWithUnknownVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = System.getProperty('caffeine.version', '2.8.5')
+              ext.libs = [caffeine: "com.github.ben-manes.caffeine:caffeine:$v"]
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfEachProjectsOwnVersionWithUnpublishedNeighbour() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = System.getProperty('caffeine.version', '2.8.1')
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$v"
+                  // Has neither of the newer versions
+                  runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = System.getProperty('caffeine.version', '2.8.1')
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
+                  // Has neither of the newer versions
+                  runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = System.getProperty('caffeine.version', '2.9.0')
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$v"
+                  // Has neither of the newer versions
+                  runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = System.getProperty('caffeine.version', '2.9.0')
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:2.9.3"
+                  // Has neither of the newer versions
+                  runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+              }
+              """,
+            spec -> spec.path("b/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfConstraintStartsFromItsOwnVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '2.9.0'
+              dependencies {
+                  constraints {
+                      implementation "com.github.ben-manes.caffeine:caffeine:$v"
+                  }
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.1'
+                  runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '2.9.0'
+              dependencies {
+                  constraints {
+                      implementation "com.github.ben-manes.caffeine:caffeine:2.9.3"
+                  }
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                  runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfLibraryInMapStartsFromItsOwnVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '2.9.0'
+              ext.libs = [
+                  caffeine: "com.github.ben-manes.caffeine:caffeine:$v",
+                  errorProne: "com.google.errorprone:error_prone_annotations:$v"
+              ]
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.1'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '2.9.0'
+              ext.libs = [
+                  caffeine: "com.github.ben-manes.caffeine:caffeine:2.9.3",
+                  errorProne: "com.google.errorprone:error_prone_annotations:$v"
+              ]
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchFromSubprojectRepositoriesInSubprojectsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          settingsGradle("include 'a'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  maven { url 'https://repo.gradle.org/gradle/libs-releases' }
+              }
+
+              def v = '2.8.5'
+              subprojects {
+                  apply plugin: 'java'
+                  repositories {
+                      mavenCentral()
+                  }
+                  dependencies {
+                      implementation "com.github.ben-manes.caffeine:caffeine:$v"
+                      runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  maven { url 'https://repo.gradle.org/gradle/libs-releases' }
+              }
+
+              def v = '2.8.5'
+              subprojects {
+                  apply plugin: 'java'
+                  repositories {
+                      mavenCentral()
+                  }
+                  dependencies {
+                      implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
+                      runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+                  }
+              }
+              """
+          ),
+          buildGradle("", spec -> spec.path("a/build.gradle"))
+        );
+    }
+
+    @Test
     void libraryInMapSharingVersionWithUnpublishedNeighbour() {
         rewriteRun(
           buildGradle(
@@ -2083,6 +2422,33 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
           buildGradleKts(
             build.formatted("${guiceVersion}" + afterVersion),
             build.formatted("5.1.0" + afterVersion)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ":classes"})
+    void laterRecipeUpgradesDependencyDetachedFromSharedVariable(String afterVersion) {
+        // guice-multibindings ends at 4.2.3, so the variable can't move
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          def guiceVersion = '4.2.3'
+
+          dependencies {
+              implementation "com.google.inject:guice:%s"
+              runtimeOnly "com.google.inject.extensions:guice-multibindings:${guiceVersion}"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null),
+            new UpgradeDependencyVersion("com.google.inject", "guice", "6.0.0", null)
+          ),
+          buildGradle(
+            build.formatted("${guiceVersion}" + afterVersion),
+            build.formatted("6.0.0" + afterVersion)
           )
         );
     }
