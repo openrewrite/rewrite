@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package gosum
+package parser
 
 import (
 	"testing"
@@ -24,7 +24,7 @@ import (
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
 
-func TestAttachHashes(t *testing.T) {
+func TestAttachGoSumHashes(t *testing.T) {
 	deps := []golang.GoResolvedDependency{
 		{ModulePath: "github.com/a/b", Version: "v1.0.0", Indirect: true, ModuleGoVersion: "1.20",
 			Deps: []golang.GoModuleRef{{ModulePath: "github.com/c/d", Version: "v2.0.0"}}},
@@ -39,6 +39,6 @@ func TestAttachHashes(t *testing.T) {
 	withHashes := deps[0]
 	withHashes.ModuleHash = "h1:mod="
 	withHashes.GoModHash = "h1:gomod="
-	assert.Equal(t, []golang.GoResolvedDependency{withHashes, deps[1]}, AttachHashes(deps, fromSum))
-	assert.Equal(t, []golang.GoResolvedDependency{}, AttachHashes(nil, fromSum))
+	assert.Equal(t, []golang.GoResolvedDependency{withHashes, deps[1]}, AttachGoSumHashes(deps, fromSum))
+	assert.Equal(t, []golang.GoResolvedDependency{}, AttachGoSumHashes(nil, fromSum))
 }

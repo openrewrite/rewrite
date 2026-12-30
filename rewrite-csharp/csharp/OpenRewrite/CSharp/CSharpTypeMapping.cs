@@ -974,7 +974,9 @@ internal class CSharpTypeMapping
             IEventSymbol { ExplicitInterfaceImplementations: { Length: > 0 } events } => events[0],
             _ => null
         };
-        return implemented == null
+        // A public member can be listed as an implementation too, as those of the number types are. Only an explicit
+        // implementation's own name has the interface in it.
+        return implemented == null || !member.Name.Contains('.')
             ? member.Name
             : GetFullyQualifiedName(implemented.ContainingType) + "." + implemented.Name;
     }

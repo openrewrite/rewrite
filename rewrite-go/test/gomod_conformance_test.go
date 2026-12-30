@@ -26,7 +26,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
@@ -155,7 +154,7 @@ func TestGoModConformanceCorpus(t *testing.T) {
 			mrr, err := parser.ParseGoMod("go.mod", modContent)
 			require.NoError(t, err, "parse")
 			if sumPath := filepath.Join(corpusDir, caseName+".gosum"); fileExists(sumPath) {
-				mrr.ResolvedDependencies = gosum.AttachHashes(mrr.ResolvedDependencies, parser.ParseGoSum(mustRead(t, sumPath)))
+				mrr.ResolvedDependencies = parser.AttachGoSumHashes(mrr.ResolvedDependencies, parser.ParseGoSum(mustRead(t, sumPath)))
 			}
 			actual := toConformance(mrr)
 
