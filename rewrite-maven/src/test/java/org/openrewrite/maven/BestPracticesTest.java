@@ -17,9 +17,11 @@ package org.openrewrite.maven;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.marker.GitProvenance;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class BestPracticesTest implements RewriteTest {
@@ -131,6 +133,30 @@ class BestPracticesTest implements RewriteTest {
                   </build>
               </project>
               """
+          )
+        );
+    }
+
+    @Test
+    void preservesPomScmWhenCheckoutUsesAMirror() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>org.apache.maven.plugins</groupId>
+                  <artifactId>maven-verifier-plugin</artifactId>
+                  <version>1</version>
+                  <scm>
+                      <connection>scm:git:https://gitbox.apache.org/repos/asf/maven-verifier-plugin.git</connection>
+                      <developerConnection>scm:git:https://gitbox.apache.org/repos/asf/maven-verifier-plugin.git</developerConnection>
+                      <tag>HEAD</tag>
+                      <url>https://github.com/apache/maven-verifier-plugin/tree/${project.scm.tag}</url>
+                  </scm>
+              </project>
+              """,
+            spec -> spec.markers(new GitProvenance(randomId(), "https://github.com/apache/maven-verifier-plugin.git",
+              null, null, null, null, null))
           )
         );
     }
