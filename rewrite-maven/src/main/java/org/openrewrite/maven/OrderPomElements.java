@@ -79,6 +79,11 @@ public class OrderPomElements extends Recipe {
                         }
                     }
 
+                    if (!groupedContent.isEmpty()) {
+                        otherContent.addAll(groupedContent);
+                        groupSizes.put(groupedContent.get(0).getId(), groupedContent.size());
+                    }
+
                     List<Content> updatedOrder = new ArrayList<>(root.getContent().size());
                     // Apply required order.
                     for (String order : canonicalOrdering) {
@@ -180,6 +185,10 @@ public class OrderPomElements extends Recipe {
                             otherContent.add(content);
                             groupedContent = new ArrayList<>();
                         }
+                    }
+
+                    if (!groupedContent.isEmpty()) {
+                        otherContent.addAll(groupedContent);
                     }
 
                     if ((groupPos > artifactPos ||
