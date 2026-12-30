@@ -111,6 +111,75 @@ public partial interface Cs
         return false;
     }
 
+    /// <summary>
+    /// Whether <paramref name="after"/> has every comment of <paramref name="before"/>, so that replacing the one by
+    /// the other loses none. False if a preprocessor directive follows the prefix of <paramref name="before"/>: the
+    /// branches of an <c>#if</c> are rewritten one by one, so a rewrite around a directive could change only some.
+    /// </summary>
+    public static bool KeepsComments(J before, J after)
+    {
+        var original = new CommentCollector();
+        original.Visit(J.SetPrefix(before, Space.Empty), 0);
+        if (original.HasDirective)
+            return false;
+        original.VisitSpace(before.Prefix, 0);
+        if (original.Comments.Count == 0)
+            return true;
+
+        var kept = new CommentCollector();
+        kept.Visit(after, 0);
+        return original.Comments.All(comment => kept.Comments.Remove(comment));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="space"/> holds a preprocessor directive. The parser turns <c>#if</c> and its kind into
+    /// <c>//DIRECTIVE:n</c> comments, and leaves directives it does not recognize in the whitespace.
+    /// </summary>
+    internal static bool HasDirective(Space space) =>
+        space.Whitespace.Contains('#') || space.Comments.Any(comment =>
+            comment is DirectiveComment || comment.Suffix.Contains('#') ||
+            !comment.Multiline && comment.Text.StartsWith("DIRECTIVE:", StringComparison.Ordinal));
+
+    /// <summary>The comments of a tree without their whitespace, which formatting may change.</summary>
+    private sealed class CommentCollector : CSharpVisitor<int>
+    {
+        public List<string> Comments { get; } = [];
+
+        public bool HasDirective { get; private set; }
+
+        public override J? Visit(Tree? tree, int p)
+        {
+            HasDirective |= IsPreprocessorDirective(tree);
+            return base.Visit(tree, p);
+        }
+
+        public override Space VisitSpace(Space space, int p)
+        {
+            HasDirective |= Cs.HasDirective(space);
+            if (space.Whitespace.Contains('#'))
+                Comments.Add(WithoutWhitespace(space.Whitespace));
+            foreach (var comment in space.Comments)
+            {
+                Comments.Add(comment switch
+                {
+                    CsDocComment.DocComment => "///",
+                    DirectiveComment directive => WithoutWhitespace(new CSharpPrinter<int>().Print(directive.Directive)),
+                    _ => WithoutWhitespace(comment.Text)
+                });
+                if (comment.Suffix.Contains('#'))
+                    Comments.Add(WithoutWhitespace(comment.Suffix));
+            }
+            return space;
+        }
+
+        private static string WithoutWhitespace(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+    }
+
+    private static bool IsPreprocessorDirective(Tree? tree) => tree is ConditionalDirective
+        or PragmaWarningDirective or PragmaChecksumDirective or NullableDirective
+        or RegionDirective or EndRegionDirective or DefineDirective or UndefDirective
+        or ErrorDirective or WarningDirective or LineDirective;
+
     private sealed class CommentFinder(bool includeDirectives) : CSharpVisitor<int>
     {
         public bool Found { get; private set; }
@@ -132,10 +201,5 @@ public partial interface Cs
             Found |= space.Comments.Count > 0;
             return space;
         }
-
-        private static bool IsPreprocessorDirective(Tree? tree) => tree is ConditionalDirective
-            or PragmaWarningDirective or PragmaChecksumDirective or NullableDirective
-            or RegionDirective or EndRegionDirective or DefineDirective or UndefDirective
-            or ErrorDirective or WarningDirective or LineDirective;
     }
 }

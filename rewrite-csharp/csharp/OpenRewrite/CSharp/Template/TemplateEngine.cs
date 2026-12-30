@@ -940,11 +940,24 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             {
                 if (_ownPrefix.Contains(captureName))
                     return captured;
-                // Preserve the placeholder's prefix on the captured node
-                return J.SetPrefix(captured, identifier.Prefix);
+                return J.SetPrefix(captured, PrefixOf(captured, identifier));
             }
         }
         return base.VisitIdentifier(identifier, p);
+    }
+
+    /// <summary>
+    /// The prefix of a captured node in the slot of its placeholder: the whitespace of the slot and the comments of
+    /// both. A directive has to start its line, so a prefix that holds one is kept as it is.
+    /// </summary>
+    private static Space PrefixOf(J captured, Identifier placeholder)
+    {
+        var prefix = captured.Prefix;
+        if (Cs.HasDirective(prefix))
+            return prefix;
+        return prefix.Comments.Count == 0
+            ? placeholder.Prefix
+            : new Space(placeholder.Prefix.Whitespace, [.. placeholder.Prefix.Comments, .. prefix.Comments]);
     }
 
     public override J VisitInstanceOf(InstanceOf instanceOf, int p)
@@ -994,7 +1007,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             var captured = _values.Get<Identifier>(namePlaceholder);
             if (captured != null)
             {
-                mi = mi.WithName(captured.WithPrefix(mi.Name.Prefix));
+                mi = mi.WithName(captured.WithPrefix(PrefixOf(captured, mi.Name)));
             }
         }
 
@@ -1030,7 +1043,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             if (captured != null)
             {
                 fieldAccess = fieldAccess.WithName(
-                    fieldAccess.Name.WithElement(captured.WithPrefix(nameIdent.Prefix)));
+                    fieldAccess.Name.WithElement(captured.WithPrefix(PrefixOf(captured, nameIdent))));
             }
         }
 
@@ -1095,7 +1108,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
                         var capturedArg = capturedList[j];
                         // First element inherits the placeholder's prefix
                         if (j == 0)
-                            capturedArg = J.SetPrefix(capturedArg, ident.Prefix);
+                            capturedArg = J.SetPrefix(capturedArg, PrefixOf(capturedArg, ident));
                         expanded.Add(new JRightPadded<Expression>(
                             capturedArg, Space.Empty, Markers.Empty));
                     }
@@ -1145,7 +1158,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
                     {
                         var capturedArg = capturedList[j];
                         if (j == 0)
-                            capturedArg = J.SetPrefix(capturedArg, ident.Prefix);
+                            capturedArg = J.SetPrefix(capturedArg, PrefixOf(capturedArg, ident));
                         expanded.Add(new JRightPadded<Expression>(
                             capturedArg, Space.Empty, Markers.Empty));
                     }

@@ -257,6 +257,8 @@ public sealed class CSharpTemplate
     /// Create a <see cref="CSharpVisitor{ExecutionContext}"/> that matches a single pattern
     /// and applies a template via <see cref="TreeVisitor{T,P}.PostVisit"/>. The pattern's
     /// fast-reject ensures only nodes whose type matches the pattern root are fully compared.
+    /// Code whose comments the result would lose, or that holds a preprocessor directive, is left as it is
+    /// (see <see cref="Cs.KeepsComments"/>).
     /// </summary>
     /// <example>
     /// <code>
@@ -313,7 +315,7 @@ public sealed class CSharpTemplate
                     {
                         return null;
                     }
-                    return SameTokens(tree, result) ? tree : AutoFormat(result, ctx, Cursor);
+                    return SameTokens(tree, result) || !Cs.KeepsComments(tree, result) ? tree : AutoFormat(result, ctx, Cursor);
                 }
             }
             return tree;
