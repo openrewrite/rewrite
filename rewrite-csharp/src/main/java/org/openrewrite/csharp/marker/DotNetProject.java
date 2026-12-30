@@ -16,7 +16,6 @@
 package org.openrewrite.csharp.marker;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import lombok.AllArgsConstructor;
 import lombok.Value;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
@@ -35,7 +34,6 @@ import java.util.UUID;
  */
 @Value
 @With
-@AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class DotNetProject implements Marker, RpcCodec<DotNetProject> {
     UUID id;
 
@@ -64,6 +62,16 @@ public class DotNetProject implements Marker, RpcCodec<DotNetProject> {
      */
     @Nullable
     List<String> globalUsings;
+
+    @JsonCreator
+    public DotNetProject(UUID id, String projectName, List<String> targetFrameworks, @Nullable String sdk,
+                         @Nullable List<String> globalUsings) {
+        this.id = id;
+        this.projectName = projectName;
+        this.targetFrameworks = targetFrameworks;
+        this.sdk = sdk;
+        this.globalUsings = globalUsings;
+    }
 
     public DotNetProject(UUID id, String projectName, List<String> targetFrameworks, @Nullable String sdk) {
         this(id, projectName, targetFrameworks, sdk, null);
