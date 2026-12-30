@@ -334,6 +334,31 @@ public class SolutionParserTests : IDisposable
     }
 
     [Fact]
+    public async Task AFileListedInAnotherCaseIsParsedFromDisk()
+    {
+        WriteFile("Forms.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Forms\Widget.cs" />
+                <Compile Include="forms\Widget.designer.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("Forms/Widget.cs", "partial class Widget { Widget() { InitializeComponent(); } }\n");
+        WriteFile("Forms/Widget.Designer.cs", "partial class Widget { void InitializeComponent() { } }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(Path.Combine(_tempDir, "Forms.csproj"));
+        var results = parser.ParseProject(solution, Path.Combine(_tempDir, "Forms.csproj"), _tempDir);
+
+        Assert.Equal(["Forms/Widget.Designer.cs", "Forms/Widget.cs"], results.Select(s => s.SourcePath).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task FilesAProjectListsThatAreNotOnDiskAreLeftOut()
     {
         // given
