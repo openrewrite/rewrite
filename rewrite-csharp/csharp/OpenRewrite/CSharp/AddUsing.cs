@@ -24,8 +24,9 @@ namespace OpenRewrite.CSharp;
 /// as an after-visitor via <see cref="CSharpVisitor{P}.MaybeAddUsing"/>: the directive is only
 /// added when the type is referenced by its simple name (unless <c>onlyIfReferenced</c> is
 /// false), never duplicated — a textually matching plain or <c>global</c> using visible from
-/// every reference is a no-op — and declined when the file already binds the simple name to a
-/// different type (the CS0104 risk). <c>using static</c> and alias directives are out of scope.
+/// every reference, or one of the project's <see cref="DotNetProject.GlobalUsings"/>, is a no-op —
+/// and declined when the file already binds the simple name to a different type (the CS0104 risk).
+/// <c>using static</c> and alias directives are out of scope.
 /// <para>
 /// Visibility follows C# scoping: a compilation unit using covers the whole file, a namespace
 /// using covers only that namespace declaration and the namespaces nested in it. Without a
@@ -70,7 +71,8 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             return tree;
         }
 
-        if (AddUsing.IsNamespaceUsingVisible(cu, [], _namespace))
+        if (AddUsing.IsNamespaceUsingVisible(cu, [], _namespace)
+            || cu.Markers.FindFirst<DotNetProject>()?.GlobalUsings.Contains(_namespace) == true)
         {
             return cu;
         }
