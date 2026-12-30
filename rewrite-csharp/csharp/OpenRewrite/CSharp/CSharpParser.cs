@@ -57,12 +57,19 @@ public class CSharpParser
             semanticModel = WithoutByteOrderMark(semanticModel);
         }
         _charsetBomMarked = charsetBomMarked;
-        var symbols = PreprocessorSourceTransformer.ExtractSymbols(source);
-        var directiveLines = PreprocessorSourceTransformer.GetDirectivePositions(source);
+        var masked = source;
+        char? mask = null;
+        if (PreprocessorSourceTransformer.GetDirectivePositions(source).Count > 0)
+        {
+            masked = PreprocessorSourceTransformer.MaskHashesInText(source,
+                semanticModel?.SyntaxTree ?? CSharpSyntaxTree.ParseText(source), out mask);
+        }
+        var symbols = PreprocessorSourceTransformer.ExtractSymbols(masked);
+        var directiveLines = PreprocessorSourceTransformer.GetDirectivePositions(masked);
         if (symbols.Count == 0 && directiveLines.All(d => d.Kind != PreprocessorDirectiveKind.If))
             return ParseSingle(source, sourcePath, semanticModel, typeCache, projectCompilation: project);
 
-        var cu = ParseMulti(source, sourcePath, semanticModel, symbols, directiveLines, typeCache, project,
+        var cu = ParseMulti(masked, mask, sourcePath, semanticModel, symbols, directiveLines, typeCache, project,
             firstBranchSymbols);
         return cu.WithMarkers(cu.Markers.Add(new CSharpLanguageVersion(Tree.RandomId(),
             ((CSharpParseOptions?)semanticModel?.SyntaxTree.Options ?? CSharpParseOptions.Default)
@@ -205,7 +212,7 @@ public class CSharpParser
         }
     }
 
-    private CompilationUnit ParseMulti(string source, string sourcePath,
+    private CompilationUnit ParseMulti(string source, char? mask, string sourcePath,
         SemanticModel? semanticModel, HashSet<string> symbols, List<DirectiveLine> directiveLines,
         Dictionary<ISymbol, JavaType>? typeCache = null, Compilation? projectCompilation = null,
         IList<string>? firstBranchSymbols = null)
@@ -237,6 +244,8 @@ public class CSharpParser
         for (int i = 0; i < permutations.Count; i++)
         {
             var (cleanSource, definedSymbols) = permutations[i];
+            if (mask != null)
+                cleanSource = cleanSource.Replace(mask.Value, '#');
             bool isPrimary = i == 0;
 
             CompilationUnit cu;
