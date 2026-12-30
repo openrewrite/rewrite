@@ -638,7 +638,7 @@ public static partial class TypeUtils
         return IsObject(targetElem) || IsAssignableTo(sourceElem, targetElem);
     }
 
-    private static bool AreEquivalent(JavaType? a, JavaType? b)
+    internal static bool AreEquivalent(JavaType? a, JavaType? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a == null || b == null) return false;

@@ -98,6 +98,53 @@ public class PatternSymbolMatchTests : RewriteTest
             """);
 
     [Fact]
+    public void ConstructorMatchesTargetTypedNew() =>
+        AssertFinds(CSharpPattern.Expression("new Guid()"),
+            """
+            using System;
+            class Real { Guid a = /*~~>*/new(); Guid? b = /*~~>*/new(); Guid c = new("0"); Guid d = new() { }; object e = new(); }
+            namespace My
+            {
+                struct Guid { }
+                class T { Guid a = new(); }
+            }
+            """);
+
+    [Fact]
+    public void GenericConstructorMatchesTargetTypedNewOfSameTypeArguments() =>
+        AssertFinds(CSharpPattern.Expression("new Dictionary<string, List<int>>()", usings: ["System.Collections.Generic"]),
+            """
+            using System.Collections.Generic;
+            class T
+            {
+                Dictionary<string, List<int>> a = /*~~>*/new();
+                Dictionary<string, List<long>> b = new();
+                Dictionary<object, List<int>> c = new();
+            }
+            """);
+
+    [Fact]
+    public void ConstructorDoesNotMatchUnresolvedTargetTypedNew() =>
+        RewriteRun(
+            spec => spec.SetRecipe(new VisitorRecipe(CSharpPattern.Find(CSharpPattern.Expression("new Missing()"))))
+                .ExpectInputCompiles(expectedErrors: ["CS0246"]),
+            CSharp(
+                "class T { Missing a = new Missing(); Missing b = new(); }",
+                "class T { Missing a = /*~~>*/new Missing(); Missing b = new(); }"));
+
+    [Fact]
+    public void ConstructorArgumentsAreCapturedFromTargetTypedNew()
+    {
+        var text = Capture.Expression();
+        RewriteRun(
+            spec => spec.SetRecipe(new VisitorRecipe(CSharpTemplate.Rewrite(
+                CSharpPattern.Expression($"new Uri({text})"), CSharpTemplate.Expression($"new Uri({text}, UriKind.Absolute)")))),
+            CSharp(
+                "using System; class T { Uri a = new(\"a:b\"); }",
+                "using System; class T { Uri a = new Uri(\"a:b\", UriKind.Absolute); }"));
+    }
+
+    [Fact]
     public void AttributeDoesNotMatchNamesakeType() =>
         AssertFinds(CSharpPattern.Attribute("Obsolete"),
             """
