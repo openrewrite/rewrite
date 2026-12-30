@@ -95,6 +95,23 @@ public class TemplateTypesTests : RewriteTest
                 }
                 """));
 
+    [Fact]
+    public void AFormattedMemberKeepsTheOperatorsAndIndexersItCalls() =>
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(new AddMember(CSharpTemplate.ClassMember(
+                $"private static bool Any(string s, System.TimeSpan t)=>t<=System.TimeSpan.Zero&&s[s.Length-1]=='a';"), format: true)))
+                .SetValidations(Typed),
+            CSharp("""
+                class C
+                {
+                }
+                """, """
+                class C
+                {
+                    private static bool Any(string s, System.TimeSpan t) => t <= System.TimeSpan.Zero && s[s.Length - 1] == 'a';
+                }
+                """));
+
     private static readonly Validations Typed = new() { TypesAttributed = true };
 
     private void Rewrites(CSharpPattern before, CSharpTemplate after, string code, string expected) =>
@@ -112,15 +129,16 @@ public class TemplateTypesTests : RewriteTest
         public override ITreeVisitor<ExecutionContext> GetVisitor() => visitor;
     }
 
-    private class AddMember(CSharpTemplate member) : CSharpVisitor<ExecutionContext>
+    private class AddMember(CSharpTemplate member, bool format = false) : CSharpVisitor<ExecutionContext>
     {
         public override J VisitClassDeclaration(ClassDeclaration declaration, ExecutionContext ctx)
         {
             if (declaration.Body.Statements.Count > 0)
                 return declaration;
-            var added = (Statement)member.Apply(this)!;
-            return declaration.WithBody(declaration.Body.WithStatements(
-                [new JRightPadded<Statement>(J.SetPrefix(added, Space.Format("\n    ")), Space.Empty, Markers.Empty)]));
+            var added = J.SetPrefix((Statement)member.Apply(this)!, Space.Format("\n    "));
+            if (format)
+                added = AutoFormat(added, ctx, new Cursor(new Cursor(Cursor, declaration.Body), added));
+            return declaration.WithBody(declaration.Body.WithStatements([new JRightPadded<Statement>(added, Space.Empty, Markers.Empty)]));
         }
     }
 }
