@@ -204,10 +204,11 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
         compilation = CSharpCompilation.Create("After", [expectedSyntax, declarations], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        var parsed = new CSharpParser().Parse(expected, semanticModel: compilation.GetSemanticModel(expectedSyntax));
-        var fresh = new Dictionary<SourceFile, RewriteTest.FreshParse> { [after] = new(expectedSyntax, parsed) };
+        var model = compilation.GetSemanticModel(expectedSyntax);
+        var parsed = new CSharpParser().Parse(expected, semanticModel: model);
+        var fresh = new Dictionary<SourceFile, RewriteTest.FreshParse> { [after] = new(expectedSyntax, parsed, model) };
         TreeShapes.AssertParserShaped(new ChangeType(), [new Result(before, after)], fresh);
-        TreeShapes.AssertTyped(new ChangeType(), [new Result(before, after)], fresh);
+        TypeAttribution.AssertRecipeOutput(new ChangeType(), [new Result(before, after)], fresh);
     }
 
     private sealed class ChangeType : OpenRewrite.Core.Recipe

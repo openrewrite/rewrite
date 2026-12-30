@@ -13,8 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using OpenRewrite.CSharp;
 using OpenRewrite.Java;
 using OpenRewrite.Test;
@@ -65,49 +63,8 @@ public class PatternTests : RewriteTest
 
     [Theory]
     [MemberData(nameof(Forms))]
-    public void NoPartOfAPatternIsWhitespace(string type, string pattern) =>
+    public void EveryPartOfAPatternIsATypedNode(string type, string pattern) =>
         RewriteRun(CSharp(Source(type, pattern)));
-
-    [Theory]
-    [MemberData(nameof(Forms))]
-    public async Task EveryPartOfAPatternIsTyped(string type, string pattern)
-    {
-        var source = Source(type, pattern);
-        var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
-        var syntax = CSharpSyntaxTree.ParseText(source);
-        var model = CSharpCompilation.Create("Patterns", [syntax], refs,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).GetSemanticModel(syntax);
-        var untyped = new List<string>();
-        new UntypedParts(untyped).Visit(new CSharpParser().Parse(source, semanticModel: model), 0);
-
-        // A statement has no type, and a property pattern that names none has no field for one
-        Assert.Empty(untyped.Where(node => node is not (nameof(StatementExpression) or nameof(PropertyPattern))));
-    }
-
-    private sealed class UntypedParts(List<string> untyped) : CSharpVisitor<int>
-    {
-        public override J VisitIsPattern(IsPattern isPattern, int p)
-        {
-            new Parts(untyped).Visit(isPattern.Pattern.Element, p);
-            return isPattern;
-        }
-
-        private sealed class Parts(List<string> untyped) : CSharpVisitor<int>
-        {
-            public override J? PreVisit(J tree, int p)
-            {
-                if (tree is Expression { Type: null or JavaType.Unknown } and not (Empty or NamedExpression))
-                {
-                    untyped.Add(tree.GetType().Name);
-                }
-                if (tree is SingleVariableDesignation { Name.FieldType: null } or PropertyPattern { Designation: { FieldType: null, SimpleName: not "_" } })
-                {
-                    untyped.Add("variable of " + tree.GetType().Name);
-                }
-                return tree;
-            }
-        }
-    }
 
     [Fact]
     public void APositionalPatternKeepsWhatFollowsItsParentheses()
