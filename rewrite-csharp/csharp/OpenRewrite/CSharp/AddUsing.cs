@@ -316,7 +316,9 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     /// after them, if any, starts with a conditional directive line.</summary>
     private List<JRightPadded<Statement>> InsertInto(IList<JRightPadded<Statement>> list, int count, string newline)
     {
-        var index = InsertionIndex(list, count);
+        // A using above a global one is an error (CS8915)
+        var start = list.Take(count).ToList().FindLastIndex(u => u.Element is UsingDirective { Global.Element: true }) + 1;
+        var index = InsertionIndex(list, start, count);
         if (index == count && count < list.Count)
         {
             return InsertAboveDirectiveLine(list, index, newline);
@@ -325,11 +327,11 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
         var linePrefix = Space.Format(newline + IndentOf(list));
 
         var result = new List<JRightPadded<Statement>>(list);
-        if (index == 0)
+        if (index == start && index < count)
         {
-            var displaced = result[0];
-            result[0] = displaced.WithElement(J.SetPrefix(displaced.Element, linePrefix));
-            result.Insert(0, JRightPadded<Statement>.Build(CreateUsing(displaced.Element.Prefix)));
+            var displaced = result[index];
+            result[index] = displaced.WithElement(J.SetPrefix(displaced.Element, linePrefix));
+            result.Insert(index, JRightPadded<Statement>.Build(CreateUsing(displaced.Element.Prefix)));
         }
         else
         {
@@ -338,11 +340,11 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
         return result;
     }
 
-    private int InsertionIndex(IList<JRightPadded<Statement>> list, int count)
+    private int InsertionIndex(IList<JRightPadded<Statement>> list, int start, int count)
     {
         var plain = new List<(int Index, string Name)>();
         var firstUsing = -1;
-        for (var i = 0; i < count; i++)
+        for (var i = start; i < count; i++)
         {
             if (list[i].Element is UsingDirective directive)
             {
@@ -360,7 +362,7 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 
         if (plain.Count == 0)
         {
-            return Math.Max(firstUsing, 0);
+            return firstUsing >= 0 ? firstUsing : start;
         }
 
         foreach (var compare in (Comparison<string>[])[CompareOrdinal, CompareSystemFirst])
