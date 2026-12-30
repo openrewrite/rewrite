@@ -53,23 +53,29 @@ public class RewriteCommentTests
         Assert.Equal(after, Rewrite(Multiply, before));
 
     [Theory]
-    [InlineData("Math.Max(a /* c */, b)")]
-    [InlineData("Math /* c */ .Max(a, b)")]
-    [InlineData("Math.Max /* c */ (a, b)")]
-    [InlineData("Math.Max(a,\n#pragma warning disable CS0168\n            b)")]
-    [InlineData("Math.Max(a,\n#if DEBUG\n            b\n#else\n            a\n#endif\n            )")]
-    public void LeavesCodeWhoseCommentsOrDirectivesTheTemplateLoses(string code) =>
+    [InlineData("Math.Max(a /* c */, b)", "a * b")]
+    [InlineData("Math /* c */ .Max(a, b)", "a * b")]
+    [InlineData("Math.Max /* c */ (a, b)", "a * b")]
+    [InlineData("Math.Max(a,\n#pragma warning disable CS0168\n            b)", "a *\n#pragma warning disable CS0168\n            b")]
+    public void RewritesCodeWhoseCommentsTheTemplateLoses(string before, string after) =>
+        Assert.Equal(after, Rewrite(Multiply, before));
+
+    [Fact]
+    public void LeavesCodeWithConditionalBranches()
+    {
+        const string code = "Math.Max(a,\n#if DEBUG\n            b\n#else\n            a\n#endif\n            )";
         Assert.Equal(code, Rewrite(Multiply, code));
+    }
 
     [Fact]
     public void KeepsCommentsBeforeTheMatch() =>
         Assert.Equal("/* c */ a * b", Rewrite(Multiply, "/* c */ Math.Max(a, b)"));
 
     [Fact]
-    public void LosesNoCommentWhenTheResultIsTheCapture()
+    public void RewritesWhenTheResultIsTheCapture()
     {
         Assert.Equal("a", Rewrite(Unwrap, "Math.Abs(a)"));
-        Assert.Equal("Math.Abs(/* c */ a)", Rewrite(Unwrap, "Math.Abs(/* c */ a)"));
+        Assert.Equal("a", Rewrite(Unwrap, "Math.Abs(/* c */ a)"));
     }
 
     [Fact]

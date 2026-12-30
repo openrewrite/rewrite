@@ -137,8 +137,35 @@ public partial interface Cs
     /// </summary>
     internal static bool HasDirective(Space space) =>
         space.Whitespace.Contains('#') || space.Comments.Any(comment =>
-            comment is DirectiveComment || comment.Suffix.Contains('#') ||
-            !comment.Multiline && comment.Text.StartsWith("DIRECTIVE:", StringComparison.Ordinal));
+            comment is DirectiveComment || comment.Suffix.Contains('#') || IsConditionalDirective(comment));
+
+    /// <summary>Whether an <c>#if</c>, or a part of one, follows the prefix of <paramref name="tree"/>.</summary>
+    internal static bool HasConditionalDirective(J tree)
+    {
+        var finder = new ConditionalDirectiveFinder();
+        finder.Visit(J.SetPrefix(tree, Space.Empty), 0);
+        return finder.Found;
+    }
+
+    private static bool IsConditionalDirective(Comment comment) =>
+        !comment.Multiline && comment.Text.StartsWith("DIRECTIVE:", StringComparison.Ordinal);
+
+    private sealed class ConditionalDirectiveFinder : CSharpVisitor<int>
+    {
+        public bool Found { get; private set; }
+
+        public override J? Visit(Tree? tree, int p)
+        {
+            Found |= tree is ConditionalDirective;
+            return Found ? tree as J : base.Visit(tree, p);
+        }
+
+        public override Space VisitSpace(Space space, int p)
+        {
+            Found |= space.Comments.Any(IsConditionalDirective);
+            return space;
+        }
+    }
 
     /// <summary>The comments of a tree without their whitespace, which formatting may change.</summary>
     private sealed class CommentCollector : CSharpVisitor<int>
