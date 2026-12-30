@@ -44,7 +44,7 @@ public class TypeAttributionTests : RewriteTest
         public record Person(string Name, int Age) { public string Upper => Name.ToUpper(); }
         public struct Pos { public double X; public int Twice(int n) => n * 2; }
         public class Base(int n) { public int N { get; init; } = n; public virtual event EventHandler? Changed; public void Fire() => Changed?.Invoke(this, EventArgs.Empty); }
-        public class Derived(int seed) : Base(seed) { public List<int>? Look; public int S => s + seed; int s = seed; public const int Limit = 3; public bool IsLimit(int n) => n is Limit; public int this[int i, string k] { get => i; set { } } }
+        public class Derived(int seed) : Base(seed) { public List<int>? Look; public int S => s + seed; static readonly bool parses = int.TryParse("1", out var number) && number > 0; int s = seed; public const int Limit = 3; public bool IsLimit(int n) => n is Limit; public int this[int i, string k] { get => i; set { } } }
         public interface IAdd<T> where T : IAdd<T> { static abstract T operator +(T a, T b); }
         public delegate int Reader(in int a, params int[] rest);
         public static class Exts
@@ -103,7 +103,7 @@ public class TypeAttributionTests : RewriteTest
                 var matched = o switch { string { Length: 0 } => 0, Person(var name, 3) person => person.Age, Color.Red => 2, null => 1, _ => throw new InvalidOperationException() };
                 var isColor = o is Color.Red; var isAny = o is var _; switch (n) { case var _: break; } var isList = list is [1, .. var rest, 3]; var isRange = n is > 3 and < 10 or not 5;
                 var query = from a in list join b in alias on a equals b.Value into g from h in g.DefaultIfEmpty() let w = a * 2 where w > 1 orderby w descending, a group new { a, w } by a % 2 into r select new { r.Key, C = r.Count() };
-                var older = new Person("a", 1) with { Age = 2 }; var twice = "a".Twice; var rep = "a".Rep(n: 2);
+                var unused = from a in list from object b in list let unread = 1 select 2; var older = new Person("a", 1) with { Age = 2 }; var twice = "a".Twice; var rep = "a".Rep(n: 2);
                 var names = nameof(Sample<object>.Value) + nameof(List<>.Count); Type type = typeof(Dictionary<,>); var size = sizeof(int);
                 var sum = checked(n + 1u); var utf8 = "abc"u8; var date = DateTime.Now - TimeSpan.FromDays(1); decimal money = n; var cast = (int)money; money++;
                 var byType = default(T); T? bare = default; T made = new(); var arrays = new List<string>[3]; var typed = new[] { 1.0, 2 };

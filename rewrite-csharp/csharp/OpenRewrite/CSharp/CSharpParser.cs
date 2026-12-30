@@ -5722,6 +5722,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         var memberFieldType = _typeMapping?.FieldType(node);
         // A method group such as s.Doubled names its method, as the name of a call does
         var methodGroup = memberType == null && memberFieldType == null ? _typeMapping?.MethodGroup(node) : null;
+        var groupType = methodGroup != null ? _typeMapping?.MethodGroupType(node) : null;
         Identifier name;
         JContainer<Expression>? typeArguments = null;
         if (node.Name is GenericNameSyntax genericName)
@@ -5771,7 +5772,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 deref,
                 new JLeftPadded<Identifier>(dotPrefix, name),
-                memberType ?? methodGroup
+                memberType ?? groupType
             );
         }
 
@@ -5805,7 +5806,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 new JRightPadded<Expression>(targetExpr, dotPrefix, Markers.Empty),
                 typeArguments,
                 new JLeftPadded<Identifier>(Space.Empty, name),
-                _typeMapping?.Type(node),
+                memberType ?? groupType,
                 methodGroup,
                 null
             );
@@ -5817,7 +5818,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             targetExpr,
             new JLeftPadded<Identifier>(dotPrefix, name),
-            memberType ?? methodGroup
+            memberType ?? groupType
         );
     }
 
@@ -8778,7 +8779,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 clazz,
                 typeParams,
-                _typeMapping?.Type(type) ?? _typeMapping?.MethodGroup(genericName)
+                _typeMapping?.Type(type) ?? _typeMapping?.MethodGroupType(genericName)
             );
         }
         else if (type is QualifiedNameSyntax qualified)
@@ -9618,11 +9619,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Identifier with right padding (space before "in")
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
         var afterIdent = ExtractSpaceBefore(node.InKeyword);
         _cursor = node.InKeyword.Span.End;
@@ -9648,11 +9650,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Identifier with right padding (space before "=")
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
         var afterIdent = ExtractSpaceBefore(node.EqualsToken);
         _cursor = node.EqualsToken.Span.End;
@@ -9676,11 +9679,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Identifier
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
         var afterIdent = ExtractSpaceBefore(node.InKeyword);
         _cursor = node.InKeyword.Span.End;
@@ -9726,11 +9730,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
 
         return new JoinIntoClause(
@@ -9854,11 +9859,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
 
         var body = (QueryBody)VisitQueryBody(node.Body);
