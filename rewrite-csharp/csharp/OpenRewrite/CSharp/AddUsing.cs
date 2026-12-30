@@ -60,9 +60,10 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     internal string FullyQualifiedTypeName => _fullyQualifiedTypeName;
 
     /// <param name="fullyQualifiedTypeName">The type whose namespace should be imported, e.g.
-    /// <c>System.Windows.DependencyProperty</c>. A name without a namespace is a no-op.</param>
+    /// <c>System.Windows.DependencyProperty</c>. A name without a namespace is a no-op.
+    /// <c>System.Linq.*</c> stands for the extension methods of a namespace.</param>
     /// <param name="onlyIfReferenced">When true (the default), the using is only added when the
-    /// file references the type by its simple name.</param>
+    /// file references the type by its simple name, or calls such an extension method.</param>
     public AddUsing(string fullyQualifiedTypeName, bool onlyIfReferenced = true)
     {
         _fullyQualifiedTypeName = fullyQualifiedTypeName;
@@ -589,12 +590,30 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             if ((string.Equals(identifier.SimpleName, simpleName, StringComparison.Ordinal)
                     ? string.IsNullOrEmpty(resolved) || resolved == fullyQualifiedName
                     : IsAttributeWithoutSuffix(identifier) && resolved == fullyQualifiedName)
-                && !(Cursor.ParentTree.Value is FieldAccess parent && ReferenceEquals(parent.Name.Element, identifier))
-                && _seen.Add(_enclosing.Count > 0 ? _enclosing[^1].Id : null))
+                && !(Cursor.ParentTree.Value is FieldAccess parent && ReferenceEquals(parent.Name.Element, identifier)))
+            {
+                AddScope();
+            }
+            return identifier;
+        }
+
+        public override J VisitMethodInvocation(MethodInvocation call, int p)
+        {
+            if (simpleName == "*" && AddUsing.IsExtensionCall(call)
+                && TypeUtils.GetFullyQualifiedName(call.MethodType!.DeclaringType) is { } type
+                && type.LastIndexOf('.') is > 0 and var dot && type[..dot] + ".*" == fullyQualifiedName)
+            {
+                AddScope();
+            }
+            return base.VisitMethodInvocation(call, p);
+        }
+
+        private void AddScope()
+        {
+            if (_seen.Add(_enclosing.Count > 0 ? _enclosing[^1].Id : null))
             {
                 Scopes.Add(_enclosing.ToList());
             }
-            return identifier;
         }
 
         private bool IsAttributeWithoutSuffix(Identifier identifier) =>
@@ -608,6 +627,14 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 /// </summary>
 public static class AddUsing
 {
+    /// <summary>Whether the call is written as <c>receiver.Method()</c> and needs the namespace of an extension method,
+    /// unlike <c>Enumerable.Count(receiver)</c>.</summary>
+    internal static bool IsExtensionCall(MethodInvocation call) =>
+        call is { MethodType: { } method, Select.Element: { } receiver } &&
+        (method.FlagsBitMap & CSharpTypeMapping.ExtensionMethodFlag) != 0 &&
+        !(receiver is Identifier { FieldType: null } or FieldAccess { Name.Element.FieldType: null } &&
+          TypeUtils.GetFullyQualifiedName(receiver.Type) == TypeUtils.GetFullyQualifiedName(method.DeclaringType));
+
     /// <summary>
     /// True when the file already writes <paramref name="simpleName"/> as a name that resolves
     /// to something other than <paramref name="fullyQualifiedName"/>.

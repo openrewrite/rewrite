@@ -226,6 +226,13 @@ public class TemplateUsingsTests : RewriteTest
             CSharp(source, source.Replace("new System.TimeSpan(0)", "global::System.TimeSpan.Zero")));
     }
 
+    [Theory]
+    [InlineData("TimeSpan.Zero")]
+    [InlineData("new int[0].Count()")]
+    public void AddsNoUsingForADiscardedResult(string code) => RewriteRun(
+        spec => spec.SetRecipe(new Rewriting(new DiscardingVisitor(CSharpTemplate.Expression(code)))),
+        CSharp("class C { object t = new object(); }"));
+
     [Fact]
     public void ResolvesNamesWhereAGivenCursorIs() => RewriteRun(
         spec => Compiles(spec, new Rewriting(new ReturnedZeroVisitor())),
@@ -238,6 +245,15 @@ public class TemplateUsingsTests : RewriteTest
     public void ApplyWithACursorAddsNothing() => RewriteRun(
         spec => spec.SetRecipe(new Rewriting(new CursorVisitor())),
         CSharp("class C { object t = new System.TimeSpan(0); }", "class C { object t = TimeSpan.Zero; }"));
+
+    private sealed class DiscardingVisitor(CSharpTemplate template) : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitNewClass(NewClass creation, ExecutionContext ctx)
+        {
+            template.Apply(this);
+            return creation;
+        }
+    }
 
     private sealed class CursorVisitor : CSharpVisitor<ExecutionContext>
     {

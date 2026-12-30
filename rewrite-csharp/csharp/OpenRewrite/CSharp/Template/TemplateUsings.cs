@@ -86,20 +86,14 @@ internal static class TemplateUsings
 
         public override J VisitMethodInvocation(MethodInvocation call, int p)
         {
-            if (IsExtensionCall(call) && TypeUtils.GetFullyQualifiedName(call.MethodType!.DeclaringType) is { } type &&
+            if (AddUsing.IsExtensionCall(call) && TypeUtils.GetFullyQualifiedName(call.MethodType!.DeclaringType) is { } type &&
                 NamespaceOf(type) is { } ns && !site.Sees(ns))
             {
                 // The call only needs the namespace, whatever the file calls Enumerable and wherever it does so
-                addUsing(ns + ".*", false);
+                addUsing(ns + ".*", true);
             }
             return base.VisitMethodInvocation(call, p);
         }
-
-        private static bool IsExtensionCall(MethodInvocation call) =>
-            call is { MethodType: { } method, Select.Element: { } receiver } &&
-            (method.FlagsBitMap & CSharpTypeMapping.ExtensionMethodFlag) != 0 &&
-            !(receiver is Identifier { FieldType: null } or FieldAccess { Name.Element.FieldType: null } &&
-              TypeUtils.GetFullyQualifiedName(receiver.Type) == TypeUtils.GetFullyQualifiedName(method.DeclaringType));
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
