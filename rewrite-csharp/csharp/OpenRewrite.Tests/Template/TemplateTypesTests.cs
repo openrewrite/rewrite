@@ -78,7 +78,7 @@ public class TemplateTypesTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
                 CSharpPattern.Attribute($"Obsolete({text})"),
-                CSharpTemplate.Attribute($"System.ComponentModel.Description({text})")))).SetValidations(Typed),
+                CSharpTemplate.Attribute($"System.ComponentModel.Description({text})")))),
             CSharp("""
                 [System.Obsolete("a")]
                 class C { }
@@ -92,7 +92,7 @@ public class TemplateTypesTests : RewriteTest
     public void AMemberAndItsThisBelongToTheClassTheyAreAddedTo() =>
         RewriteRun(
             spec => spec.SetRecipe(new Applies(new AddMember(CSharpTemplate.ClassMember($"public object Me(int count) => count > 0 ? this : null;"))))
-                .SetValidations(Typed),
+                ,
             CSharp("""
                 class C<T>
                 {
@@ -109,7 +109,7 @@ public class TemplateTypesTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(new Applies(new AddMember(CSharpTemplate.ClassMember(
                 $"private static bool Any(string s, System.TimeSpan t)=>t<=System.TimeSpan.Zero&&s[s.Length-1]=='a';"), format: true)))
-                .SetValidations(Typed),
+                ,
             CSharp("""
                 class C
                 {
@@ -189,7 +189,7 @@ public class TemplateTypesTests : RewriteTest
             "Task.FromResult(1);", "Task.Run(() => 1);");
 
         RewriteRun(
-            spec => spec.SetRecipe(new Applies(new RunsInATask(call, CSharpTemplate.Expression($"Task.Run(() => {call})")))).SetValidations(Typed),
+            spec => spec.SetRecipe(new Applies(new RunsInATask(call, CSharpTemplate.Expression($"Task.Run(() => {call})")))),
             CSharp(InMethod("Console.Write(1);"), InMethod("Task.Run(() => Console.Write(1));")));
     }
 
@@ -283,8 +283,6 @@ public class TemplateTypesTests : RewriteTest
                 }));
     }
 
-    private static readonly Validations Typed = new() { TypesAttributed = true };
-
     [Theory]
     [InlineData("nameof(Bar)", "class C { int Bar; string s = \"x\"; }")]
     [InlineData("nameof(Bar)", "class C { void Bar() { } string s = \"x\"; }")]
@@ -294,7 +292,7 @@ public class TemplateTypesTests : RewriteTest
     // The reference assemblies have an internal System.Value
     [InlineData("nameof(Value)", "class C { int Value; string s = \"x\"; }")]
     public void ANameOfTheFileHasItsType(string code, string source) => RewriteRun(
-        spec => spec.SetRecipe(new Applies(ReplacesX(code))).SetValidations(Typed),
+        spec => spec.SetRecipe(new Applies(ReplacesX(code))),
         CSharp("using System.Text; " + source, "using System.Text; " + source.Replace("\"x\"", code)));
 
     [Theory]
@@ -303,7 +301,8 @@ public class TemplateTypesTests : RewriteTest
     [InlineData("class B<T> { protected T Bar; } class C : B<int> { string s = \"x\"; }")]
     [InlineData("class C { void Bar() { } void Bar(int i) { } string s = \"x\"; }")]
     public void ANameThatMayMeanSomethingElseStaysUntyped(string source) => RewriteRun(
-        spec => spec.SetRecipe(new Applies(ReplacesX("nameof(Bar)"))),
+        spec => spec.SetRecipe(new Applies(ReplacesX("nameof(Bar)")))
+            .SetValidations(new Validations { TypesAttributed = false }),
         CSharp(source, source.Replace("\"x\"", "nameof(Bar)")).AfterRecipe(cu =>
         {
             var names = new List<Identifier>();
@@ -348,12 +347,12 @@ public class TemplateTypesTests : RewriteTest
 
     private void Rewrites(CSharpPattern before, CSharpTemplate after, string code, string expected) =>
         RewriteRun(
-            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))).SetValidations(Typed),
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))),
             CSharp(InMethod(code), InMethod(expected)));
 
     private void RewritesWith(string own, CSharpPattern before, CSharpTemplate after, string code, string expected) =>
         RewriteRun(
-            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))).SetValidations(Typed),
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))),
             CSharp(InMethod(code, own), InMethod(expected, own)));
 
     private static string InMethod(string code, string own = "") =>

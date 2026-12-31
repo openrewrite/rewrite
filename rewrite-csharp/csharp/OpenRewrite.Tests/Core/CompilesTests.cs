@@ -134,6 +134,7 @@ public class CompilesTests : RewriteTest
         RewriteRun(
             spec => spec
                 .SetRecipe(new CombineWhereItResolves())
+                .SetValidations(new Validations { TypesAttributed = false })
                 .SetReferenceAssemblies(Assemblies.Net48)
                 .ExpectInputCompiles(expectedErrors: ["CS0234"])
                 .ExpectOutputCompiles(Assemblies.Net90),
@@ -351,6 +352,7 @@ public class CompilesTests : RewriteTest
         RewriteRun(
             spec => spec
                 .SetRecipe(new RenameCalls("Foo", "Bar"))
+                .SetValidations(new Validations { TypesAttributed = false })
                 .ExpectInputCompiles(expectedErrors: ["CS0103"])
                 .ExpectOutputCompiles(addReferences: [library.ToMetadataReference()]),
             CSharp(source, source.Replace("Foo()", "Bar()"))

@@ -42,13 +42,11 @@ public class TypesAndIdsTests : RewriteTest
         }
         """;
 
-    private static readonly Validations TypesAttributed = new() { TypesAttributed = true };
-
     [Fact]
     public void ANodeTheRecipeLeavesUntypedFails()
     {
         var failure = Assert.Throws<FailException>(() => RewriteRun(
-            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))).SetValidations(TypesAttributed),
+            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))),
             CSharp(Calls, Calls.Replace("Foo();", "Bar();"))
         ));
 
@@ -70,7 +68,7 @@ public class TypesAndIdsTests : RewriteTest
     {
         const string source = "class C { void M() { Foo(); } void Foo() { } }";
         RewriteRun(
-            spec => spec.SetRecipe(new ChangeCall(call => call)).SetValidations(TypesAttributed),
+            spec => spec.SetRecipe(new ChangeCall(call => call)),
             CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
         );
     }
@@ -80,16 +78,17 @@ public class TypesAndIdsTests : RewriteTest
     {
         const string source = "class C { int Foo(int x) { return x; } }";
         RewriteRun(
-            spec => spec.SetRecipe(new RenameFoo()).SetValidations(TypesAttributed),
+            spec => spec.SetRecipe(new RenameFoo()),
             CSharp(source, source.Replace("Foo", "Bar"))
         );
     }
 
     [Fact]
-    public void TypeAttributionIsNotCheckedUnlessTheTestAsks()
+    public void ANodeTheRecipeLeavesUntypedPassesWhereTheTestOptsOut()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))),
+            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null)))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(Calls, Calls.Replace("Foo();", "Bar();"))
         );
     }

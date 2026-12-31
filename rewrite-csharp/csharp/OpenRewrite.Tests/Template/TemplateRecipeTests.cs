@@ -39,8 +39,7 @@ public class TemplateRecipeTests : RewriteTest
     public void CreatePrimaryConstructorPreservesDeclaration(string kind)
     {
         RewriteRun(
-            spec => spec.SetRecipe(new PrimaryConstructorTemplateRecipe())
-                .SetValidations(new Validations { TypesAttributed = true }),
+            spec => spec.SetRecipe(new PrimaryConstructorTemplateRecipe()),
             CSharp(
                 $"public partial {kind} Existing<T> {{ private const int count = 1; }}",
                 $"public partial {kind} Existing<T>(int value) {{ private const int count = 1; }}")
