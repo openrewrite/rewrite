@@ -135,7 +135,8 @@ public class BlankLinesVisitor<P> extends JavaIsoVisitor<P> {
 
         if (!hasImports && firstClass) {
             if (cu.getPackageDeclaration() == null) {
-                if (!j.getPrefix().getWhitespace().isEmpty()) {
+                // Other languages allow statements before the first class, which its line break ends
+                if (cu instanceof J.CompilationUnit && !j.getPrefix().getWhitespace().isEmpty()) {
                     j = j.withPrefix(j.getPrefix().withWhitespace(""));
                 }
             } else {
