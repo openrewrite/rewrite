@@ -121,6 +121,98 @@ public class TemplateTypesTests : RewriteTest
                 }
                 """));
 
+    [Theory]
+    [InlineData("i => i > 1")]
+    [InlineData("(int i) => i > 1")]
+    [InlineData("static i => i > 1")]
+    [InlineData("i => { if (i > 1) return true; return false; }")]
+    [InlineData("delegate (int i)\n{\n    return i > 1;\n}")]
+    public void ACapturedLambdaHasTheDelegateTypeOfItsNewPlace(string lambda)
+    {
+        var list = Capture.Expression();
+        var predicate = Capture.Expression();
+        Rewrites(CSharpPattern.Expression($"{list}.Any({predicate})"), CSharpTemplate.Expression($"{list}.Exists({predicate})"),
+            $"bool b = new List<int>().Any({lambda});", $"bool b = new List<int>().Exists({lambda});");
+    }
+
+    [Fact]
+    public void ACapturedLambdaKeepsATypeOfTheFileTheTemplateHasATypeParameterFor()
+    {
+        var list = Capture.Expression(type: "IEnumerable<T>", typeParameters: ["T"]);
+        var key = Capture.Expression();
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Expression($"{list}.OrderBy({key})"), CSharpTemplate.Expression($"{list}.OrderByDescending({key})")))),
+            CSharp(InMethod("object o = new List<C>().OrderBy(c => 1);"), InMethod("object o = new List<C>().OrderByDescending(c => 1);"))
+                .AfterRecipe(cu =>
+                {
+                    var lambdas = new List<Lambda>();
+                    new Lambdas().Visit(cu, lambdas);
+                    var type = Assert.IsType<JavaType.Parameterized>(Assert.Single(lambdas).Type);
+                    Assert.Equal("C", TypeUtils.GetFullyQualifiedName(type.TypeParameters![0]));
+                }));
+    }
+
+    [Fact]
+    public void ACapturedLambdaCanBecomeAnExpressionTree()
+    {
+        var list = Capture.Expression();
+        var predicate = Capture.Expression();
+        Rewrites(CSharpPattern.Expression($"{list}.First({predicate})"), CSharpTemplate.Expression($"{list}.AsQueryable().Single({predicate})"),
+            "int n = new List<int>().First(i => i > 1);", "int n = new List<int>().AsQueryable().Single(i => i > 1);");
+    }
+
+    [Theory]
+    [InlineData("() => { }")]
+    [InlineData("() => Console.Write(1)")]
+    [InlineData("async () => await Task.Delay(1)")]
+    [InlineData("async () => { await Task.Delay(1); return 1; }")]
+    [InlineData("() => throw new Exception()")]
+    [InlineData("() => { throw new Exception(); }")]
+    [InlineData("() => { Func<int> f = () => { return 1; }; int G() { return 1; } }")]
+    public void ACapturedLambdaBindsTheOverloadForWhatItReturns(string lambda)
+    {
+        var action = Capture.Expression();
+        Rewrites(CSharpPattern.Expression($"Task.Run({action})"), CSharpTemplate.Expression($"Task.Factory.StartNew({action})"),
+            $"Task.Run({lambda});", $"Task.Factory.StartNew({lambda});");
+
+        var arguments = Capture.Expression(variadic: new());
+        Rewrites(CSharpPattern.Expression($"Task.Run({arguments})"), CSharpTemplate.Expression($"Task.Factory.StartNew({arguments})"),
+            $"Task.Run({lambda}, System.Threading.CancellationToken.None);", $"Task.Factory.StartNew({lambda}, System.Threading.CancellationToken.None);");
+    }
+
+    [Fact]
+    public void ACapturedCallThatReturnsNothingCanBeTheBodyOfALambda()
+    {
+        var call = Capture.Expression();
+        Rewrites(CSharpPattern.Expression($"Task.FromResult({call})"), CSharpTemplate.Expression($"Task.Run(() => {call})"),
+            "Task.FromResult(1);", "Task.Run(() => 1);");
+
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(new RunsInATask(call, CSharpTemplate.Expression($"Task.Run(() => {call})")))).SetValidations(Typed),
+            CSharp(InMethod("Console.Write(1);"), InMethod("Task.Run(() => Console.Write(1));")));
+    }
+
+    [Fact]
+    public void ACapturedValueHasTheConversionOfItsNewPlace()
+    {
+        var a = Capture.Expression();
+        var b = Capture.Expression();
+        Rewrites(CSharpPattern.Expression($"DateTime.Compare({a}, {b})"), CSharpTemplate.Expression($"DateTimeOffset.Compare({a}, {b})"),
+            "int i = DateTime.Compare(DateTime.Now, DateTime.MinValue);", "int i = DateTimeOffset.Compare(DateTime.Now, DateTime.MinValue);");
+
+        Rewrites(CSharpPattern.Expression($"DateTimeOffset.Compare({a}, {b})"), CSharpTemplate.Expression($"DateTime.Compare({a}, {b})"),
+            "int i = DateTimeOffset.Compare(DateTime.Now, DateTime.MinValue);", "int i = DateTime.Compare(DateTime.Now, DateTime.MinValue);");
+    }
+
+    [Fact]
+    public void ACapturedCastKeepsItsOwnOperator()
+    {
+        var x = Capture.Expression();
+        Rewrites(CSharpPattern.Expression($"BigInteger.Abs({x})", usings: ["System.Numerics"]), CSharpTemplate.Expression($"Math.Abs({x})"),
+            "BigInteger n = BigInteger.One; object o = BigInteger.Abs((int)n);", "BigInteger n = BigInteger.One; object o = Math.Abs((int)n);");
+    }
+
     private static readonly Validations Typed = new() { TypesAttributed = true };
 
     [Theory]
@@ -156,6 +248,15 @@ public class TemplateTypesTests : RewriteTest
 
     private static readonly Dictionary<string, string> WindowsDesktop = new() { ["Microsoft.WindowsDesktop.App.Ref"] = "11.0.0" };
 
+    private class Lambdas : CSharpVisitor<List<Lambda>>
+    {
+        public override J VisitLambda(Lambda lambda, List<Lambda> lambdas)
+        {
+            lambdas.Add(lambda);
+            return lambda;
+        }
+    }
+
     private class NamesInNameof : CSharpVisitor<List<Identifier>>
     {
         public override J VisitMethodInvocation(MethodInvocation call, List<Identifier> names)
@@ -172,13 +273,21 @@ public class TemplateTypesTests : RewriteTest
             CSharp(InMethod(code), InMethod(expected)));
 
     private static string InMethod(string code) =>
-        $"using System; using System.Linq; using System.Collections.Generic; class C {{ void M() {{ {code} }} }}";
+        $"using System; using System.Linq; using System.Numerics; using System.Threading.Tasks; using System.Collections.Generic; class C {{ void M() {{ {code} }} }}";
 
     private class Applies(ITreeVisitor<ExecutionContext> visitor) : OpenRewrite.Core.Recipe
     {
         public override string DisplayName => "Apply a template";
         public override string Description => "Applies the template of a test.";
         public override ITreeVisitor<ExecutionContext> GetVisitor() => visitor;
+    }
+
+    private class RunsInATask(Capture<Expression> call, CSharpTemplate template) : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitMethodInvocation(MethodInvocation invocation, ExecutionContext ctx) =>
+            invocation.Name.SimpleName == "Write" && Cursor.FirstEnclosing<Lambda>() == null
+                ? template.Apply(this, MatchResult.Of((call, (J)invocation)))!
+                : base.VisitMethodInvocation(invocation, ctx);
     }
 
     private class AddMember(CSharpTemplate member, bool format = false) : CSharpVisitor<ExecutionContext>
