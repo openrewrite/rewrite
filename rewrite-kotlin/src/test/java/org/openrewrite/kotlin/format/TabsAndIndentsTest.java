@@ -21,6 +21,7 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Tree;
+import org.openrewrite.java.format.TabsAndIndents;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.kotlin.KotlinIsoVisitor;
 import org.openrewrite.kotlin.KotlinParser;
@@ -2452,6 +2453,36 @@ class TabsAndIndentsTest implements RewriteTest {
               \t\tprintln(b) // comment
               \t\treturn 1
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void recipeKeepsAnnotationsOnTheirOwnLine() {
+        rewriteRun(
+          spec -> spec.recipe(new TabsAndIndents()),
+          kotlin(
+            """
+              @Target(AnnotationTarget.FILE)
+              @Retention(AnnotationRetention.SOURCE)
+              annotation class Anno
+              """
+          )
+        );
+    }
+
+    @Test
+    void recipeKeepsLineBreakAfterAnnotatedAssignment() {
+        rewriteRun(
+          spec -> spec.recipe(new TabsAndIndents()),
+          kotlin(
+            """
+              fun test() {
+                  var a: Boolean
+                  @Suppress
+                  a = true
               }
               """
           )
