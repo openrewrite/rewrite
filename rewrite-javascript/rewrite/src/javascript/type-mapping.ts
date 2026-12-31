@@ -1394,22 +1394,36 @@ export class JavaScriptTypeMapping {
         return !((type.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.Enum));
     }
 
-    /** The namespace whose body holds a declaration, as `namespace moment` holds `function utc`. */
+    /** The namespace whose body holds a declaration, as `namespace moment` holds `function utc` or `var urlencoded`. */
     private enclosingNamespace(declaration: ts.Node | undefined): ts.Symbol | undefined {
-        const body = declaration?.parent;
+        const statement = declaration && ts.isVariableDeclaration(declaration) ?
+            declaration.parent.parent : declaration;
+        const body = statement?.parent;
         return body && ts.isModuleBlock(body) && ts.isIdentifier(body.parent.name) ?
             this.checker.getSymbolAtLocation(body.parent.name) : undefined;
     }
 
     /**
      * A namespace is named as written, without the `declare module` that holds it. One in a parsed
-     * module is qualified by that module, as its other top-level declarations are.
+     * module is qualified by that module, as its other top-level declarations are. An internal
+     * `export =` namespace of an installed package is named after its package, unless exposed as a
+     * UMD global (`export as namespace X`).
      */
     private namespaceName(namespace: ts.Symbol): string {
         const name = this.checker.getFullyQualifiedName(namespace).replace(/^".*"\./, '');
-        const file = namespace.declarations?.[0]?.getSourceFile();
-        return file && !file.isDeclarationFile && ts.isExternalModule(file) ?
-            `${this.sourceModuleName(file)}.${name}` : name;
+        const declaration = namespace.declarations?.[0];
+        const file = declaration?.getSourceFile();
+        if (!declaration || !file) {
+            return name;
+        }
+        if (!file.isDeclarationFile && ts.isExternalModule(file)) {
+            return `${this.sourceModuleName(file)}.${name}`;
+        }
+        if (file.isDeclarationFile && ts.isExternalModule(file) && !name.includes('.') &&
+            this.isExportAssigned(declaration) && !this.isUmdGlobalNamespace(file, name)) {
+            return this.extractModuleNameFromPath(file.fileName) ?? name;
+        }
+        return name;
     }
 
     private functionOwner(declaration: ts.FunctionDeclaration): Type.FullyQualified {
@@ -1819,7 +1833,8 @@ export class JavaScriptTypeMapping {
                     (isImport && this.isInstalledModuleObject(exprType));
 
                 const declaringClass = this.declaringClassOf(symbol);
-                const memberFunction = !declaringClass && !declaringNamespace &&
+                const memberNamespace = declaringNamespace ?? this.enclosingNamespace(symbol.declarations?.[0]);
+                const memberFunction = !declaringClass && !memberNamespace &&
                     (!receiverBinding || receiverBinding.kind === 'named') && this.isAnonymousReceiver(exprType) ?
                     this.parsedMemberFunction(signature.getDeclaration()) : undefined;
                 if (declaringClass) {
@@ -1827,9 +1842,10 @@ export class JavaScriptTypeMapping {
                 } else if (memberFunction) {
                     declaringType = memberFunction.owner;
                     methodName = memberFunction.name;
-                } else if (declaringNamespace) {
-                    // A callable module's receiver is typed as its function, which names no declaration
-                    declaringType = moduleClass(this.namespaceName(declaringNamespace));
+                } else if (memberNamespace) {
+                    // A callable module's receiver is typed as its function, which names no declaration,
+                    // and a `var` member typed via `typeof` resolves its signature outside the namespace.
+                    declaringType = moduleClass(this.namespaceName(memberNamespace));
                 } else if (receiverBinding?.kind === 'namespace' && anonymous) {
                     declaringType = moduleClass(receiverBinding.module);
                     if (methodName === 'default') {

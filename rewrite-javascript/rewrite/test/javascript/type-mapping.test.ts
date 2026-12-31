@@ -3474,6 +3474,165 @@ describe('JavaScript type mapping', () => {
             }, {unsafeCleanup: true});
         });
 
+        test('functions of an export = namespace attribute to the package across import forms', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) => {
+                const call = declaringTypeAndName(node, type);
+                return call && (type as Type.Method).flags & Type.Flag.Static ? `${call} static` : call;
+            });
+
+            await withDir(async (repo) => {
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import express, {urlencoded} from 'express';
+                                import * as ns from 'express';
+
+                                express.urlencoded({extended: true});
+                                ns.urlencoded({extended: true});
+                                urlencoded({extended: true});
+                                express.json();
+                                express.Router();
+                            `,
+                            //@formatter:off
+                            `
+                                import express, {urlencoded} from 'express';
+                                import * as ns from 'express';
+
+                                /*~~(express#urlencoded)~~>*/express.urlencoded({extended: true});
+                                /*~~(express#urlencoded)~~>*/ns.urlencoded({extended: true});
+                                /*~~(express#urlencoded)~~>*/urlencoded({extended: true});
+                                /*~~(express#json)~~>*/express.json();
+                                /*~~(express#Router static)~~>*/express.Router();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(
+                            `
+                              {
+                                "name": "test-project",
+                                "version": "1.0.0",
+                                "dependencies": {
+                                  "express": "^4.21.2"
+                                },
+                                "devDependencies": {
+                                  "@types/express": "^4.17.21"
+                                }
+                              }
+                            `
+                        )
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
+        test('export = namespace normalization preserves UMD globals, ambient modules, and local namespaces', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                const install = (pkg: string, files: Record<string, string>) => {
+                    for (const [file, text] of Object.entries(files)) {
+                        const target = path.join(repo.path, 'node_modules', pkg, file);
+                        fs.mkdirSync(path.dirname(target), {recursive: true});
+                        fs.writeFileSync(target, text);
+                    }
+                };
+                install('helper-pkg', {
+                    'package.json': '{"name": "helper-pkg", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': 'export function make(x: string): number;\n'
+                });
+                install('internal-ns', {
+                    'package.json': '{"name": "internal-ns", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': `
+                        import helper = require('helper-pkg');
+                        declare function impl(): void;
+                        declare namespace impl {
+                            var make: typeof helper.make;
+                            export function create(): number;
+                        }
+                        export = impl;
+                    `
+                });
+                install('umd-ns', {
+                    'package.json': '{"name": "umd-ns", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': `
+                        import helper = require('helper-pkg');
+                        declare function UmdGlobal(): void;
+                        declare namespace UmdGlobal {
+                            var make: typeof helper.make;
+                            export function create(): number;
+                        }
+                        export as namespace UmdGlobal;
+                        export = UmdGlobal;
+                    `
+                });
+                install('ambient-ns', {
+                    'package.json': '{"name": "ambient-ns", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': `
+                        declare module 'ambient-ns' {
+                            export function ping(): void;
+                        }
+                    `
+                });
+
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import internal, {make} from 'internal-ns';
+                                import * as internalNs from 'internal-ns';
+                                import umd from 'umd-ns';
+                                import * as umdNs from 'umd-ns';
+                                import {ping} from 'ambient-ns';
+                                namespace localNs { export function run() {} }
+
+                                internal.make('a');
+                                internalNs.make('b');
+                                make('c');
+                                internal.create();
+                                umd.make('d');
+                                umdNs.make('e');
+                                umd.create();
+                                ping();
+                                localNs.run();
+                            `,
+                            //@formatter:off
+                            `
+                                import internal, {make} from 'internal-ns';
+                                import * as internalNs from 'internal-ns';
+                                import umd from 'umd-ns';
+                                import * as umdNs from 'umd-ns';
+                                import {ping} from 'ambient-ns';
+                                namespace localNs { export function run() {} }
+
+                                /*~~(internal-ns#make)~~>*/internal.make('a');
+                                /*~~(internal-ns#make)~~>*/internalNs.make('b');
+                                /*~~(internal-ns#make)~~>*/make('c');
+                                /*~~(internal-ns#create)~~>*/internal.create();
+                                /*~~(UmdGlobal#make)~~>*/umd.make('d');
+                                /*~~(UmdGlobal#make)~~>*/umdNs.make('e');
+                                /*~~(UmdGlobal#create)~~>*/umd.create();
+                                /*~~(ambient-ns#ping)~~>*/ping();
+                                /*~~(source-0.localNs#run)~~>*/localNs.run();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(
+                            `{"name": "test-project", "version": "1.0.0"}`
+                        )
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
         test('a parsed namespace\'s function and a class\'s static method are static, an instance method is not', async () => {
             const spec = new RecipeSpec();
             spec.recipe = markTypes((node, type) => {
