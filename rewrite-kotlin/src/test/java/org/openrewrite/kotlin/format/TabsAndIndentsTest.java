@@ -2433,4 +2433,28 @@ class TabsAndIndentsTest implements RewriteTest {
             """
           ));
     }
+
+    @Test
+    void unindentTabsWhenIndentingWithSpaces() {
+        rewriteRun(
+          kotlin(
+            """
+              class Test {
+                  fun method(b: Boolean): Int {
+              \t\t\tprintln(b) // comment
+              \t\t\t\treturn 1
+                  }
+              }
+              """,
+            """
+              class Test {
+                  fun method(b: Boolean): Int {
+              \t\tprintln(b) // comment
+              \t\treturn 1
+                  }
+              }
+              """
+          )
+        );
+    }
 }
