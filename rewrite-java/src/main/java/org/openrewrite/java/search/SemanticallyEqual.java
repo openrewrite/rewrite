@@ -321,7 +321,8 @@ public class SemanticallyEqual {
                 }
 
                 J.AssignmentOperation compareTo = (J.AssignmentOperation) j;
-                if (!isOfType(assignOp.getType(), compareTo.getType())) {
+                if (assignOp.getOperator() != compareTo.getOperator() ||
+                    !isOfType(assignOp.getType(), compareTo.getType())) {
                     isEqual.set(false);
                     return assignOp;
                 }
@@ -1333,6 +1334,7 @@ public class SemanticallyEqual {
                 }
 
                 J.Switch compareTo = (J.Switch) j;
+                visit(_switch.getSelector(), compareTo.getSelector());
                 visit(_switch.getCases(), compareTo.getCases());
             }
             return _switch;
