@@ -20,8 +20,10 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
+import org.openrewrite.Preconditions;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.RemoveContentVisitor;
@@ -52,7 +54,13 @@ public class RemoveDependenciesThatAreDefinedInParent extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
+        return Preconditions.check(new MavenIsoVisitor<ExecutionContext>() {
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                return getResolutionResult().getPom().getRequested().getParent() == null ?
+                        document : SearchResult.found(document);
+            }
+        }, new MavenIsoVisitor<ExecutionContext>() {
             private @Nullable List<Pom> ancestors;
 
             @Override
@@ -213,6 +221,6 @@ public class RemoveDependenciesThatAreDefinedInParent extends Recipe {
             private @Nullable String value(@Nullable String value) {
                 return getResolutionResult().getPom().getValue(value);
             }
-        };
+        });
     }
 }
