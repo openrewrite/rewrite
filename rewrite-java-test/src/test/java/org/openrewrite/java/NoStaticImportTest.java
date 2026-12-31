@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.java.Assertions.java;
@@ -55,7 +56,9 @@ class NoStaticImportTest implements RewriteTest {
     @Test
     void methodOfNestedType() {
         rewriteRun(
-          spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()")),
+          spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()"))
+            // The recipe changes the unqualified spelling only
+            .recipeQualityValidation(RecipeQualityValidation.builder().matchByTypeNotName(false).build()),
           java(
             """
               import java.util.Comparator;
@@ -69,7 +72,6 @@ class NoStaticImportTest implements RewriteTest {
               """,
             """
               import java.util.Comparator;
-              import java.util.Map;
               import java.util.Map.Entry;
 
               class Test {

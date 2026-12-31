@@ -97,12 +97,18 @@ public class NoStaticImport extends Recipe {
                     // Change method invocation to use the name that the import of the type brings in
                     String className = receiverType.getClassName();
                     maybeAddImport(receiverType.getFullyQualifiedName());
+                    if (receiverType.getOwningClass() != null) {
+                        // Importing a nested type also shortens `Outer.Nested`, which can leave the import of `Outer` unused
+                        maybeRemoveImport(receiverType.getOwningClass());
+                    }
                     m = m.withSelect(new J.Identifier(Tree.randomId(),
                             Space.EMPTY,
                             Markers.EMPTY,
                             emptyList(),
                             className.substring(className.lastIndexOf('.') + 1),
-                            receiverType,
+                            // The name of a generic type before a static call has no type arguments
+                            receiverType instanceof JavaType.Parameterized ?
+                                    ((JavaType.Parameterized) receiverType).getType() : receiverType,
                             null));
                 }
                 return m;
