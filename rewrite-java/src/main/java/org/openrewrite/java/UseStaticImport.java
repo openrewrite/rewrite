@@ -88,6 +88,7 @@ public class UseStaticImport extends Recipe {
                         hasConflictingMethod(m.getSimpleName(), getCursor()) ||
                         // Java allows no unqualified call of a method named `yield`
                         "yield".equals(m.getSimpleName()) ||
+                        !isImportable(m.getMethodType().getDeclaringType(), getCursor()) ||
                         hidesWildcardImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor())) {
                     return m;
                 }
@@ -115,6 +116,27 @@ public class UseStaticImport extends Recipe {
                 }
             };
         }
+    }
+
+    /**
+     * Whether a static import can name the type. It can't name a type of the unnamed package, nor a type that is not
+     * public in another package, whose methods a public subclass may still offer.
+     */
+    private static boolean isImportable(JavaType.FullyQualified type, Cursor cursor) {
+        if (type.getPackageName().isEmpty()) {
+            return false;
+        }
+        JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
+        if (cu != null && cu.getPackageDeclaration() != null &&
+            type.getPackageName().equals(cu.getPackageDeclaration().getPackageName())) {
+            return true;
+        }
+        for (JavaType.FullyQualified t = type; t != null; t = t.getOwningClass()) {
+            if (!t.hasFlags(Flag.Public)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean hasConflictingImport(String typeName, String methodName, Cursor cursor) {

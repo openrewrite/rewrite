@@ -502,6 +502,66 @@ class UseStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepQualifiedWhereTheDeclaringTypeCannotBeImported() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("*..* method()")),
+          java(
+            """
+              package a;
+
+              class Base {
+                  public static void method() {}
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Sub extends Base {
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+
+              import a.Sub;
+
+              class Test {
+                  void test() {
+                      Sub.method();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepQualifiedWhereTheDeclaringTypeIsInTheUnnamedPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("Util method()")),
+          java(
+            """
+              class Util {
+                  static void method() {}
+              }
+              """
+          ),
+          java(
+            """
+              class Test {
+                  void test() {
+                      Util.method();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepQualifiedWhereAnAnonymousClassDeclaresTheMethod() {
         rewriteRun(
           spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
