@@ -213,6 +213,76 @@ public class TemplateTypesTests : RewriteTest
             "BigInteger n = BigInteger.One; object o = BigInteger.Abs((int)n);", "BigInteger n = BigInteger.One; object o = Math.Abs((int)n);");
     }
 
+    [Theory]
+    [InlineData("enum Own { A }")]
+    [InlineData("class Own { }")]
+    [InlineData("interface Own { }")]
+    [InlineData("record Own;")]
+    [InlineData("struct Own { }")]
+    public void AGenericCallInfersATypeOfTheFile(string own)
+    {
+        var a = Capture.Expression();
+        var b = Capture.Expression();
+        RewritesWith(own, CSharpPattern.Expression($"Tuple.Create({a}, {b})"), CSharpTemplate.Expression($"ValueTuple.Create({a}, {b})"),
+            "Own x = default; Own[] y = null; object o = Tuple.Create(x, y);", "Own x = default; Own[] y = null; object o = ValueTuple.Create(x, y);");
+    }
+
+    [Fact]
+    public void ACapturedTypeOfTheFileIsATypeArgument()
+    {
+        var type = Capture.Type();
+        RewritesWith("class Own { }", CSharpPattern.Expression($"new List<{type}>().ToArray()"), CSharpTemplate.Expression($"Array.Empty<{type}>()"),
+            "Own[] a = new List<Own>().ToArray();", "Own[] a = Array.Empty<Own>();");
+    }
+
+    [Theory]
+    [InlineData("class Own : List<int> { }")]
+    [InlineData("class Own : Base { } class Base : List<int> { }")]
+    [InlineData("interface Own : IEnumerable<int> { }")]
+    public void ATypeOfTheFileConvertsToWhatItDerivesFrom(string own)
+    {
+        var a = Capture.Expression();
+        RewritesWith(own, CSharpPattern.Expression($"Enumerable.First({a})"), CSharpTemplate.Expression($"Enumerable.Last({a})"),
+            "Own x = null; int i = Enumerable.First(x);", "Own x = null; int i = Enumerable.Last(x);");
+    }
+
+    [Fact]
+    public void ATypeOfTheFileCanBeConstrainedToItself()
+    {
+        var a = Capture.Expression();
+        var b = Capture.Expression();
+        RewritesWith("class Own : IComparable<Own> { public int CompareTo(Own o) => 0; }",
+            CSharpPattern.Expression($"Tuple.Create({a}, {b})"), CSharpTemplate.Expression($"MemoryExtensions.BinarySearch({b}.AsSpan(), {a})"),
+            "Own x = null; Own[] y = null; object o = Tuple.Create(x, y);", "Own x = null; Own[] y = null; object o = MemoryExtensions.BinarySearch(y.AsSpan(), x);");
+    }
+
+    [Fact]
+    public void AnOperatorOfATypeOfTheFileIsCalled()
+    {
+        var a = Capture.Expression();
+        var b = Capture.Expression();
+        RewritesWith("struct Own { public static bool operator ==(Own a, Own b) => true; public static bool operator !=(Own a, Own b) => false; }",
+            CSharpPattern.Expression($"Equals({a}, {b})"), CSharpTemplate.Expression($"{a} == {b}"),
+            "Own x = default; bool same = Equals(x, x);", "Own x = default; bool same = x == x;");
+    }
+
+    [Fact]
+    public void AMemberOfTheDeclaredTypeOfACaptureIsCalled()
+    {
+        var a = Capture.Expression(type: "IDisposable");
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Expression($"Tuple.Create({a})"), CSharpTemplate.Expression($"{a}.Dispose()")))),
+            CSharp(InMethod("Own x = null; Tuple.Create(x);", "class Own : IDisposable { void IDisposable.Dispose() { } }"),
+                    InMethod("Own x = null; x.Dispose();", "class Own : IDisposable { void IDisposable.Dispose() { } }"))
+                .AfterRecipe(cu =>
+                {
+                    var calls = new List<string?>();
+                    new Calls().Visit(cu, calls);
+                    Assert.Equal(["System.IDisposable"], calls);
+                }));
+    }
+
     private static readonly Validations Typed = new() { TypesAttributed = true };
 
     [Theory]
@@ -248,6 +318,15 @@ public class TemplateTypesTests : RewriteTest
 
     private static readonly Dictionary<string, string> WindowsDesktop = new() { ["Microsoft.WindowsDesktop.App.Ref"] = "11.0.0" };
 
+    private class Calls : CSharpVisitor<List<string?>>
+    {
+        public override J VisitMethodInvocation(MethodInvocation call, List<string?> declaring)
+        {
+            declaring.Add(TypeUtils.GetFullyQualifiedName(call.MethodType?.DeclaringType));
+            return base.VisitMethodInvocation(call, declaring);
+        }
+    }
+
     private class Lambdas : CSharpVisitor<List<Lambda>>
     {
         public override J VisitLambda(Lambda lambda, List<Lambda> lambdas)
@@ -272,8 +351,13 @@ public class TemplateTypesTests : RewriteTest
             spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))).SetValidations(Typed),
             CSharp(InMethod(code), InMethod(expected)));
 
-    private static string InMethod(string code) =>
-        $"using System; using System.Linq; using System.Numerics; using System.Threading.Tasks; using System.Collections.Generic; class C {{ void M() {{ {code} }} }}";
+    private void RewritesWith(string own, CSharpPattern before, CSharpTemplate after, string code, string expected) =>
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))).SetValidations(Typed),
+            CSharp(InMethod(code, own), InMethod(expected, own)));
+
+    private static string InMethod(string code, string own = "") =>
+        $"using System; using System.Linq; using System.Numerics; using System.Threading.Tasks; using System.Collections.Generic; {own} class C {{ void M() {{ {code} }} }}";
 
     private class Applies(ITreeVisitor<ExecutionContext> visitor) : OpenRewrite.Core.Recipe
     {
