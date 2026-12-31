@@ -22,7 +22,9 @@ import {
     PackageLockContent,
     PackageLockEntry,
     PackageManager,
-    readNpmrcConfigs
+    readNpmrcConfigs,
+    ResolvedLockFile,
+    resolveLockFile
 } from "./node-resolution-result";
 import {createNodeRuntimeMarker, NodeRuntime} from "./node-runtime";
 import * as fs from "fs";
@@ -56,6 +58,9 @@ type BunLockPackageEntry = [unknown, string?, BunLockMetadata?, string?];
 interface BunLockContent {
     readonly packages?: Record<string, BunLockPackageEntry>;
 }
+
+/** The lock files a parse has read, by package manager and directory */
+type LockFiles = Map<string, { resolved: ResolvedLockFile; packageManager: PackageManager }>;
 
 export interface PackageJsonParserOptions extends ParserOptions {
     /**
@@ -153,6 +158,8 @@ export class PackageJsonParser extends Parser {
         // Cache markers by directory to share NodeResolutionResult markers
         // but maintain input order for output
         const markersByDir = new Map<string, NodeResolutionResult | null>();
+        // Lives as long as this parse, since a lock file may have changed by the next one
+        const lockFiles: LockFiles = new Map();
 
         // Process each input in order, caching markers per directory
         for (const input of inputs) {
@@ -171,7 +178,7 @@ export class PackageJsonParser extends Parser {
 
             // Create NodeResolutionResult marker if not already created for this directory
             if (!markersByDir.has(dir)) {
-                markersByDir.set(dir, await this.createMarker(input, dir));
+                markersByDir.set(dir, await this.createMarker(input, dir, lockFiles));
             }
             const marker = markersByDir.get(dir)!;
             const runtime = this.nodeRuntime(dir, marker?.packageManager);
@@ -228,7 +235,7 @@ export class PackageJsonParser extends Parser {
     /**
      * Creates a NodeResolutionResult marker from the package.json content and optional lock file.
      */
-    private async createMarker(input: ParserInput, dir: string): Promise<NodeResolutionResult | null> {
+    private async createMarker(input: ParserInput, dir: string, lockFiles: LockFiles): Promise<NodeResolutionResult | null> {
         this.selectionFailures.delete(dir);
         this.selectedRoots.delete(path.resolve(this.relativeTo ?? "", dir));
         try {
@@ -243,15 +250,15 @@ export class PackageJsonParser extends Parser {
 
             // Try to read lock file if dependency resolution is not skipped
             // First try the directory containing the package.json, then walk up toward relativeTo
-            let lockContent: PackageLockContent | undefined = undefined;
+            let lockFile: ResolvedLockFile | undefined = undefined;
             let packageManager: PackageManager | undefined = undefined;
             if (!this.skipDependencyResolution) {
                 // Resolve dir relative to relativeTo if dir is relative (e.g., '.' when package.json is at root)
                 const absoluteDir = this.relativeTo && !path.isAbsolute(dir)
                     ? path.resolve(this.relativeTo, dir)
                     : dir;
-                const lockResult = await this.tryReadLockFileWithWalkUp(absoluteDir, this.relativeTo, packageJson);
-                lockContent = lockResult?.content;
+                const lockResult = await this.tryReadLockFileWithWalkUp(absoluteDir, lockFiles, this.relativeTo, packageJson);
+                lockFile = lockResult?.resolved;
                 packageManager = lockResult?.packageManager;
             }
 
@@ -288,7 +295,7 @@ export class PackageJsonParser extends Parser {
             return createNodeResolutionResultMarker(
                 relativePath,
                 packageJson,
-                lockContent,
+                lockFile,
                 workspacePackagePaths,
                 packageManager,
                 npmrcConfigs.length > 0 ? npmrcConfigs : undefined,
@@ -471,20 +478,30 @@ export class PackageJsonParser extends Parser {
      * workspace scenarios (lock file at workspace root).
      *
      * @param startDir The directory containing the package.json being parsed
+     * @param lockFiles The lock files read so far, to which a newly read one is added
      * @param rootDir Optional root directory to stop walking at (e.g., relativeTo/git root)
-     * @returns Object with parsed lock file content and detected package manager, or undefined if none found
+     * @returns Object with the resolved lock file and detected package manager, or undefined if none found
      */
     private async tryReadLockFileWithWalkUp(
         startDir: string,
+        lockFiles: LockFiles,
         rootDir?: string,
         manifest?: unknown
-    ): Promise<{ content: PackageLockContent; packageManager: PackageManager } | undefined> {
+    ): Promise<{ resolved: ResolvedLockFile; packageManager: PackageManager } | undefined> {
         const selected = selectPackageManager(startDir, rootDir, manifest);
         if (selected) {
             this.selectedRoots.set(path.resolve(startDir), selected.root);
-            if (selected.lockFile) return this.tryReadLockFile(selected.root, selected.packageManager);
-            const installed = await this.walkNodeModules(selected.root);
-            return {content: installed ?? {lockfileVersion: 0, packages: {}}, packageManager: selected.packageManager};
+            const key = `${selected.packageManager}:${selected.root}`;
+            let lockFile = lockFiles.get(key);
+            if (!lockFile) {
+                const read = selected.lockFile ?
+                    await this.tryReadLockFile(selected.root, selected.packageManager) :
+                    {content: await this.walkNodeModules(selected.root), packageManager: selected.packageManager};
+                if (!read) return undefined;
+                lockFile = {resolved: resolveLockFile(read.content), packageManager: read.packageManager};
+                lockFiles.set(key, lockFile);
+            }
+            return lockFile;
         }
         // Normalize paths for comparison
         const normalizedRoot = rootDir ? path.resolve(rootDir) : undefined;
@@ -507,11 +524,16 @@ export class PackageJsonParser extends Parser {
         // Fallback: node_modules without a lock file anywhere above (e.g., symlinked from another
         // workspace). Walk them for resolved dependency information, and assume npm.
         for (const dir of dirs) {
-            const parsed = await this.walkNodeModules(dir);
-            if (parsed) {
-                this.selectedRoots.set(path.resolve(startDir), dir);
-                return { content: parsed, packageManager: PackageManager.Npm };
+            const key = `node_modules:${dir}`;
+            let installed = lockFiles.get(key);
+            if (!installed) {
+                const parsed = await this.walkNodeModules(dir);
+                if (!parsed) continue;
+                installed = {resolved: resolveLockFile(parsed), packageManager: PackageManager.Npm};
+                lockFiles.set(key, installed);
             }
+            this.selectedRoots.set(path.resolve(startDir), dir);
+            return installed;
         }
 
         return undefined;
