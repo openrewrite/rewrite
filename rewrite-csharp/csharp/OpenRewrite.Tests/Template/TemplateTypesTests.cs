@@ -72,6 +72,23 @@ public class TemplateTypesTests : RewriteTest
     }
 
     [Fact]
+    public void AnAttributeWithoutArgumentsHasItsConstructor()
+    {
+        var args = Capture.Expression(variadic: new());
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Attribute($"System.Serializable({args})"),
+                CSharpTemplate.Attribute($"System.Obsolete({args})")))),
+            CSharp("""
+                [System.Serializable]
+                class C { }
+                """, """
+                [System.Obsolete]
+                class C { }
+                """));
+    }
+
+    [Fact]
     public void AnAttributeBindsTheConstructorOfItsCapturedArgument()
     {
         var text = Capture.Expression();
