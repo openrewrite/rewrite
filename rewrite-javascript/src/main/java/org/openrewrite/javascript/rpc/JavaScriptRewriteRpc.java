@@ -282,6 +282,9 @@ public class JavaScriptRewriteRpc extends RewriteRpc {
                                 "",
                                 null);
                     }
+                } finally {
+                    // Neither peer keeps a tree once it is received, or the server would hold those of the whole project
+                    evict(item.getId());
                 }
                 action.accept(sourceFile);
                 return true;
