@@ -86,11 +86,49 @@ interface ImplementedMember {
     name: string;
 }
 
+/**
+ * The type without `null` and `undefined`, which Java's types do not state either.
+ */
+function withoutNullish(type: ts.Type, checker: ts.TypeChecker): ts.Type {
+    if (!type?.isUnion()) {
+        return type;
+    }
+    const nullish = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
+    const rest = type.types.filter(t => !(t.flags & nullish));
+    if (rest.length === 0 || rest.length === type.types.length) {
+        return type;
+    }
+    // `getNonNullableType` keeps an enum whole, which a union of its members is not. It also drops `void`, and turns a
+    // type variable `T` into `T & {}`.
+    return rest.some(t => t.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.Void)) ?
+        (checker as any).getUnionType(rest) :
+        checker.getNonNullableType(type);
+}
+
+/**
+ * A checker that leaves `null` and `undefined` out of the types it gives for a node or a symbol, and gives `a && b` the
+ * type of `b`, though it may also be the falsy `a`.
+ */
+export function ignoringNullish(checker: ts.TypeChecker): ts.TypeChecker {
+    const view: ts.TypeChecker = Object.create(checker);
+    view.getTypeAtLocation = node => {
+        while (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+            node = node.right;
+        }
+        return withoutNullish(checker.getTypeAtLocation(node), checker);
+    };
+    view.getTypeOfSymbolAtLocation = (symbol, node) => withoutNullish(checker.getTypeOfSymbolAtLocation(symbol, node), checker);
+    return view;
+}
+
 export class JavaScriptTypeMapping {
     // Primary cache: Use type signatures (preferring type.id) as cache keys
     // TypeScript assigns stable IDs to all types, so we don't need secondary caches
     private readonly typeCache: Map<string | number, Type> = new Map();
     private readonly methodCache: Map<string, Type.Method> = new Map();
+    // By owner, type and name: what a variable is narrowed to is part of its type
+    private readonly variableCache = new Map<Type | undefined, Map<Type, Map<string, Type.Variable>>>();
+    private readonly importOwners = new Map<string, Type.Class>();
 
     private readonly regExpSymbol: ts.Symbol | undefined;
     private readonly stringWrapperType: ts.Type | undefined;
@@ -113,6 +151,8 @@ export class JavaScriptTypeMapping {
     // that would populate it, for {@link completeClass}.
     private readonly shallowClasses = new Map<Type.Class, ts.Type>();
 
+    private readonly checker: ts.TypeChecker;
+
     /**
      * @param sourceRoot What a parsed file's module is named relative to.
      * @param sourceIsPackage Whether the source root is itself a package, whose files are named as
@@ -122,11 +162,12 @@ export class JavaScriptTypeMapping {
      * table defines them. Every class gets its body where this is not given.
      */
     constructor(
-        private readonly checker: ts.TypeChecker,
+        checker: ts.TypeChecker,
         private readonly sourceRoot?: string,
         private readonly sourceIsPackage: boolean = false,
         private readonly bodiesFor?: (file: ts.SourceFile) => boolean
     ) {
+        this.checker = ignoringNullish(checker);
         this.regExpSymbol = checker.resolveName(
             "RegExp",
             undefined,
@@ -313,6 +354,8 @@ export class JavaScriptTypeMapping {
     }
 
     private getType(type: ts.Type): Type {
+        type = withoutNullish(type, this.checker);
+
         // Check for error types first - these indicate type-checking failures
         // and should not be processed further
         if (type.flags & ts.TypeFlags.Any) {
@@ -738,18 +781,28 @@ export class JavaScriptTypeMapping {
             ownerType = module ? this.importOwner(module) : ownerType;
         }
 
-        // Create the Type.Variable
-        const variable = {
-            kind: Type.Kind.Variable,
-            flags: 0,
-            name: (symbol.flags & ts.SymbolFlags.Alias && actualSymbol.declarations?.length ? undefined : binding?.exportName) ??
-                escapeLoneSurrogates(actualSymbol.getName()),
-            owner: ownerType,
-            type: mappedType,
-            annotations: [],
-            toJSON: typeSignatureToJSON
-        } as Type.Variable;
-
+        const name = (symbol.flags & ts.SymbolFlags.Alias && actualSymbol.declarations?.length ? undefined : binding?.exportName) ??
+            escapeLoneSurrogates(actualSymbol.getName());
+        let byType = this.variableCache.get(ownerType);
+        if (!byType) {
+            this.variableCache.set(ownerType, byType = new Map());
+        }
+        let byName = byType.get(mappedType);
+        if (!byName) {
+            byType.set(mappedType, byName = new Map());
+        }
+        let variable = byName.get(name);
+        if (!variable) {
+            byName.set(name, variable = {
+                kind: Type.Kind.Variable,
+                flags: 0,
+                name,
+                owner: ownerType,
+                type: mappedType,
+                annotations: [],
+                toJSON: typeSignatureToJSON
+            } as Type.Variable);
+        }
         return variable;
     }
 
@@ -894,18 +947,22 @@ export class JavaScriptTypeMapping {
     }
 
     private importOwner(module: string): Type.Class {
-        return {
-            kind: Type.Kind.Class,
-            flags: 0,
-            classKind: Type.Class.Kind.Interface,
-            fullyQualifiedName: module,
-            typeParameters: [],
-            annotations: [],
-            interfaces: [],
-            members: [],
-            methods: [],
-            toJSON: typeSignatureToJSON
-        } as Type.Class;
+        let owner = this.importOwners.get(module);
+        if (!owner) {
+            this.importOwners.set(module, owner = {
+                kind: Type.Kind.Class,
+                flags: 0,
+                classKind: Type.Class.Kind.Interface,
+                fullyQualifiedName: module,
+                typeParameters: [],
+                annotations: [],
+                interfaces: [],
+                members: [],
+                methods: [],
+                toJSON: typeSignatureToJSON
+            } as Type.Class);
+        }
+        return owner;
     }
 
     /** A binding of the export `name` names, where that is a static name. `default` names the default export. */

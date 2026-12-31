@@ -58,9 +58,9 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
         allowSyntheticDefaultImports: true,
         skipLibCheck: true,
         forceConsistentCasingInFileNames: false,
-        // Types a member as JavaScriptParser types its use sites. Under TypeScript 6's default
-        // `strict`, an optional or nullable member would also carry `undefined` or `null`.
+        // Types a member as JavaScriptParser types its use sites; the rationale lives there.
         strict: false,
+        strictNullChecks: true,
     };
 
     const host = withCachedSourceFiles(ts.createCompilerHost(compilerOptions), compilerOptions);

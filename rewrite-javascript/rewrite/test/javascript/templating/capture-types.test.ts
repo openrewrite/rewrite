@@ -280,7 +280,7 @@ describe('capture types', () => {
                     .map(s => (s.element as J.MethodInvocation).methodType!);
                 // What a parse of the same code gives each call
                 expect(calls.map(m => `${name(m.declaringType)} ${name(m.returnType)}`)).toEqual([
-                    'Object Object', 'Object Object', 'Date double',
+                    'Object Object', 'unknown unknown', 'Date double',
                     'unknown String | double', 'Date double', 'BigInt long'
                 ]);
             }
