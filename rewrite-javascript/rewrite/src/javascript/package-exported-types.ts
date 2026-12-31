@@ -58,7 +58,8 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
         allowSyntheticDefaultImports: true,
         skipLibCheck: true,
         forceConsistentCasingInFileNames: false,
-        // Types a member as JavaScriptParser types its use sites; the rationale lives there.
+        // A declaration file has no calls for `strictNullChecks` to leave unresolved, and may have the recursive types
+        // that need it. The type mapping leaves `null` and `undefined` out, as at a member's use sites.
         strict: false,
         strictNullChecks: true,
     };

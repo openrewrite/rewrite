@@ -90,6 +90,10 @@ interface ImplementedMember {
  * The type without `null` and `undefined`, which Java's types do not state either.
  */
 function withoutNullish(type: ts.Type, checker: ts.TypeChecker): ts.Type {
+    // A check for truthiness, or `!`, turns a type variable `T` into `NonNullable<T>`, which is `T & {}`
+    if (type?.isIntersection() && type.types.length === 2 && type.aliasSymbol?.name === 'NonNullable') {
+        return type.types.find(t => t.flags & ts.TypeFlags.TypeVariable) ?? type;
+    }
     if (!type?.isUnion()) {
         return type;
     }
@@ -105,20 +109,79 @@ function withoutNullish(type: ts.Type, checker: ts.TypeChecker): ts.Type {
         checker.getNonNullableType(type);
 }
 
+/** What `a && b` evaluates to where `a` is truthy, through parentheses and further `&&`; any other node itself. */
+function rightOfAnd(node: ts.Node): ts.Node {
+    let right = node;
+    while (ts.isParenthesizedExpression(right)) {
+        right = right.expression;
+    }
+    return ts.isBinaryExpression(right) && right.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ?
+        rightOfAnd(right.right) : node;
+}
+
 /**
  * A checker that leaves `null` and `undefined` out of the types it gives for a node or a symbol, and gives `a && b` the
- * type of `b`, though it may also be the falsy `a`.
+ * type of `b`, though it may also be the falsy `a`. A variable narrowed to nothing else has its declared type. Without
+ * `strictNullChecks` the checker does so itself.
  */
 export function ignoringNullish(checker: ts.TypeChecker): ts.TypeChecker {
+    const undefinedType = checker.getUndefinedType();
+    if (checker.getNonNullableType(undefinedType) === undefinedType) {
+        return checker;
+    }
     const view: ts.TypeChecker = Object.create(checker);
-    view.getTypeAtLocation = node => {
-        while (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-            node = node.right;
+    const isEmptied = (type: ts.Type) => (type.isUnion() ? type.types : [type])
+        .every(t => t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Never));
+    const ofVariable = (type: ts.Type, symbol: ts.Symbol): ts.Type => {
+        const declaration = symbol.valueDeclaration;
+        if (!declaration) {
+            return withoutNullish(type, checker);
         }
-        return withoutNullish(checker.getTypeAtLocation(node), checker);
+        const declared = checker.getTypeOfSymbol(symbol);
+        const inferred = !(declaration as { type?: ts.TypeNode }).type;
+        if (type === declared && inferred &&
+            (ts.isVariableDeclaration(declaration) || ts.isPropertyDeclaration(declaration) || ts.isPropertyAssignment(declaration)) &&
+            declaration.initializer) {
+            const right = rightOfAnd(declaration.initializer);
+            if (right !== declaration.initializer) {
+                return checker.getBaseTypeOfLiteralType(view.getTypeAtLocation(right));
+            }
+        }
+        if (!isEmptied(type)) {
+            return withoutNullish(type, checker);
+        }
+        // `let x = null` says nothing of what `x` will hold
+        return inferred && ts.isVariableDeclaration(declaration) && isEmptied(declared) ?
+            checker.getAnyType() : withoutNullish(declared, checker);
     };
-    view.getTypeOfSymbolAtLocation = (symbol, node) => withoutNullish(checker.getTypeOfSymbolAtLocation(symbol, node), checker);
+    view.getTypeAtLocation = node => {
+        node = rightOfAnd(node);
+        const type = checker.getTypeAtLocation(node);
+        const symbol = type && isEmptied(type) && (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) ?
+            checker.getSymbolAtLocation(node) : undefined;
+        return symbol ? ofVariable(type, symbol) : withoutNullish(type, checker);
+    };
+    view.getTypeOfSymbolAtLocation = (symbol, node) => ofVariable(checker.getTypeOfSymbolAtLocation(symbol, node), symbol);
     return view;
+}
+
+/** The expressions a function returns, leaving out those of the functions inside it. */
+function returnedExpressions(body: ts.ConciseBody): ts.Expression[] {
+    if (!ts.isBlock(body)) {
+        return [body];
+    }
+    const returned: ts.Expression[] = [];
+    const visit = (node: ts.Node): void => {
+        if (ts.isReturnStatement(node)) {
+            if (node.expression) {
+                returned.push(node.expression);
+            }
+        } else if (!ts.isFunctionLike(node) && !ts.isClassLike(node)) {
+            ts.forEachChild(node, visit);
+        }
+    };
+    visit(body);
+    return returned;
 }
 
 export class JavaScriptTypeMapping {
@@ -1426,7 +1489,7 @@ export class JavaScriptTypeMapping {
             return cached;
         }
 
-        const returnType = signature.getReturnType();
+        const returnType = this.returnType(signature);
         const parameters = signature.getParameters();
         const parameterTypes: Type[] = [];
         const parameterNames: string[] = [];
@@ -1455,6 +1518,27 @@ export class JavaScriptTypeMapping {
 
         this.methodCache.set(cacheKey, method);
         return method;
+    }
+
+    /**
+     * What a signature returns. A function that states no return type and returns `a && b` returns the type of `b`,
+     * as the expression has. An instantiation of a generic one, and one that is async or a generator, keep the type the checker infers.
+     */
+    private returnType(signature: ts.Signature): ts.Type {
+        const inferred = signature.getReturnType();
+        const declaration = signature.getDeclaration() as ts.SignatureDeclaration | undefined;
+        if (!declaration || !ts.isFunctionLike(declaration) || !('body' in declaration) || !declaration.body ||
+            declaration.type || ts.getJSDocReturnType(declaration) || (declaration as ts.FunctionLikeDeclaration).asteriskToken ||
+            ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Async ||
+            this.checker.getSignatureFromDeclaration(declaration)?.getReturnType() !== inferred) {
+            return inferred;
+        }
+        const returned = returnedExpressions(declaration.body as ts.ConciseBody);
+        if (!returned.some(expression => rightOfAnd(expression) !== expression)) {
+            return inferred;
+        }
+        const types = returned.map(expression => this.checker.getBaseTypeOfLiteralType(this.checker.getTypeAtLocation(expression)));
+        return (this.checker as any).getUnionType(types);
     }
 
     // A method is declared by one class, which an object literal that spreads a union, for one, is not.
@@ -2635,7 +2719,7 @@ export class JavaScriptTypeMapping {
      * Since the shell is already in the cache, any recursive references will find it.
      */
     private populateFunctionType(functionClass: Type.Class, signature: ts.Signature): void {
-        const returnType = this.getType(signature.getReturnType());
+        const returnType = this.getType(this.returnType(signature));
         const parameters = signature.getParameters();
         const parameterTypes: Type[] = [];
         const parameterNames: string[] = [];

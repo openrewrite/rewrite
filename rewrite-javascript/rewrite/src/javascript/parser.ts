@@ -155,11 +155,8 @@ export class JavaScriptParser extends Parser {
             emitDecoratorMetadata: true,
             forceConsistentCasingInFileNames: false,
             jsx: ts.JsxEmit.Preserve,
-            // Strictness is a property of the parsed project rather than of the compiler we pin.
+            // Only `strictNullChecks` follows the project's config, which TsConfigResolver explains
             strict: false,
-            // A recursive type that ends on `undefined` never ends without it, and becomes `any` after
-            // hundreds of thousands of instantiations. The type mapping leaves `null` and `undefined` out.
-            strictNullChecks: true,
             // `types` defaults to `[]`, which attributes ambient `@types/*` packages only when named;
             // `*` enumerates everything under `node_modules/@types`.
             types: types ?? ["*"],
