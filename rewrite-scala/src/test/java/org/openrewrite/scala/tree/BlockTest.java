@@ -180,4 +180,36 @@ class BlockTest implements RewriteTest {
             )
         );
     }
+
+    @Test
+    void unimplementedPlaceholder() {
+        rewriteRun(
+            scala(
+                """
+                object O {
+                  def a: Int = {
+                    ???
+                  }
+                  def b: Int = {
+                    val x = 1
+                    ???
+                    ???
+                  }
+                  def c(x: Any): Int = x match {
+                    case _ => ???
+                  }
+                  def d: Int = {
+                    _root_.scala.Predef.???
+                  }
+                }
+                object P {
+                  ???
+                }
+                class C {
+                  ???
+                }
+                """
+            )
+        );
+    }
 }
