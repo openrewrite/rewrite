@@ -22,11 +22,14 @@ import org.openrewrite.*;
 import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.trait.Scope;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Javadoc;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @ToString
 @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
@@ -82,11 +85,14 @@ public class UseStaticImport extends Recipe {
                 if (m.getMethodType() == null ||
                         !m.getMethodType().hasFlags(Flag.Static) ||
                         hasConflictingImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor()) ||
-                        hasConflictingMethod(m.getSimpleName(), getCursor())) {
+                        hasConflictingMethod(m.getSimpleName(), getCursor()) ||
+                        // Java allows no unqualified call of a method named `yield`
+                        "yield".equals(m.getSimpleName()) ||
+                        hidesWildcardImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor())) {
                     return m;
                 }
 
-                if (m.getSelect() != null) {
+                if (m.getSelect() != null && canDrop(m.getSelect())) {
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
                     maybeRemoveImport(receiverType);
                     maybeAddImport(receiverType.getFullyQualifiedName(), m.getSimpleName(), false);
@@ -123,6 +129,40 @@ public class UseStaticImport extends Recipe {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether the receiver of a static call is only a name. Java evaluates any other expression there, such as a call,
+     * and dropping it would drop what it does.
+     */
+    private static boolean canDrop(Expression receiver) {
+        return receiver instanceof J.Identifier ||
+               receiver instanceof J.FieldAccess && ((J.FieldAccess) receiver).getName().getFieldType() == null;
+    }
+
+    /**
+     * Whether the file calls another method of the name through a static wildcard import, which an import of this
+     * method by its name would hide.
+     */
+    private static boolean hidesWildcardImport(String typeName, String methodName, Cursor cursor) {
+        JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
+        if (cu == null || cu.getImports().stream().noneMatch(imp -> imp.isStatic() &&
+                "*".equals(imp.getQualid().getSimpleName()) && !typeName.equals(imp.getTypeName()))) {
+            return false;
+        }
+        return new JavaIsoVisitor<AtomicBoolean>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean found) {
+                JavaType.Method type = method.getMethodType();
+                if (method.getSelect() == null && methodName.equals(method.getSimpleName()) &&
+                    type != null && type.hasFlags(Flag.Static) &&
+                    !typeName.equals(type.getDeclaringType().getFullyQualifiedName()) &&
+                    !hasConflictingMethod(methodName, getCursor())) {
+                    found.set(true);
+                }
+                return found.get() ? method : super.visitMethodInvocation(method, found);
+            }
+        }.reduce(cu, new AtomicBoolean()).get();
     }
 
     /**
