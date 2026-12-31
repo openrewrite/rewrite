@@ -299,4 +299,18 @@ class JavaScriptParserTest {
         }.visit(cu, 0);
         assertThat(values).containsExactly(Double.POSITIVE_INFINITY);
     }
+
+    @Test
+    void yieldWithoutValue() {
+        @Language("js")
+        String generator = """
+          function* f() {
+              yield;
+          }
+          """;
+        Parser.Input input = Parser.Input.fromString(Path.of("generator.js"), generator);
+
+        assertThat(parser.parseInputs(List.of(input), null, ctx)).singleElement()
+          .isInstanceOf(JS.CompilationUnit.class);
+    }
 }

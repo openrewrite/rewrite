@@ -4349,16 +4349,7 @@ class ScalaTreeVisitor(
         consumeEmptyStatements(objectEndForBody, statements)
         for (idx <- sortedBody.indices) {
           val stat = sortedBody(idx)
-          val isSynth = stat.span.isSynthetic || {
-            def containsTripleQuestion(t: Trees.Tree[?]): Boolean = t match {
-              case sel: Trees.Select[?] => sel.name.toString == "$qmark$qmark$qmark" || sel.name.toString == "???" || containsTripleQuestion(sel.qualifier)
-              case id: Trees.Ident[?] => id.name.toString == "$qmark$qmark$qmark" || id.name.toString == "???"
-              case app: Trees.Apply[?] => containsTripleQuestion(app.fun)
-              case ta: Trees.TypeApply[?] => containsTripleQuestion(ta.fun)
-              case _ => false
-            }
-            containsTripleQuestion(stat)
-          }
+          val isSynth = stat.span.isSynthetic || isCompilerPlaceholder(stat)
           if (stat.span.exists && !isSynth && visitedSpans.add(stat.span.start)) {
             val visitedStmt: Statement = visitTree(stat) match {
               case stmt: Statement => stmt
@@ -5226,14 +5217,7 @@ class ScalaTreeVisitor(
     // Handle the expression part of the block (if any)
     // Skip synthetic ??? added by compiler for procedure syntax
     val isSyntheticExpr = if (!block.expr.isEmpty && !isSyntheticUnit) {
-      def hasTripleQ(t: Trees.Tree[?]): Boolean = t match {
-        case sel: Trees.Select[?] => sel.name.toString == "???" || sel.name.toString == "$qmark$qmark$qmark" || hasTripleQ(sel.qualifier)
-        case id: Trees.Ident[?] => id.name.toString == "???" || id.name.toString == "$qmark$qmark$qmark"
-        case app: Trees.Apply[?] => hasTripleQ(app.fun)
-        case ta: Trees.TypeApply[?] => hasTripleQ(ta.fun)
-        case _ => false
-      }
-      hasTripleQ(block.expr) || (block.expr.span.exists && {
+      isCompilerPlaceholder(block.expr) || (block.expr.span.exists && {
         val s = block.expr.span.start - offsetAdjustment
         s < 0 || s >= source.length
       })
@@ -5250,47 +5234,36 @@ class ScalaTreeVisitor(
       }
     }
     if (!block.expr.isEmpty && !isSyntheticExpr && !isSyntheticUnit) {
-      // Visit the expression and check if it's a synthetic ??? that slipped through.
-      // Detect structurally (a `Predef.???`-style field access), never by string-matching
-      // the printed output — user code such as the string literal `"???"` is not synthetic.
       val exprResult = visitTree(block.expr)
-      val isSyntheticResult = exprResult.isInstanceOf[J.FieldAccess] && {
-        val fa = exprResult.asInstanceOf[J.FieldAccess]
-        fa.getSimpleName == "???" || fa.getSimpleName == "$qmark$qmark$qmark"
-      }
-      if (isSyntheticResult) {
-        // Synthetic ??? slipped through — skip it
-      } else {
-        // A `;` after the final expression of a braced block belongs to the block —
-        // consume it and preserve it via the Semicolon marker. In a braceless block
-        // (e.g. a match case body) it is the enclosing construct's separator and is
-        // preserved there.
-        def trailingSemicolon(): (Space, Markers) =
-          if (hasBraces) {
-            val exprEnd = Math.max(0, block.expr.span.end - offsetAdjustment)
-            val exprNext = Math.max(0, block.span.end - offsetAdjustment)
-            consumeTrailingSemicolon(exprEnd, exprNext)
-          } else {
-            (Space.EMPTY, Markers.EMPTY)
-          }
-        exprResult match {
-          case expr: Expression =>
-            // In Scala, the last expression in a block is the return value
-            // Wrap it in a J.Return with ImplicitReturn marker
-            val implicitReturn = new J.Return(
-              Tree.randomId(),
-              expr.getPrefix(),
-              Markers.build(Collections.singletonList(new ImplicitReturn(Tree.randomId()))),
-              expr.withPrefix(Space.EMPTY)
-            )
-
-            val (trailingSpace, rpMarkers) = trailingSemicolon()
-            statements.add(new JRightPadded[Statement](implicitReturn, trailingSpace, rpMarkers))
-          case stmt: Statement =>
-            val (trailingSpace, rpMarkers) = trailingSemicolon()
-            statements.add(new JRightPadded[Statement](stmt, trailingSpace, rpMarkers))
-          case _ => // Skip
+      // A `;` after the final expression of a braced block belongs to the block —
+      // consume it and preserve it via the Semicolon marker. In a braceless block
+      // (e.g. a match case body) it is the enclosing construct's separator and is
+      // preserved there.
+      def trailingSemicolon(): (Space, Markers) =
+        if (hasBraces) {
+          val exprEnd = Math.max(0, block.expr.span.end - offsetAdjustment)
+          val exprNext = Math.max(0, block.span.end - offsetAdjustment)
+          consumeTrailingSemicolon(exprEnd, exprNext)
+        } else {
+          (Space.EMPTY, Markers.EMPTY)
         }
+      exprResult match {
+        case expr: Expression =>
+          // In Scala, the last expression in a block is the return value
+          // Wrap it in a J.Return with ImplicitReturn marker
+          val implicitReturn = new J.Return(
+            Tree.randomId(),
+            expr.getPrefix(),
+            Markers.build(Collections.singletonList(new ImplicitReturn(Tree.randomId()))),
+            expr.withPrefix(Space.EMPTY)
+          )
+
+          val (trailingSpace, rpMarkers) = trailingSemicolon()
+          statements.add(new JRightPadded[Statement](implicitReturn, trailingSpace, rpMarkers))
+        case stmt: Statement =>
+          val (trailingSpace, rpMarkers) = trailingSemicolon()
+          statements.add(new JRightPadded[Statement](stmt, trailingSpace, rpMarkers))
+        case _ => // Skip
       }
     }
     if (hasBraces) {
@@ -5972,16 +5945,7 @@ class ScalaTreeVisitor(
     consumeEmptyStatements(classEndForBody, statements)
     for (idx <- sortedBody.indices) {
       val stat = sortedBody(idx)
-      val isSyntheticStat = stat.span.isSynthetic || {
-        def hasTripleQ(t: Trees.Tree[?]): Boolean = t match {
-          case sel: Trees.Select[?] => sel.name.toString == "???" || sel.name.toString == "$qmark$qmark$qmark" || hasTripleQ(sel.qualifier)
-          case id: Trees.Ident[?] => id.name.toString == "???" || id.name.toString == "$qmark$qmark$qmark"
-          case app: Trees.Apply[?] => hasTripleQ(app.fun)
-          case ta: Trees.TypeApply[?] => hasTripleQ(ta.fun)
-          case _ => false
-        }
-        hasTripleQ(stat)
-      }
+      val isSyntheticStat = stat.span.isSynthetic || isCompilerPlaceholder(stat)
       if (stat.span.exists && !isSyntheticStat) {
         if (visitedSpans.add(stat.span.start)) {
           val visitedStmt: Statement = visitTree(stat) match {
@@ -9932,6 +9896,25 @@ class ScalaTreeVisitor(
     } else {
       (Space.EMPTY, Markers.EMPTY)
     }
+  }
+
+  /**
+   * Whether a tree is the `_root_.scala.Predef.???` the compiler puts where a body or an expression is missing, or
+   * is built on one. A `???` in the source is an ordinary expression.
+   */
+  private def isCompilerPlaceholder(tree: Trees.Tree[?]): Boolean = tree match {
+    case select: Trees.Select[?] if select.name.toString == "???" || select.name.toString == "$qmark$qmark$qmark" =>
+      isRootedAtRootPackage(select) && !source.startsWith("_root_", Math.max(0, select.span.start - offsetAdjustment))
+    case select: Trees.Select[?] => isCompilerPlaceholder(select.qualifier)
+    case apply: Trees.Apply[?] => isCompilerPlaceholder(apply.fun)
+    case typeApply: Trees.TypeApply[?] => isCompilerPlaceholder(typeApply.fun)
+    case _ => false
+  }
+
+  private def isRootedAtRootPackage(select: Trees.Select[?]): Boolean = select.qualifier match {
+    case qualifier: Trees.Select[?] => isRootedAtRootPackage(qualifier)
+    case id: Trees.Ident[?] => id.name.toString == "_root_"
+    case _ => false
   }
 
   /**

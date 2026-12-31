@@ -6604,6 +6604,8 @@ public interface J extends Tree {
         Space prefix;
         Markers markers;
         boolean implicit;
+
+        @Nullable
         Expression value;
 
         @Override
