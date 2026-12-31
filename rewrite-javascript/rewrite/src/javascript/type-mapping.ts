@@ -1565,7 +1565,10 @@ export class JavaScriptTypeMapping {
         let owner: Type.FullyQualified | undefined;
         let ownerSymbol: ts.Symbol | undefined;
         for (const declaration of member.declarations ?? []) {
-            const parent = declaration.parent;
+            const parent: ts.Node | undefined = declaration.parent;
+            if (!parent) {
+                return undefined; // a module's own symbol is declared by its source file
+            }
             const type = ts.isClassLike(parent) || ts.isInterfaceDeclaration(parent) ?
                 this.checker.getTypeAtLocation(parent) :
                 undefined;
