@@ -20,12 +20,14 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 
 import javax.lang.model.SourceVersion;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -143,7 +145,8 @@ public class InlineMethodCalls extends Recipe {
                     return null;
                 }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
-                if (templateString == null) {
+                if (templateString == null ||
+                        !evaluatesOnce(templateString, methodCall, methodType, arguments, spreadVarargs)) {
                     return null;
                 }
                 Set<String> importsSet = imports != null ? imports : emptySet();
@@ -523,6 +526,52 @@ public class InlineMethodCalls extends Recipe {
 
             private boolean isStaticallyImported(String name) {
                 return staticImports != null && staticImports.stream().anyMatch(i -> i.endsWith("." + name));
+            }
+
+            /// The original call evaluates its select and each argument once, also where the body uses a parameter
+            /// several times or not at all. Only one without side effects can be repeated or left out.
+            private boolean evaluatesOnce(String templateString, MethodCall original, JavaType.Method methodType,
+                                          List<Expression> arguments, int spreadVarargs) {
+                if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null &&
+                        hasSideEffects(((J.MethodInvocation) original).getSelect()) &&
+                        countPlaceholders(templateString, "this") != 1) {
+                    return false;
+                }
+                List<String> names = methodType.getParameterNames();
+                int spreadFrom = spreadVarargs < 0 ? names.size() : names.size() - 1;
+                for (int i = 0; i < arguments.size(); i++) {
+                    String name = i < spreadFrom ? names.get(i) :
+                            varargsPlaceholder(names.get(spreadFrom), i - spreadFrom);
+                    if (hasSideEffects(arguments.get(i)) && countPlaceholders(templateString, name) != 1) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            private int countPlaceholders(String templateString, String name) {
+                return StringUtils.countOccurrences(templateString, "#{" + name + ":any()}") +
+                       StringUtils.countOccurrences(templateString, "#{" + name + "}");
+            }
+
+            /// Whether evaluating the expression runs other code or changes a variable. The bodies of lambdas and
+            /// anonymous classes are not evaluated with it.
+            private boolean hasSideEffects(Expression expression) {
+                return new JavaIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J preVisit(J tree, AtomicBoolean found) {
+                        if (tree instanceof J.Lambda) {
+                            stopAfterPreVisit();
+                        } else if (tree instanceof J.MethodInvocation || tree instanceof J.NewClass ||
+                                tree instanceof J.Assignment ||
+                                tree instanceof J.AssignmentOperation ||
+                                tree instanceof J.Unary && ((J.Unary) tree).getOperator().isModifying()) {
+                            found.set(true);
+                            stopAfterPreVisit();
+                        }
+                        return tree;
+                    }
+                }.reduce(expression, new AtomicBoolean()).get();
             }
 
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
