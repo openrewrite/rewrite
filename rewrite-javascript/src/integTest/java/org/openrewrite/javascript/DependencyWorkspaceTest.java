@@ -16,7 +16,6 @@
 package org.openrewrite.javascript;
 
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.Recipe;
@@ -26,6 +25,9 @@ import org.openrewrite.test.RewriteTest;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.javascript.Assertions.javascript;
@@ -33,11 +35,6 @@ import static org.openrewrite.javascript.Assertions.npm;
 import static org.openrewrite.javascript.Assertions.packageJson;
 
 class DependencyWorkspaceTest implements RewriteTest {
-
-    @BeforeEach
-    void setUp() {
-        DependencyWorkspace.clearCache();
-    }
 
     @Test
     void cachesSamePackageJson() {
@@ -57,6 +54,19 @@ class DependencyWorkspaceTest implements RewriteTest {
         assertThat(workspace1).isEqualTo(workspace2);
         assertThat(Files.exists(workspace1.resolve("node_modules"))).isTrue();
         assertThat(Files.exists(workspace1.resolve("package.json"))).isTrue();
+    }
+
+    @Test
+    void reusingAWorkspaceMarksItUsed() throws Exception {
+        String packageJson = "{\"name\": \"test-mark-used\"}";
+        Path workspace = DependencyWorkspace.getOrCreateWorkspace(packageJson);
+        FileTime twoDaysAgo = FileTime.from(Instant.now().minus(2, ChronoUnit.DAYS));
+        Files.setLastModifiedTime(workspace, twoDaysAgo);
+
+        assertThat(DependencyWorkspace.getOrCreateWorkspace(packageJson)).isEqualTo(workspace);
+
+        // The RPC server deletes a workspace unused for a day when it shuts down
+        assertThat(Files.getLastModifiedTime(workspace)).isGreaterThan(twoDaysAgo);
     }
 
     @Test
@@ -89,29 +99,6 @@ class DependencyWorkspaceTest implements RewriteTest {
     }
 
     @Test
-    void reusesWorkspaceAfterCacheClear() {
-        String packageJson = """
-                {
-                  "name": "test",
-                  "dependencies": {
-                    "lodash": "^4.17.21"
-                  }
-                }
-                """;
-
-        Path workspace1 = DependencyWorkspace.getOrCreateWorkspace(packageJson);
-
-        // Clear in-memory cache
-        DependencyWorkspace.clearCache();
-
-        // Should still reuse the workspace from disk
-        Path workspace2 = DependencyWorkspace.getOrCreateWorkspace(packageJson);
-
-        assertThat(workspace1).isEqualTo(workspace2);
-        assertThat(Files.exists(workspace2.resolve("node_modules"))).isTrue();
-    }
-
-    @Test
     void npmIntegrationWithSymlink(@TempDir Path tempDir) throws Exception {
         rewriteRun(
                 spec -> spec.recipe(new NoOpRecipe()),
@@ -136,67 +123,6 @@ class DependencyWorkspaceTest implements RewriteTest {
         assertThat(Files.isSymbolicLink(nodeModules)).isTrue();
         assertThat(Files.exists(nodeModules)).isTrue();
         assertThat(Files.exists(nodeModules.resolve("lodash"))).isTrue();
-    }
-
-    @Test
-    void lruCacheEvictsOldEntries() {
-        // This test verifies LRU eviction, but we can't easily test with MAX_CACHE_SIZE (100)
-        // entries because npm install is slow. Instead, we verify the cache mechanism works
-        // by checking that recently used entries are retained.
-
-        String packageJson1 = """
-                {
-                  "name": "test1",
-                  "dependencies": {
-                    "lodash": "^4.17.21"
-                  }
-                }
-                """;
-
-        String packageJson2 = """
-                {
-                  "name": "test2",
-                  "dependencies": {
-                    "axios": "^1.0.0"
-                  }
-                }
-                """;
-
-        // Create two workspaces
-        Path workspace1 = DependencyWorkspace.getOrCreateWorkspace(packageJson1);
-        Path workspace2 = DependencyWorkspace.getOrCreateWorkspace(packageJson2);
-
-        // Access workspace1 again (should move it to most recently used)
-        Path workspace1Again = DependencyWorkspace.getOrCreateWorkspace(packageJson1);
-
-        // Both should still be cached (we're well under MAX_CACHE_SIZE)
-        assertThat(workspace1).isEqualTo(workspace1Again);
-        assertThat(Files.exists(workspace1)).isTrue();
-        assertThat(Files.exists(workspace2)).isTrue();
-    }
-
-    @Test
-    void initializesFromDiskOnStartup() {
-        String packageJson = """
-                {
-                  "name": "test-init",
-                  "dependencies": {
-                    "lodash": "^4.17.21"
-                  }
-                }
-                """;
-
-        // Create a workspace
-        Path workspace = DependencyWorkspace.getOrCreateWorkspace(packageJson);
-        assertThat(Files.exists(workspace.resolve("node_modules"))).isTrue();
-
-        // Clear the in-memory cache (simulating a JVM restart)
-        DependencyWorkspace.clearCache();
-
-        // The workspace should still be reused from disk
-        Path workspaceAfterClear = DependencyWorkspace.getOrCreateWorkspace(packageJson);
-        assertThat(workspaceAfterClear).isEqualTo(workspace);
-        assertThat(Files.exists(workspaceAfterClear.resolve("node_modules"))).isTrue();
     }
 
     @Test

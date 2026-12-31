@@ -35,9 +35,4 @@ public class IndentsStyle implements YamlStyle {
         this.indentSize = indentSize;
         this.indentedSequences = indentedSequences == null || indentedSequences;
     }
-
-    @Deprecated
-    public IndentsStyle(int indentSize) {
-        this(indentSize, null);
-    }
 }

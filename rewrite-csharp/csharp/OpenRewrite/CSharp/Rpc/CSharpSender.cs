@@ -91,6 +91,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             InitializerExpression ie => VisitInitializerExpression(ie, q),
             RelationalPattern rp => VisitRelationalPattern(rp, q),
             PropertyPattern pp => VisitPropertyPattern(pp, q),
+            PositionalPattern pop => VisitPositionalPattern(pop, q),
             ConstrainedTypeParameter ctp => VisitConstrainedTypeParameter(ctp, q),
             InterpolatedString istr => VisitInterpolatedString(istr, q),
             Interpolation interp => VisitInterpolation(interp, q),
@@ -384,6 +385,15 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         q.GetAndSend(pp, p => p.Subpatterns, c => VisitContainer(c, q));
         q.GetAndSend(pp, p => (J?)p.Designation, el => Visit(el!, q));
         return pp;
+    }
+
+    // ---- PositionalPattern ----
+    public override J VisitPositionalPattern(PositionalPattern positional, RpcSendQueue q)
+    {
+        q.GetAndSend(positional, p => (J)p.Pattern, el => Visit(el, q));
+        q.GetAndSend(positional, p => (J?)p.Properties, el => Visit(el!, q));
+        q.GetAndSend(positional, p => (J?)p.Designation, el => Visit(el!, q));
+        return positional;
     }
 
     // ---- ConstrainedTypeParameter ----
@@ -849,6 +859,12 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         q.GetAndSend(lp, l => l.Patterns, c => VisitContainer(c, q));
         q.GetAndSend(lp, l => (J?)l.Designation, el => Visit(el!, q));
         return lp;
+    }
+
+    public override J VisitSlicePattern(SlicePattern sp, RpcSendQueue q)
+    {
+        q.GetAndSend(sp, s => (J?)s.Pattern, el => Visit(el!, q));
+        return sp;
     }
 
     public override J VisitSwitchExpression(SwitchExpression swe, RpcSendQueue q)

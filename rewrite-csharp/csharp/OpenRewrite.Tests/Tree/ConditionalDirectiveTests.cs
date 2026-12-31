@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.CSharp;
+using OpenRewrite.Java;
 using OpenRewrite.Test;
 
 namespace OpenRewrite.Tests.Tree;
@@ -136,5 +138,33 @@ public class ConditionalDirectiveTests : RewriteTest
                 """
             )
         );
+    }
+
+    [Theory]
+    [InlineData("/*\n#if X\n#endif\n*/\nclass A;\n")]
+    [InlineData("/**\n#if X\n*/\nclass A;\n")]
+    [InlineData("class A { string s = @\"\n#if X\n#endif\n\"; }\n")]
+    [InlineData("class A { string s = $@\"{1}\n#if X\n\"; }\n")]
+    public void AnIfInACommentOrStringIsNoDirective(string source)
+    {
+        var unit = new CSharpParser().Parse(source);
+
+        Assert.IsNotType<ConditionalDirective>(unit.Members[0].Element);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(unit));
+    }
+
+    [Fact]
+    public void AnIfInAStringBetweenDirectivesStaysInTheString()
+    {
+        const string source = "#if X\nclass A;\n#endif\nclass B { string s = @\"\n#if Y\n\"; }\n#if X\nclass C;\n#else\nclass D;\n#endif\n";
+
+        var unit = new CSharpParser().Parse(source);
+
+        var directive = Assert.IsType<ConditionalDirective>(Assert.Single(unit.Members).Element);
+        Assert.Equal(5, directive.DirectiveLines.Count);
+        Assert.Equal(2, directive.Branches.Count);
+        Assert.All(directive.Branches, branch =>
+            Assert.Contains("@\"\n#if Y\n\"", new CSharpPrinter<int>().Print(branch.Element)));
+        Assert.Equal(source, new CSharpPrinter<int>().Print(unit));
     }
 }

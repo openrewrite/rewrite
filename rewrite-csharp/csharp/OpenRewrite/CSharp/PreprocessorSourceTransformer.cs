@@ -13,6 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace OpenRewrite.CSharp;
 
 /// <summary>
@@ -26,6 +29,40 @@ namespace OpenRewrite.CSharp;
 public static class PreprocessorSourceTransformer
 {
     private const int MaxPermutations = 64;
+
+    /// <summary>
+    /// Replaces each <c>#</c> that starts a line within a comment or a string, so that the line is not taken for a
+    /// directive. <paramref name="mask"/> is a character that the source doesn't have, or null if nothing is replaced.
+    /// Text in a branch that is inactive in <paramref name="tree"/> stays, as the tree has no tokens for it.
+    /// </summary>
+    internal static string MaskHashesInText(string source, SyntaxTree tree, out char? mask)
+    {
+        mask = null;
+        char[]? masked = null;
+        var root = tree.GetRoot();
+        var start = 0;
+        foreach (var line in SplitLines(source))
+        {
+            var hash = start + line.Length - line.TrimStart().Length;
+            start += line.Length + 1;
+            if (hash >= source.Length || source[hash] != '#' || !IsInCommentOrString(root, hash)) continue;
+
+            if (masked == null)
+            {
+                var unused = '\uE000';
+                while (source.Contains(unused)) unused++;
+                mask = unused;
+                masked = source.ToCharArray();
+            }
+            masked[hash] = mask!.Value;
+        }
+        return masked == null ? source : new string(masked);
+    }
+
+    private static bool IsInCommentOrString(SyntaxNode root, int position) =>
+        root.FindToken(position).Span.Contains(position) ||
+        root.FindTrivia(position).Kind() is SyntaxKind.MultiLineCommentTrivia
+            or SyntaxKind.MultiLineDocumentationCommentTrivia;
 
     /// <summary>
     /// Extracts the set of preprocessor symbols referenced in #if/#elif conditions.

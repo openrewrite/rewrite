@@ -294,7 +294,7 @@ public class MinimalFormattingTests : RewriteTest
                 {
                     return visited;
                 }
-                var renamed = call.WithName(call.Name.WithSimpleName("Bar"));
+                var renamed = call.RenamedTo("Bar");
                 if (format == Format.AfterVisit)
                 {
                     DoAfterVisit(new AutoFormatVisitor<ExecutionContext>());

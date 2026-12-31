@@ -782,8 +782,46 @@ describe("HTML parsing", () => {
         expect(failure?.message).toContain("Markup that closes no open element at line");
     });
 
+    async function expectPlainText(source: string, sourcePath: string): Promise<void> {
+        const sourceFile = await parse(source, sourcePath);
+        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
+        expect(await TreePrinters.print(sourceFile)).toEqual(source);
+        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
+        expect(failure?.message).toMatch(/Expected ('>'|a value for attribute \S+) at line/);
+    }
+
+    test.each([
+        `<option{% if a == b %} selected="selected"{% endif %}>x</option>`,
+        `<option{% if a == b\n   or c == d %}\n selected="selected"{% endif %}>x</option>`,
+        `<p>\u{1F600}</p><a href="{{ "/feed.xml" | prepend: site.url }}">x</a>`,
+        `<option {{ if eq .Sex "x" }}selected{{ end }}>x</option>`,
+        `<option <?php if ($a == "b") { ?>selected<?php } ?>>x</option>`,
+        `<option <#if a == "b">selected</#if>>x</option>`,
+        `<option #if ($a == "b") selected #end>x</option>`,
+        `<a title="a > b" href="{{ "x" }}">x</a>`,
+        `<a class="<%= f("x") %>" href="{{ "y" }}">x</a>`,
+        `<option <c:if test="\${x}">selected</c:if> value="{{ "y" }}">x</option>`,
+        `<option \${a > b ? "selected" : ""} value="{{ "y" }}">x</option>`,
+        `<div data-<?php echo "x" ?>="y">z</div>`
+    ])("template syntax in the malformed start tag of %j makes the page plain text", async source => {
+        await expectPlainText(source, "a.html");
+    });
+
+    test("a Twirl expression in a malformed start tag makes the page plain text", async () => {
+        const source = `<link href="@routes.Assets.at("main.css")">`;
+        await expectPlainText(source, "a.scala.html");
+        expect((await parse(source, "a.html")).kind).toEqual(ParseErrorKind);
+        expect((await parse(`<a @@click="go("x")">@y</a>`, "a.scala.html")).kind).toEqual(ParseErrorKind);
+    });
+
     test.each([
         [`<a b= >x</a>`, "Expected a value for attribute b"],
+        // Template syntax outside the start tag that fails
+        [`<p>{{ x }} <http://www.example.com/~a/> {{ y }}</p>`, "Expected '>'"],
+        [`<p title="say "hi" there">{{ x }}</p>`, "Expected '>'"],
+        [`<p title="a>x</p><a href="{{ y }}">z</a>`, "Expected '>'"],
+        [`<div "x"><a href="{{ "y" }}">z</a></div>`, "Expected '>'"],
+        [`<p>x</p><div {{ "x" }}`, "Expected '>'"],
         [`<a "b">x</a>`, "Expected '>'"],
         [`<a b="c>x</a>`, "Malformed value of attribute b"]
     ])("reports %j as a parse error", async (source, message) => {

@@ -15,9 +15,11 @@
  */
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
 using NuGet.Frameworks;
 using NuGet.ProjectModel;
@@ -520,6 +522,7 @@ public class SolutionParser
         solution = RemoveOuterBuilds(solution);
         RecordUnevaluatedProjects(declaredProjects, solution, diags);
         solution = WithClassicProjects(solution, path, declaredProjects, referenceAssemblyRoots, msbuildProperties);
+        solution = WithFilesFoundIgnoringCase(solution);
         solution = RemoveMissingFiles(solution);
 
         var projects = solution.Projects.ToList();
@@ -662,6 +665,52 @@ public class SolutionParser
         foreach (var outerBuild in outerBuilds)
             solution = solution.RemoveProject(outerBuild);
         return solution;
+    }
+
+    /// <summary>
+    /// Points a document at the file on disk whose path differs only in case. A project written on Windows can list
+    /// <c>Widget.designer.cs</c> for <c>Widget.Designer.cs</c>, which a case-sensitive file system doesn't find.
+    /// </summary>
+    private static Solution WithFilesFoundIgnoringCase(Solution solution)
+    {
+        foreach (var project in solution.Projects)
+        {
+            foreach (var document in project.Documents)
+            {
+                if (document.FilePath == null || File.Exists(document.FilePath) ||
+                    FindIgnoringCase(document.FilePath) is not { } onDisk ||
+                    project.Documents.Any(d => d.FilePath == onDisk))
+                    continue;
+                solution = solution
+                    .WithDocumentFilePath(document.Id, onDisk)
+                    .WithDocumentTextLoader(document.Id, new FileTextLoader(onDisk, null), PreservationMode.PreserveValue);
+            }
+        }
+        return solution;
+    }
+
+    /// <returns>Null when no file, or more than one, has the path in another case.</returns>
+    private static string? FindIgnoringCase(string path)
+    {
+        var found = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(found))
+            return null;
+        foreach (var name in path[found.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var exact = Path.Combine(found, name);
+            if (Path.Exists(exact))
+            {
+                found = exact;
+                continue;
+            }
+            if (!Directory.Exists(found) ||
+                Directory.EnumerateFileSystemEntries(found)
+                    .Where(entry => string.Equals(Path.GetFileName(entry), name, StringComparison.OrdinalIgnoreCase))
+                    .ToList() is not [var only])
+                return null;
+            found = only;
+        }
+        return File.Exists(found) ? found : null;
     }
 
     /// <summary>
@@ -1040,8 +1089,11 @@ public class SolutionParser
             languageVersions.All(v => !string.IsNullOrEmpty(v.TargetFramework)) &&
             new HashSet<string>(frameworks, StringComparer.OrdinalIgnoreCase)
                 .SetEquals(languageVersions.Select(v => v.TargetFramework));
-        foreach (var sourceFile in ParseUnits(projectPath, rootDir, units, configSymbolSets, requirePrintEqualsInput,
-                     oversizePaths, languageVersions, frameworkCoverageComplete))
+        var globalUsings = GlobalUsingsOf(solution.Projects
+            .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase))
+            .ToList());
+        foreach (var sourceFile in ParseUnits(projectPath, rootDir, units, configSymbolSets, globalUsings,
+                     requirePrintEqualsInput, oversizePaths, languageVersions, frameworkCoverageComplete))
             yield return sourceFile;
     }
 
@@ -1054,6 +1106,55 @@ public class SolutionParser
     {
         var framework = NuGetFramework.Parse(moniker);
         return framework.Framework.Any(char.IsLetterOrDigit) ? [framework.GetShortFolderName()] : [];
+    }
+
+    /// <summary>The usings that every target framework of the project imports. A framework this
+    /// machine cannot build is still built elsewhere, so it counts with what its documents show.</summary>
+    private static List<string> GlobalUsingsOf(IReadOnlyList<Project> variants)
+    {
+        // The workspace holds every text it loads for as long as the solution lives, so these come from disk
+        var declaring = variants
+            .SelectMany(variant => variant.Documents)
+            .Select(doc => doc.FilePath)
+            .OfType<string>()
+            .Distinct()
+            .Where(path => new FileInfo(path) is { Exists: true, Length: <= MaxParseableSizeBytes })
+            .Select(path => (Path: path, Text: ReadSource(path)))
+            .Where(file => file.Text != null && GlobalUsingDirective.IsMatch(file.Text))
+            .ToDictionary(file => file.Path, file => file.Text!);
+        return variants
+            .Select(variant => GlobalUsingsDeclaredIn(variant, declaring))
+            .Aggregate((common, next) => common.Intersect(next))
+            .ToList();
+    }
+
+    private static readonly Regex GlobalUsingDirective = new(@"\bglobal\s+using\b", RegexOptions.Compiled);
+
+    private static readonly Regex GlobalAliasQualifier = new(@"\bglobal::", RegexOptions.Compiled);
+
+    /// <summary>A variant's documents include the file the SDK generates for its target framework
+    /// from implicit usings and <c>&lt;Using&gt;</c> items.</summary>
+    private static IEnumerable<string> GlobalUsingsDeclaredIn(Project variant,
+        IReadOnlyDictionary<string, string> declaring) =>
+        variant.Documents
+            .Select(doc => doc.FilePath is { } path && declaring.TryGetValue(path, out var text) ? text : null)
+            .OfType<string>()
+            .SelectMany(text => GlobalUsingsIn(CSharpSyntaxTree.ParseText(text, variant.ParseOptions as CSharpParseOptions)))
+            .Distinct();
+
+    /// <summary>The <c>global using</c> directives of a file, as <see cref="DotNetProject.GlobalUsings"/> has them.</summary>
+    internal static IEnumerable<string> GlobalUsingsIn(SyntaxTree tree) =>
+        tree.GetCompilationUnitRoot().Usings
+            .Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+            .Select(GlobalUsingText);
+
+    private static string GlobalUsingText(UsingDirectiveSyntax directive)
+    {
+        // A name can be written global::System.Linq
+        var target = GlobalAliasQualifier.Replace(directive.NamespaceOrType.NormalizeWhitespace().ToString(), "");
+        return directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) ? "static " + target
+            : directive.Alias is { } alias ? alias.Name.Identifier.ValueText + " = " + target
+            : target;
     }
 
     /// <summary>
@@ -1102,7 +1203,7 @@ public class SolutionParser
             .Select(filePath => new ParseUnit(filePath, () => ReadSource(filePath), () => null))
             .ToList();
 
-        return ParseUnits(projectPath, rootDir, units, new List<HashSet<string>> { new() },
+        return ParseUnits(projectPath, rootDir, units, new List<HashSet<string>> { new() }, [],
             requirePrintEqualsInput, oversizePaths);
     }
 
@@ -1143,8 +1244,8 @@ public class SolutionParser
     /// </summary>
     private IEnumerable<SourceFile> ParseUnits(
         string projectPath, string rootDir, IReadOnlyList<ParseUnit> units,
-        List<HashSet<string>> configSymbolSets, bool requirePrintEqualsInput, List<string> oversizePaths,
-        IList<CSharpLanguageVersion.TargetFrameworkVersion>? languageVersions = null,
+        List<HashSet<string>> configSymbolSets, IList<string> globalUsings, bool requirePrintEqualsInput,
+        List<string> oversizePaths, IList<CSharpLanguageVersion.TargetFrameworkVersion>? languageVersions = null,
         bool frameworkCoverageComplete = false)
     {
         var projectName = Path.GetFileNameWithoutExtension(projectPath);
@@ -1154,7 +1255,7 @@ public class SolutionParser
         // the same CSharpFormatStyle marker instance.
         var editorConfigResolver = new EditorConfigResolver(rootDir);
 
-        var dotNetProject = CreateDotNetProjectMarker(projectPath, projectName);
+        var dotNetProject = CreateDotNetProjectMarker(projectPath, projectName, globalUsings);
 
         // One shared symbol→JavaType cache for the whole project. Roslyn interns symbols
         // per Compilation, so every document in this project resolves a given type to the
@@ -1475,7 +1576,8 @@ public class SolutionParser
     /// <summary>
     /// Creates a DotNetProject marker by reading TFM and SDK from the .csproj XML.
     /// </summary>
-    private static DotNetProject CreateDotNetProjectMarker(string projectPath, string projectName)
+    private static DotNetProject CreateDotNetProjectMarker(string projectPath, string projectName,
+        IList<string> globalUsings)
     {
         string? sdk = null;
         var tfms = new List<string>();
@@ -1506,7 +1608,7 @@ public class SolutionParser
             Log.Debug("Failed to read project metadata from {ProjectPath}: {Error}", projectPath, ex.Message);
         }
 
-        return new DotNetProject(Tree.RandomId(), projectName, tfms, sdk);
+        return new DotNetProject(Tree.RandomId(), projectName, tfms, sdk, globalUsings);
     }
 
     /// <summary>

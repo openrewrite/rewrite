@@ -56,6 +56,40 @@ describe("PackageJsonParser", () => {
         }, {unsafeCleanup: true});
     });
 
+    test("members of a workspace share the packages of its lock file", async () => {
+        await withDir(async (repo) => {
+            const write = (file: string, value: object) => {
+                fs.mkdirSync(path.dirname(path.join(repo.path, file)), {recursive: true});
+                fs.writeFileSync(path.join(repo.path, file), JSON.stringify(value));
+            };
+            const lock = (hoisted: string) => ({lockfileVersion: 3, packages: {
+                "node_modules/semver": {version: hoisted},
+                "packages/b/node_modules/semver": {version: "7.8.6"}
+            }});
+            write("package.json", {name: "root", workspaces: ["packages/*"]});
+            write("packages/a/package.json", {name: "a", dependencies: {semver: "*"}});
+            write("packages/b/package.json", {name: "b", dependencies: {semver: "*"}});
+            write("package-lock.json", lock("7.8.4"));
+            const parser = new PackageJsonParser({relativeTo: repo.path});
+            const parse = async () => {
+                const markers = [];
+                for await (const doc of parser.parse(
+                    path.join(repo.path, "packages/a/package.json"), path.join(repo.path, "packages/b/package.json"))) {
+                    markers.push(findNodeResolutionResult(doc as Json.Document)!);
+                }
+                return markers;
+            };
+
+            const [a, b] = await parse();
+            expect(a.resolvedDependencies).toHaveLength(2);
+            a.resolvedDependencies.forEach((resolved, i) => expect(b.resolvedDependencies[i]).toBe(resolved));
+            expect([a, b].map(m => m.dependencies[0].resolved?.version)).toEqual(["7.8.4", "7.8.6"]);
+
+            write("package-lock.json", lock("7.8.5"));
+            expect((await parse()).map(m => m.dependencies[0].resolved?.version)).toEqual(["7.8.5", "7.8.6"]);
+        }, {unsafeCleanup: true});
+    });
+
     test.each(["app", "nested/app"])("independent lock root %s is separate from marker path", async (project) => {
         await withDir(async (repo) => {
             const write = (file: string, value: object) => {

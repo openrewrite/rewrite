@@ -133,6 +133,14 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
     }
 
     @Override
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, RpcSendQueue q) {
+        q.getAndSend(positionalPattern, Cs.PositionalPattern::getPattern, el -> visit(el, q));
+        q.getAndSend(positionalPattern, Cs.PositionalPattern::getProperties, el -> visit(el, q));
+        q.getAndSend(positionalPattern, Cs.PositionalPattern::getDesignation, el -> visit(el, q));
+        return positionalPattern;
+    }
+
+    @Override
     public J visitPropertyPattern(Cs.PropertyPattern propertyPattern, RpcSendQueue q) {
         q.getAndSend(propertyPattern, Cs.PropertyPattern::getTypeQualifier, el -> visit(el, q));
         q.getAndSend(propertyPattern, p -> p.getPadding().getSubpatterns(), el -> visitContainer(el, q));
@@ -570,7 +578,7 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
 
     @Override
     public J visitSlicePattern(Cs.SlicePattern slicePattern, RpcSendQueue q) {
-        // No additional fields
+        q.getAndSend(slicePattern, Cs.SlicePattern::getPattern, el -> visit(el, q));
         return slicePattern;
     }
 

@@ -178,7 +178,11 @@ public class TreeVisitor<T, P> : ITreeVisitor<P> where T : class, Tree
         _afterVisit.Add(visitor);
     }
 
-    protected IReadOnlyList<TreeVisitor<T, P>> GetAfterVisit() =>
+    /// <summary>
+    /// The visitors to run once this one is done with the source file. A visitor that calls hooks of another one, such
+    /// as its <see cref="PostVisit"/>, has to register them itself, since the other one never finishes a file.
+    /// </summary>
+    public IReadOnlyList<TreeVisitor<T, P>> GetAfterVisit() =>
         _afterVisit ?? (IReadOnlyList<TreeVisitor<T, P>>)[];
 
     /// <summary>

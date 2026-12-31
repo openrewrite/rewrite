@@ -54,23 +54,34 @@ public class TypesAndIdsTests : RewriteTest
 
         Assert.Equal(
             "Give the nodes the recipe makes the types the compiler resolves for them.\n" +
-            "The output of OpenRewrite.Tests.Core.TypesAndIdsTests+ChangeCall holds nodes without the types the " +
+            "The output of OpenRewrite.Tests.Core.TypesAndIdsTests+ChangeCall holds nodes with other types than the " +
             "compiler resolves for the text they print:\n" +
             "  source.cs:\n" +
-            "    `Bar()` has no MethodType where the compiler resolves C{name=Bar,return=void,parameters=[]}\n" +
+            "    Identifier `Bar` has nothing as Type where the compiler has void C.Bar()\n" +
+            "    MethodInvocation `Bar()` has nothing as MethodType where the compiler has void C.Bar()\n" +
             "A recipe that runs after it, and a Java recipe that matches types, misses a node without its type. If " +
-            "the output is meant to lack them, opt out with " +
+            "the output is meant to differ, opt out with " +
             "spec.SetValidations(new Validations { TypesAttributed = false }).",
             failure.Message);
     }
 
     [Fact]
-    public void ANodeKeptFromUntypedInputStaysUntyped()
+    public void ACallThatTheTestHasNoReferenceForPasses()
     {
+        const string source = "class C { void M() { Foo(); } void Foo() { } }";
         RewriteRun(
-            spec => spec.SetRecipe(new ChangeLiteral()).SetValidations(TypesAttributed),
-            CSharp(Calls, Calls.Replace("int x = 1;", "int x = 2;"))
-                .BeforeRecipe(cu => (CompilationUnit)new StripMethodTypes().Visit(cu, 0)!)
+            spec => spec.SetRecipe(new ChangeCall(call => call)).SetValidations(TypesAttributed),
+            CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
+        );
+    }
+
+    [Fact]
+    public void AnOutdatedOwnerOfAVariablePasses()
+    {
+        const string source = "class C { int Foo(int x) { return x; } }";
+        RewriteRun(
+            spec => spec.SetRecipe(new RenameFoo()).SetValidations(TypesAttributed),
+            CSharp(source, source.Replace("Foo", "Bar"))
         );
     }
 
@@ -121,12 +132,6 @@ public class TypesAndIdsTests : RewriteTest
         );
     }
 
-    private class StripMethodTypes : CSharpVisitor<int>
-    {
-        public override J VisitMethodInvocation(MethodInvocation method, int p) =>
-            ((MethodInvocation)base.VisitMethodInvocation(method, p)).WithMethodType(null);
-    }
-
     private class NewIds : CSharpVisitor<int>
     {
         public override J? PreVisit(J tree, int p) => (J)tree.WithId(global::OpenRewrite.Core.Tree.RandomId());
@@ -144,22 +149,29 @@ public class TypesAndIdsTests : RewriteTest
             public override J VisitMethodInvocation(MethodInvocation method, ExecutionContext ctx)
             {
                 var call = (MethodInvocation)base.VisitMethodInvocation(method, ctx);
-                return call.Name.SimpleName == "Foo" ? change(call.WithName(call.Name.WithSimpleName("Bar"))) : call;
+                return call.Name.SimpleName == "Foo" ? change(call.RenamedTo("Bar")) : call;
             }
         }
     }
 
-    private class ChangeLiteral : global::OpenRewrite.Core.Recipe
+    /// <summary>Renames the method Foo to Bar and leaves its parameter's owner as it was.</summary>
+    private class RenameFoo : global::OpenRewrite.Core.Recipe
     {
-        public override string DisplayName => "Change a literal";
-        public override string Description => "Changes the literal 1 to 2.";
+        public override string DisplayName => "Rename Foo";
+        public override string Description => "Renames the method Foo to Bar.";
 
         public override ITreeVisitor<ExecutionContext> GetVisitor() => new Visitor();
 
         private class Visitor : CSharpVisitor<ExecutionContext>
         {
-            public override J VisitLiteral(Literal literal, ExecutionContext ctx) =>
-                literal.ValueSource == "1" ? literal.WithValue(2).WithValueSource("2") : literal;
+            public override J VisitMethodDeclaration(MethodDeclaration method, ExecutionContext ctx)
+            {
+                if (method.Name.SimpleName != "Foo")
+                {
+                    return method;
+                }
+                return method.RenamedTo("Bar");
+            }
         }
     }
 

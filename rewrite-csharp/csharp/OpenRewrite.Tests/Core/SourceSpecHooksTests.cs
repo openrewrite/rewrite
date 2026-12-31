@@ -372,7 +372,7 @@ public class SourceSpecHooksTests : RewriteTest
             {
                 var visited = base.VisitMethodInvocation(method, ctx);
                 return visited is MethodInvocation { MethodType: not null } call && call.Name.SimpleName == from
-                    ? call.WithName(call.Name.WithSimpleName(to))
+                    ? call.RenamedTo(to)
                     : visited;
             }
         }
