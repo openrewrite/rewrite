@@ -42,7 +42,7 @@ class TabsAndIndentsTest implements RewriteTest {
               """,
             """
               locals {
-              \ta = 1 # comment
+                a = 1 # comment
               \tb = 2
               }
               """

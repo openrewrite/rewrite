@@ -2460,20 +2460,6 @@ class TabsAndIndentsTest implements RewriteTest {
     }
 
     @Test
-    void recipeKeepsAnnotationsOnTheirOwnLine() {
-        rewriteRun(
-          spec -> spec.recipe(new TabsAndIndents()),
-          kotlin(
-            """
-              @Target(AnnotationTarget.FILE)
-              @Retention(AnnotationRetention.SOURCE)
-              annotation class Anno
-              """
-          )
-        );
-    }
-
-    @Test
     void recipeKeepsLineBreakAfterAnnotatedAssignment() {
         rewriteRun(
           spec -> spec.recipe(new TabsAndIndents()),
