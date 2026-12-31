@@ -69,17 +69,20 @@ public class NoStaticImport extends Recipe {
                         return m;
                     }
 
+                    J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
+                    // Do not replace when we can not determine the enclosing class, such as in build.gradle files
+                    if (enclosingClass == null || enclosingClass.getType() == null) {
+                        return m;
+                    }
+
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
                     if (!getAfterVisit().contains(op)) {
                         doAfterVisit(op);
                     }
 
-                    J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
                     // Do not replace if method is in java.lang.Object
                     if ("java.lang.Object".equals(receiverType.getFullyQualifiedName()) ||
-                            // Do not replace when we can not determine the enclosing class, such as in build.gradle files
-                            enclosingClass == null || enclosingClass.getType() == null ||
                             // Do not replace if receiverType is the same as surrounding class
                             enclosingClass.getType().equals(receiverType) ||
                             // Do not replace if method is in a wrapping outer class; not looking up more than one level
@@ -91,13 +94,14 @@ public class NoStaticImport extends Recipe {
                         return m;
                     }
 
-                    // Change method invocation to use fully qualified name
+                    // Change method invocation to use the name that the import of the type brings in
+                    String className = receiverType.getClassName();
                     maybeAddImport(receiverType.getFullyQualifiedName());
                     m = m.withSelect(new J.Identifier(Tree.randomId(),
                             Space.EMPTY,
                             Markers.EMPTY,
                             emptyList(),
-                            receiverType.getClassName(),
+                            className.substring(className.lastIndexOf('.') + 1),
                             receiverType,
                             null));
                 }

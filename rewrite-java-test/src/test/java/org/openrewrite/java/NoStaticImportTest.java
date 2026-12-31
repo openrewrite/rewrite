@@ -53,6 +53,34 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void methodOfNestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()")),
+          java(
+            """
+              import java.util.Comparator;
+              import java.util.Map;
+
+              import static java.util.Map.Entry.comparingByKey;
+
+              class Test {
+                  Comparator<Map.Entry<String, String>> c = comparingByKey();
+              }
+              """,
+            """
+              import java.util.Comparator;
+              import java.util.Map;
+              import java.util.Map.Entry;
+
+              class Test {
+                  Comparator<Entry<String, String>> c = Entry.comparingByKey();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeLocalImports() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
