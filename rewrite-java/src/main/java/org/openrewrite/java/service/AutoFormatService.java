@@ -25,6 +25,7 @@ import org.openrewrite.java.format.BlankLinesVisitor;
 import org.openrewrite.java.format.NormalizeFormatVisitor;
 import org.openrewrite.java.format.SpacesVisitor;
 import org.openrewrite.java.format.TabsAndIndentsVisitor;
+import org.openrewrite.java.format.WrappingAndBracesVisitor;
 import org.openrewrite.java.style.SpacesStyle;
 import org.openrewrite.style.StyleHelper;
 
@@ -48,6 +49,13 @@ public class AutoFormatService {
      */
     public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
         return new NormalizeFormatVisitor<>(stopAfter);
+    }
+
+    /**
+     * Returns the language-appropriate {@link WrappingAndBracesVisitor}.
+     */
+    public <P> JavaVisitor<P> wrappingAndBracesVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
+        return new WrappingAndBracesVisitor<>(sourceFile, stopAfter);
     }
 
     /**

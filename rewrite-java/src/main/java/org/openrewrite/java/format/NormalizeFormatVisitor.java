@@ -115,12 +115,19 @@ public class NormalizeFormatVisitor<P> extends JavaIsoVisitor<P> {
             return v.withModifiers(Space.formatFirstPrefix(v.getModifiers(), Space.EMPTY));
         }
 
-        if (v.getTypeExpression() != null) {
+        if (v.getTypeExpression() != null && startsWithType(v)) {
             v = concatenatePrefix(v, v.getTypeExpression().getPrefix());
             return v.withTypeExpression(v.getTypeExpression().withPrefix(Space.EMPTY));
         }
 
         return v;
+    }
+
+    /**
+     * Whether nothing is printed between the prefix of a declaration without annotations and modifiers, and its type.
+     */
+    protected boolean startsWithType(J.VariableDeclarations variables) {
+        return true;
     }
 
     private <J2 extends J> J2 concatenatePrefix(J2 j, Space prefix) {
