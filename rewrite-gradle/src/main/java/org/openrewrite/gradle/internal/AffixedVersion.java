@@ -71,10 +71,11 @@ public class AffixedVersion {
     }
 
     /**
-     * @return whether the declaration's version is a variable, with or without text around it.
+     * @return whether the declaration's version holds a variable, on its own or with other variables or text around it.
      */
     public static boolean usesVariable(J.MethodInvocation declaration, Cursor cursor) {
-        return of(declaration, cursor) != null || wholeVariable(declaration, cursor) != null;
+        String version = versionText(notation(declaration), cursor);
+        return version != null && VARIABLE.matcher(version).find();
     }
 
     /**

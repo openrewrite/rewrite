@@ -243,4 +243,98 @@ class SeveralVersionVariablesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void upgradeLeavesManagedDependencyWithSeveralVariables() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.apache.commons", "commons-lang3", "3.15.0", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def major = '3'
+              def minor = '17.0'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation "org.apache.commons:commons-lang3:${major}.${minor}"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitVersionLeavesSeveralVariables() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new AddExplicitDependencyVersion("org.apache.commons", "commons-lang3"))),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def major = '3'
+              def minor = '17.0'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "org.apache.commons:commons-lang3:${major}.${minor}"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeToManagedDependencyWritesVersionInsteadOfSeveralVariables() {
+        rewriteRun(
+          spec -> spec.recipe(TO_LANG3),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def major = '2'
+              def minor = '6'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation "commons-lang:commons-lang:${major}.${minor}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def major = '2'
+              def minor = '6'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation "org.apache.commons:commons-lang3:3.14.0"
+              }
+              """
+          )
+        );
+    }
 }

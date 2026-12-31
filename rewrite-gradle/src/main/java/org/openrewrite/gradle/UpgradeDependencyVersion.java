@@ -832,7 +832,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (project != null && SpringBomProperty.isPluginApplied(project) &&
                         gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform() &&
                         versionVariable(gradleDependency) == null &&
-                        AffixedVersion.of(gradleDependency.getTree(), gradleDependency.getCursor()) == null) {
+                        !AffixedVersion.usesVariable(gradleDependency.getTree(), gradleDependency.getCursor())) {
                     String projectKey = getGradleProjectKey(project);
                     acc.bomCandidates.add(new BomCandidate(projectKey, ga, configName, gradleDependency.getVersion()));
                     acc.bomCandidateProjects.computeIfAbsent(projectKey, k -> SpringBomProperty.Project.of(project));
