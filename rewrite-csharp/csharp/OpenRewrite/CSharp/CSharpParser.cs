@@ -945,63 +945,66 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             }
         }
 
-        // Parse members
-        var membersPrefix = ExtractSpaceBefore(node.OpenBraceToken);
-        _cursor = node.OpenBraceToken.Span.End;
-
+        // Parse members. `enum E;` has no braces.
         JContainer<Expression>? members = null;
-        if (node.Members.Count > 0)
+        if (node.OpenBraceToken.Span.Length > 0)
         {
-            var memberList = new List<JRightPadded<Expression>>();
-            for (int i = 0; i < node.Members.Count; i++)
+            var membersPrefix = ExtractSpaceBefore(node.OpenBraceToken);
+            _cursor = node.OpenBraceToken.Span.End;
+
+            if (node.Members.Count > 0)
             {
-                var member = node.Members[i];
-                var memberJ = (Expression)VisitEnumMemberDeclaration(member);
+                var memberList = new List<JRightPadded<Expression>>();
+                for (int i = 0; i < node.Members.Count; i++)
+                {
+                    var member = node.Members[i];
+                    var memberJ = (Expression)VisitEnumMemberDeclaration(member);
 
-                Space afterSpace;
-                var markers = Markers.Empty;
-                if (i < node.Members.Count - 1)
-                {
-                    // Non-last element: consume separator
-                    var separator = node.Members.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                }
-                else if (node.Members.SeparatorCount > i)
-                {
-                    // Last element with trailing comma
-                    var separator = node.Members.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                    var suffix = ExtractSpaceBefore(node.CloseBraceToken);
-                    markers = markers.Add(new TrailingComma(Tree.RandomId(), suffix));
-                }
-                else
-                {
-                    // Last element without trailing comma
-                    afterSpace = ExtractSpaceBefore(node.CloseBraceToken);
+                    Space afterSpace;
+                    var markers = Markers.Empty;
+                    if (i < node.Members.Count - 1)
+                    {
+                        // Non-last element: consume separator
+                        var separator = node.Members.GetSeparator(i);
+                        afterSpace = ExtractSpaceBefore(separator);
+                        _cursor = separator.Span.End;
+                    }
+                    else if (node.Members.SeparatorCount > i)
+                    {
+                        // Last element with trailing comma
+                        var separator = node.Members.GetSeparator(i);
+                        afterSpace = ExtractSpaceBefore(separator);
+                        _cursor = separator.Span.End;
+                        var suffix = ExtractSpaceBefore(node.CloseBraceToken);
+                        markers = markers.Add(new TrailingComma(Tree.RandomId(), suffix));
+                    }
+                    else
+                    {
+                        // Last element without trailing comma
+                        afterSpace = ExtractSpaceBefore(node.CloseBraceToken);
+                    }
+
+                    memberList.Add(new JRightPadded<Expression>(memberJ, afterSpace, markers));
                 }
 
-                memberList.Add(new JRightPadded<Expression>(memberJ, afterSpace, markers));
+                members = new JContainer<Expression>(membersPrefix, memberList, Markers.Empty);
+            }
+            else
+            {
+                // Capture space inside empty braces (e.g., `enum E {\n\n}`)
+                var emptyMembers = new List<JRightPadded<Expression>>();
+                var closeBraceSpace = ExtractSpaceBefore(node.CloseBraceToken);
+                if (closeBraceSpace != Space.Empty)
+                {
+                    emptyMembers.Add(new JRightPadded<Expression>(
+                        new Empty(Tree.RandomId(), Space.Empty, Markers.Empty),
+                        closeBraceSpace, Markers.Empty));
+                }
+                members = new JContainer<Expression>(membersPrefix, emptyMembers, Markers.Empty);
             }
 
-            members = new JContainer<Expression>(membersPrefix, memberList, Markers.Empty);
+            _cursor = node.CloseBraceToken.Span.End;
         }
-        else
-        {
-            // Capture space inside empty braces (e.g., `enum E {\n\n}`)
-            var emptyMembers = new List<JRightPadded<Expression>>();
-            var closeBraceSpace = ExtractSpaceBefore(node.CloseBraceToken);
-            if (closeBraceSpace != Space.Empty)
-            {
-                emptyMembers.Add(new JRightPadded<Expression>(
-                    new Empty(Tree.RandomId(), Space.Empty, Markers.Empty),
-                    closeBraceSpace, Markers.Empty));
-            }
-            members = new JContainer<Expression>(membersPrefix, emptyMembers, Markers.Empty);
-        }
-
-        _cursor = node.CloseBraceToken.Span.End;
 
         // Handle trailing semicolon (e.g., `enum Color { ... };`)
         var enumMarkers = Markers.Empty;

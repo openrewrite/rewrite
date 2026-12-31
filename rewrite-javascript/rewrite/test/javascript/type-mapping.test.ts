@@ -2611,6 +2611,11 @@ describe('JavaScript type mapping', () => {
         javascript(`window.onerror = function () { old.apply(this, arguments); };`)
     ));
 
+    test('a function assigned to a computed `exports` member of `module` is parsed', () => new RecipeSpec().rewriteRun(
+        //language=javascript
+        javascript(`module['exports'] = function () {};`)
+    ));
+
     describe('a member call on an object of no class, built in a parsed source', () => {
         const markMembers = () => markTypes((node, type) =>
             (node?.kind === J.Kind.MethodDeclaration || node?.kind === J.Kind.MethodInvocation || node?.kind === JS.Kind.ArrowFunction) &&
