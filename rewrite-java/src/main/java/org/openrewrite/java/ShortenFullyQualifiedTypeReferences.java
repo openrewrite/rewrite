@@ -31,9 +31,11 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -260,7 +262,57 @@ public class ShortenFullyQualifiedTypeReferences extends Recipe {
         if (binding != null && !isOfClassType(binding.getType(), type.getFullyQualifiedName())) {
             return false;
         }
-        return !isTypeQualifierInExpression(cursor) || !scope.lookup(simpleName).isPresent();
+        return (!isTypeQualifierInExpression(cursor) || !scope.lookup(simpleName).isPresent()) &&
+               !isInheritedMemberType(cursor, simpleName, type.getFullyQualifiedName());
+    }
+
+    /**
+     * Whether a class around the cursor inherits another member type of this name, which hides an import.
+     * {@link Scope} binds only those the file names, so this reads the others from the source set. That lists the
+     * public member types of the JDK and of dependencies, not those the project declares.
+     */
+    private static boolean isInheritedMemberType(Cursor cursor, String simpleName, String fullyQualifiedName) {
+        Set<String> supertypes = new HashSet<>();
+        Object child = null;
+        for (Cursor c = cursor; c != null; c = c.getParent()) {
+            Object tree = c.getValue();
+            // Only a class body sees the inherited names, not the class's own header or a constructor's arguments
+            if (tree instanceof J.ClassDeclaration && ((J.ClassDeclaration) tree).getBody() == child) {
+                JavaType.FullyQualified type = ((J.ClassDeclaration) tree).getType();
+                if (type != null) {
+                    addSupertypes(type.getSupertype(), supertypes);
+                    type.getInterfaces().forEach(i -> addSupertypes(i, supertypes));
+                }
+            } else if (tree instanceof J.NewClass && ((J.NewClass) tree).getBody() == child && child != null) {
+                addSupertypes(TypeUtils.asFullyQualified(((J.NewClass) tree).getType()), supertypes);
+            }
+            if (tree instanceof J) {
+                child = tree;
+            }
+        }
+        JavaSourceFile sourceFile = cursor.firstEnclosing(JavaSourceFile.class);
+        if (supertypes.isEmpty() || sourceFile == null) {
+            return false;
+        }
+        String suffix = "$" + simpleName;
+        for (JavaType.FullyQualified type : sourceFile.getMarkers().findFirst(JavaSourceSet.class)
+                .map(JavaSourceSet::getClasspath)
+                .orElseGet(java.util.Collections::emptyList)) {
+            String name = type.getFullyQualifiedName();
+            if (name.endsWith(suffix) && !fullyQualifiedNamesAreEqual(name, fullyQualifiedName) &&
+                supertypes.contains(name.substring(0, name.length() - suffix.length()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void addSupertypes(JavaType.@Nullable FullyQualified type, Set<String> supertypes) {
+        if (type != null && !"java.lang.Object".equals(type.getFullyQualifiedName()) &&
+            supertypes.add(type.getFullyQualifiedName())) {
+            addSupertypes(type.getSupertype(), supertypes);
+            type.getInterfaces().forEach(i -> addSupertypes(i, supertypes));
+        }
     }
 
     static boolean isTypeQualifierInExpression(Cursor cursor) {
