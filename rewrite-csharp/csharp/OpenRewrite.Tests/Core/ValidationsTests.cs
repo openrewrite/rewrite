@@ -46,8 +46,8 @@ public class ValidationsTests
     }
 
     [Fact]
-    public void SourceFileIdentityIsOptIn()
+    public void SourceFileIdentityAndCompilableOutputAreOptIn()
     {
-        Assert.False(Validations.All.SourceFileIdentity);
+        Assert.False(Validations.All.SourceFileIdentity || Validations.All.CompilableOutput);
     }
 }
