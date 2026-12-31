@@ -1478,6 +1478,13 @@ export class JavaScriptTypeMapping {
         declaredFormalTypeNames: string[] = [],
         isStatic: boolean = this.isStatic(signature)
     ): Type.Method {
+        // A JavaScript function that reads `arguments` has a rest parameter the checker makes up. Reading its type
+        // before the checker has assigned the contextual one makes that assignment fail an assertion.
+        const declaration = signature.getDeclaration();
+        if (declaration && ts.isFunctionExpression(declaration) && signature.getParameters().some(p => !p.valueDeclaration)) {
+            this.checker.getTypeAtLocation(declaration);
+        }
+
         // Create composite cache key: declaring type + method name + signature
         // This prevents cache collisions when methods with identical signatures have different names
         // (e.g., util.isString(): any vs util.isArray(): any)

@@ -2606,6 +2606,11 @@ describe('JavaScript type mapping', () => {
         await withDir(async repo => spec.rewriteRun(npm(repo.path, util, main)), {unsafeCleanup: true});
     });
 
+    test('a function that reads `arguments` is typed where its parameters come from context', () => new RecipeSpec().rewriteRun(
+        //language=javascript
+        javascript(`window.onerror = function () { old.apply(this, arguments); };`)
+    ));
+
     test('a function assigned to a computed `exports` member of `module` is parsed', () => new RecipeSpec().rewriteRun(
         //language=javascript
         javascript(`module['exports'] = function () {};`)
