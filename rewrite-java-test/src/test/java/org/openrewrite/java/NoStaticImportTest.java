@@ -293,6 +293,34 @@ class NoStaticImportTest implements RewriteTest {
               ));
         }
 
+        @Test
+        void inheritedInstanceMethodsNotChanged() {
+            rewriteRun(
+              spec -> spec.recipe(NO_STATIC_IMPORT),
+              java("package a; public class Base { protected int count() { return 1; } }"),
+              java("package a; public class Middle extends Base {}"),
+              java(
+                """
+                import a.Middle;
+
+                class Test extends Middle {
+                    int n = count();
+                }
+                """
+              ),
+              java(
+                """
+                import a.Base;
+
+                class Outer extends Base {
+                    class Inner {
+                        int n = count();
+                    }
+                }
+                """
+              ));
+        }
+
         @ExpectedToFail("static import not yet replaced with Nested.foo()")
         @Test
         void localImport() {

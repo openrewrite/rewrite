@@ -19,6 +19,7 @@ import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
@@ -60,7 +61,9 @@ public class NoStaticImport extends Recipe {
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (methodMatcher.matches(m) && m.getSelect() == null && m.getMethodType() != null) {
+                // An inherited instance method is called by its name alone too, and has no qualified form
+                if (methodMatcher.matches(m) && m.getSelect() == null && m.getMethodType() != null &&
+                    m.getMethodType().hasFlags(Flag.Static)) {
                     // Do not replace calls to super() in constructors
                     if ("super".equals(m.getName().getSimpleName())) {
                         return m;
