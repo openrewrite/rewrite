@@ -57,6 +57,7 @@ public class TypesAndIdsTests : RewriteTest
             "The output of OpenRewrite.Tests.Core.TypesAndIdsTests+ChangeCall holds nodes with other types than the " +
             "compiler resolves for the text they print:\n" +
             "  source.cs:\n" +
+            "    Identifier `Bar` has nothing as Type where the compiler has void C.Bar()\n" +
             "    MethodInvocation `Bar()` has nothing as MethodType where the compiler has void C.Bar()\n" +
             "A recipe that runs after it, and a Java recipe that matches types, misses a node without its type. If " +
             "the output is meant to differ, opt out with " +
