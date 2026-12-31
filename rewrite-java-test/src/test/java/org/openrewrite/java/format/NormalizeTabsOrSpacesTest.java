@@ -74,6 +74,70 @@ class NormalizeTabsOrSpacesTest implements RewriteTest {
     }
 
     @Test
+    void spacesToTabsKeepsCommentText() {
+        rewriteRun(
+          tabsAndIndents(style -> style.withUseTabCharacter(true)),
+          java(
+            """
+              public class Test {
+              \t/*
+              \t *
+                  Four spaces
+                      Eight spaces
+              \t */
+              \tint a;
+              }
+              """,
+            """
+              public class Test {
+              \t/*
+              \t *
+              \tFour spaces
+              \t\tEight spaces
+              \t */
+              \tint a;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void spacesToTabsKeepsDepth() {
+        rewriteRun(
+          tabsAndIndents(style -> style.withUseTabCharacter(true)),
+          java(
+            """
+              public class Test {
+                  void test() {
+                      if (true) {
+                          if (true) {
+                              if (true) {
+                                  int n = 1;
+                              }
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              public class Test {
+              \tvoid test() {
+              \t\tif (true) {
+              \t\t\tif (true) {
+              \t\t\t\tif (true) {
+              \t\t\t\t\tint n = 1;
+              \t\t\t\t}
+              \t\t\t}
+              \t\t}
+              \t}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void mixedToSpaces() {
         rewriteRun(
           tabsAndIndents(),
