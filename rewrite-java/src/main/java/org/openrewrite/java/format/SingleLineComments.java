@@ -50,7 +50,7 @@ public class SingleLineComments extends Recipe {
                     if (!c.isMultiline()) {
                         TextComment tc = (TextComment) c;
                         String commentText = tc.getText();
-                        if (!commentText.isEmpty() && !commentText.startsWith(" ") && !isGoDirective(commentText)) {
+                        if (!commentText.isEmpty() && !commentText.startsWith(" ") && !isReadByTools(commentText)) {
                             return tc.withText(" " + commentText);
                         }
                     }
@@ -58,10 +58,17 @@ public class SingleLineComments extends Recipe {
                 }));
             }
 
-            private boolean isGoDirective(String commentText) {
-                if (!GO_DIRECTIVE.matcher(commentText).lookingAt()) {
-                    return false;
-                }
+            /**
+             * Some comments mean something only without the space. {@code ///} starts a Markdown documentation
+             * comment in Java and a directive in TypeScript, and {@code //> using} is a directive of Scala CLI.
+             */
+            private boolean isReadByTools(String commentText) {
+                return commentText.startsWith("/") ||
+                       commentText.startsWith("> using ") ||
+                       GO_DIRECTIVE.matcher(commentText).lookingAt() && isGoSource();
+            }
+
+            private boolean isGoSource() {
                 SourceFile sourceFile = getCursor().firstEnclosing(SourceFile.class);
                 return sourceFile != null && sourceFile.getSourcePath().toString().endsWith(".go");
             }
