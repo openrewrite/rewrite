@@ -123,6 +123,16 @@ public sealed class Validations
     /// </summary>
     public bool InputCompiles { get; init; } = true;
 
+    /// <summary>
+    /// Whether the C# sources a test's recipe leaves are validated to compile against the test's
+    /// <see cref="RecipeSpec.ReferenceAssemblies"/>. An error that the input also has doesn't fail the test. A test that
+    /// calls <see cref="RecipeSpec.ExpectOutputCompiles"/> has its output compiled only as it says there. Default:
+    /// disabled, unless the test project turns it on for all its tests with
+    /// <c>&lt;RuntimeHostConfigurationOption Include="OpenRewrite.Test.CompilableOutput" Value="true" /&gt;</c>.
+    /// </summary>
+    public bool CompilableOutput { get; init; } =
+        AppContext.TryGetSwitch("OpenRewrite.Test.CompilableOutput", out var on) && on;
+
     /// <summary>All validations enabled with default settings.</summary>
     public static Validations All { get; } = new();
 
@@ -138,6 +148,7 @@ public sealed class Validations
         ParsedTypes = false,
         TypesAttributed = false,
         FormattingReconciliation = false,
-        InputCompiles = false
+        InputCompiles = false,
+        CompilableOutput = false
     };
 }
