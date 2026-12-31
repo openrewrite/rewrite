@@ -611,19 +611,30 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
       "'org.openrewrite:rewrite-core:' + v"
     })
     void changeNotationWithVersionVariable(String notation) {
-        var build = """
-          plugins {
-              id 'java-library'
-          }
-
-          def v = "latest.release"
-          dependencies {
-              %s %s
-          }
-          """;
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
-          buildGradle(build.formatted("api", notation), build.formatted("implementation", notation))
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def v = "latest.release"
+              dependencies {
+                  api %s
+              }
+              """.formatted(notation),
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def v = "latest.release"
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation)
+          )
         );
     }
 
