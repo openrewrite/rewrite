@@ -290,6 +290,15 @@ describe('JSON parsing', () => {
 }`
         )
     ));
+
+    test('a byte order mark is recorded on the document and printed back', async () => {
+        const doc = await new JsonParser().parseOne({text: `\uFEFF{"a": 1}`, sourcePath: "tsconfig.json"}) as Json.Document;
+
+        expect(doc.kind).toBe(Json.Kind.Document);
+        expect(doc.charsetBomMarked).toBe(true);
+        expect(doc.prefix).toBe(emptySpace);
+        expect(await TreePrinters.print(doc)).toBe(`\uFEFF{"a": 1}`);
+    });
 });
 
 describe('JSON Lines parsing', () => {
