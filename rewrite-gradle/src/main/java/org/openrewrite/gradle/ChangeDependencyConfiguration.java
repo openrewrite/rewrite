@@ -42,8 +42,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Iterator;
-
-import static java.util.Collections.singletonList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -272,18 +271,14 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
             }
 
             private boolean declaresOther(DependencyMatcher dependencyMatcher) {
-                GradleMultiDependency multi = GradleMultiDependency.matcher().get(getCursor()).orElse(null);
-                if (multi == null || !multi.isVarargs()) {
-                    return false;
-                }
-                GradleDependency.Matcher matcher = new GradleDependency.Matcher().matcher(dependencyMatcher);
-                for (Expression argument : multi.getTree().getArguments()) {
-                    J.MethodInvocation single = multi.getTree().withArguments(singletonList(argument));
-                    if (!matcher.get(new Cursor(getCursor().getParent(), single)).isPresent()) {
-                        return true;
-                    }
-                }
-                return false;
+                return GradleMultiDependency.matcher().matcher(dependencyMatcher).get(getCursor())
+                        .filter(GradleMultiDependency::isVarargs)
+                        .map(multi -> {
+                            AtomicInteger matching = new AtomicInteger();
+                            multi.forEach(d -> matching.incrementAndGet());
+                            return matching.get() < multi.getTree().getArguments().size();
+                        })
+                        .orElse(false);
             }
 
             private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
