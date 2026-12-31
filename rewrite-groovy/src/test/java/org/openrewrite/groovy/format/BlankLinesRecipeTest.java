@@ -36,4 +36,20 @@ class BlankLinesRecipeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepLineBreakBeforeFirstImport() {
+        rewriteRun(
+          spec -> spec.recipe(new BlankLines()),
+          groovy(
+            """
+              println 'before imports'
+
+              import java.util.concurrent.TimeUnit
+
+              def unit = TimeUnit.DAYS
+              """
+          )
+        );
+    }
 }

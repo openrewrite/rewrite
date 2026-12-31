@@ -40,4 +40,20 @@ class BlankLinesRecipeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepLineBreakBeforeFirstImport() {
+        rewriteRun(
+          spec -> spec.recipe(new BlankLines()),
+          kotlin(
+            """
+              @file:JvmName("Units")
+
+              import java.util.concurrent.TimeUnit
+
+              val unit = TimeUnit.DAYS
+              """
+          )
+        );
+    }
 }
