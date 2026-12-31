@@ -1235,7 +1235,9 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                             }
                             return Markers.EMPTY;
                         }), Markers.EMPTY);
-        skip("}");
+        if (node.getInitializers() != null && !node.getInitializers().isEmpty()) {
+            skip("}");
+        }
 
         return new J.NewArray(randomId(), fmt, Markers.EMPTY, typeExpr, dimensions,
                 initializer, typeMapping.type(node));
