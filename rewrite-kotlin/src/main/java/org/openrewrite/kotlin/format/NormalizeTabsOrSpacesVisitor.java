@@ -97,12 +97,12 @@ public class NormalizeTabsOrSpacesVisitor<P> extends KotlinIsoVisitor<P> {
                     } else if (style.getUseTabCharacter() && c == ' ' && (!isComment ||
                                                                           (i + 1 < charArray.length && charArray[i + 1] != '*'))) {
                         int j = i + 1;
-                        for (; j < charArray.length && j < style.getTabSize(); j++) {
+                        for (; j < charArray.length && j < i + style.getTabSize(); j++) {
                             if (charArray[j] != ' ') {
                                 continue outer;
                             }
                         }
-                        i = j + 1;
+                        i = j - 1;
                         textBuilder.append('\t');
                     } else if (!style.getUseTabCharacter() && c == '\t') {
                         for (int j = 0; j < style.getTabSize() - (consecutiveSpaces % style.getTabSize()); j++) {
