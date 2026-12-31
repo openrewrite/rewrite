@@ -136,6 +136,72 @@ class SemanticallyEqualTest {
     }
 
     @Test
+    void literalsPassedAsDifferentBoxes() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static int use(Object o) { return 0; }
+                int a = use(1);
+                int b = use(1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedAsDifferentBoxesInVarargs() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static int use(Object... o) { return 0; }
+                int a = use("s", 1);
+                int b = use("s", 1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedToDifferentOverloads() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static int use(int n) { return 0; }
+                static int use(long n) { return 1; }
+                int a = use(1);
+                int b = use(1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedToAConstructorAsDifferentBoxes() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                T(Object o) {}
+                T a = new T(1);
+                T b = new T(1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedToAPrimitiveParameter() {
+        assertExpressionsEqual(
+          """
+            class T {
+                static int use(long n) { return 0; }
+                int a = use(1);
+                int b = use(1L);
+            }
+            """
+        );
+    }
+
+    @Test
     void classLiterals() {
         assertExpressionsEqual(
           """
