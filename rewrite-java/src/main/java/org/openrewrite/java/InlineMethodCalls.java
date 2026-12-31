@@ -156,6 +156,10 @@ public class InlineMethodCalls extends Recipe {
                         arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
                     return null;
                 }
+                if (resolvesToOtherOverload(applied, templateString, parameters, methodCall, methodType, arguments,
+                        withSpelledClass(methodCall, importsSet), staticImportsSet, ctx)) {
+                    return null;
+                }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
                 J formatted = keepPassedThroughFormatting(
                         methodCall,
@@ -278,6 +282,47 @@ public class InlineMethodCalls extends Recipe {
                     }
                 }
                 return receivers == references;
+            }
+
+            /// The original body was compiled with the types of the parameters. An argument of a narrower type, such as an
+            /// `int` passed for a `long`, can make the inlined call pick another overload than that body did.
+            private boolean resolvesToOtherOverload(J applied, String templateString, Object[] parameters,
+                                                    MethodCall original, JavaType.Method methodType,
+                                                    List<Expression> arguments, Set<String> importsSet,
+                                                    Set<String> staticImportsSet, ExecutionContext ctx) {
+                String typedTemplate = templateString;
+                List<String> names = methodType.getParameterNames();
+                List<JavaType> types = methodType.getParameterTypes();
+                for (int i = 0; i < Math.min(names.size(), arguments.size()); i++) {
+                    String declared = erasedName(types.get(i));
+                    if (declared != null && !declared.endsWith("[]") && !declared.equals(erasedName(arguments.get(i).getType()))) {
+                        typedTemplate = typedTemplate.replace("#{" + names.get(i) + ":any()}",
+                                "#{" + names.get(i) + ":any(" + declared + ")}");
+                    }
+                }
+                if (typedTemplate.equals(templateString)) {
+                    return false;
+                }
+                J typed = applyJavaTemplate(typedTemplate, parameters, original, getCursor(), importsSet,
+                        staticImportsSet, ctx);
+                Set<UUID> substituted = new HashSet<>();
+                for (Object parameter : parameters) {
+                    substituted.add(((Expression) parameter).getId());
+                }
+                List<MethodCall> actualCalls = collectTemplateMethodCalls(applied, substituted);
+                List<MethodCall> intendedCalls = collectTemplateMethodCalls(typed, substituted);
+                if (actualCalls.size() != intendedCalls.size()) {
+                    return false;
+                }
+                for (int i = 0; i < actualCalls.size(); i++) {
+                    JavaType.Method actual = actualCalls.get(i).getMethodType();
+                    JavaType.Method intended = intendedCalls.get(i).getMethodType();
+                    if (actual != null && intended != null &&
+                            !declaredParameters(actual).equals(declaredParameters(intended))) {
+                        return true;
+                    }
+                }
+                return false;
             }
 
             private boolean collectsAsVarargs(JavaType.@Nullable Method callType, List<Expression> callArguments,
@@ -632,6 +677,62 @@ public class InlineMethodCalls extends Recipe {
             }
         }
         return result.append(template, copied, template.length()).toString();
+    }
+
+    /// The erased parameter types a method is declared with. A call's own method type has the type arguments of that
+    /// call filled in, so the declaration is looked up in the class.
+    private static List<@Nullable String> declaredParameters(JavaType.Method called) {
+        List<@Nullable String> calledTypes = erasedNames(called.getParameterTypes());
+        List<@Nullable String> declaredTypes = calledTypes;
+        int mostEqual = -1;
+        for (JavaType.Method candidate : called.getDeclaringType().getMethods()) {
+            List<JavaType> types = candidate.getParameterTypes();
+            if (!candidate.getName().equals(called.getName()) || types.size() != calledTypes.size()) {
+                continue;
+            }
+            List<@Nullable String> names = erasedNames(types);
+            int equal = 0;
+            boolean matches = true;
+            for (int i = 0; i < types.size() && matches; i++) {
+                if (Objects.equals(names.get(i), calledTypes.get(i))) {
+                    equal++;
+                } else {
+                    matches = types.get(i) instanceof JavaType.GenericTypeVariable;
+                }
+            }
+            if (matches && equal > mostEqual) {
+                mostEqual = equal;
+                declaredTypes = names;
+            }
+        }
+        return declaredTypes;
+    }
+
+    private static List<@Nullable String> erasedNames(List<JavaType> types) {
+        List<@Nullable String> names = new ArrayList<>(types.size());
+        for (JavaType type : types) {
+            names.add(erasedName(type));
+        }
+        return names;
+    }
+
+    /// `null` for a type a template parameter can not be declared with.
+    private static @Nullable String erasedName(@Nullable JavaType type) {
+        if (type instanceof JavaType.Primitive) {
+            return type == JavaType.Primitive.String ? "java.lang.String" :
+                    type == JavaType.Primitive.Null || type == JavaType.Primitive.None ? null :
+                            ((JavaType.Primitive) type).getKeyword();
+        }
+        if (type instanceof JavaType.GenericTypeVariable) {
+            List<JavaType> bounds = ((JavaType.GenericTypeVariable) type).getBounds();
+            return bounds.isEmpty() ? "java.lang.Object" : erasedName(bounds.get(0));
+        }
+        if (type instanceof JavaType.Array) {
+            String element = erasedName(((JavaType.Array) type).getElemType());
+            return element == null ? null : element + "[]";
+        }
+        JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+        return fq == null ? null : fq.getFullyQualifiedName().replace('$', '.');
     }
 
     private static List<Expression> withoutEmpty(List<Expression> arguments) {
