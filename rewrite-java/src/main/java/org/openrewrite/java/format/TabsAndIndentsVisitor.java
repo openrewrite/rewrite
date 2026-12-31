@@ -529,11 +529,16 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         if (TypeUtils.asPrimitive(literal.getType()) == JavaType.Primitive.String) {
             if (literal.getValueSource().startsWith("\"\"\"") && literal.getValueSource().endsWith("\"\"\"")) {
                 JavaSourceFile sourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
+                if (!(sourceFile instanceof J.CompilationUnit)) {
+                    // Only Java strips the common indent, elsewhere it is part of the string
+                    return literal;
+                }
                 SourcePositionService positionService = sourceFile.service(SourcePositionService.class);
-                String content = literal.getValueSource().substring(4);
+                int contentStart = literal.getValueSource().indexOf('\n') + 1;
+                String content = literal.getValueSource().substring(contentStart);
                 String finalContent = content; //TODO remove this assignment together with the next evaluate invocation as it is no longer needed.
                 int currentIndent = evaluate(() -> StringUtils.minCommonIndentLevel(finalContent, style.getTabSize()), StringUtils.minCommonIndentLevel(content));
-                content = StringUtils.trimIndent(content);
+                int commonIndent = StringUtils.minCommonIndentLevel(content);
                 String[] lines = content.split("\n", -1);
                 int indent = getCursor().getNearestMessage("lastIndent", 0);
                 if (evaluate(() -> wrappingStyle.getTextBlocks().getAlignWhenMultiline(), false)) {
@@ -555,12 +560,17 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                     indent += style.getContinuationIndent();
                 }
                 if (currentIndent != indent) {
-                    StringBuilder builder = new StringBuilder().append("\"\"\"");
-                    for (String line : lines) {
-                        builder.append('\n');
-                        if (!line.isEmpty()) {
+                    StringBuilder builder = new StringBuilder(literal.getValueSource().substring(0, contentStart));
+                    for (int i = 0; i < lines.length; i++) {
+                        if (i > 0) {
+                            builder.append('\n');
+                        }
+                        String line = lines[i];
+                        if (line.length() > commonIndent) {
                             shift(builder, indent);
-                            builder.append(line);
+                            builder.append(line, commonIndent, line.length());
+                        } else if (line.endsWith("\r")) {
+                            builder.append('\r');
                         }
                     }
                     // every line moves by the same amount, which leaves the text block's value as it was
