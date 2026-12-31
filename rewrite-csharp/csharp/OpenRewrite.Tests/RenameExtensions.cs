@@ -25,13 +25,13 @@ internal static class RenameExtensions
     /// <summary>The call, to a method that differs from the called one only in its name.</summary>
     public static MethodInvocation RenamedTo(this MethodInvocation call, string name)
     {
-        var method = Named(call.MethodType, name);
+        var method = call.MethodType?.WithName(name);
         return call.WithName(call.Name.WithSimpleName(name).WithType(method)).WithMethodType(method);
     }
 
     public static MethodDeclaration RenamedTo(this MethodDeclaration declaration, string name)
     {
-        var method = Named(declaration.MethodType, name);
+        var method = declaration.MethodType?.WithName(name);
         return declaration.WithName(declaration.Name.WithSimpleName(name).WithType(method)).WithMethodType(method);
     }
 
@@ -46,11 +46,4 @@ internal static class RenameExtensions
             : declaration.Type;
         return declaration.WithName(declaration.Name.WithSimpleName(name).WithType(type)).WithType(type);
     }
-
-    private static JavaType.Method? Named(JavaType.Method? method, string name) =>
-        method == null
-            ? null
-            : new JavaType.Method(method.DeclaringType, name, method.FlagsBitMap, method.ReturnType, method.ParameterNames,
-                method.ParameterTypes, method.ThrownExceptions, method.Annotations, method.DefaultValue,
-                method.DeclaredFormalTypeNames);
 }

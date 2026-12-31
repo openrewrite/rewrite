@@ -298,6 +298,21 @@ public abstract class JavaType
             DeclaredFormalTypeNames = declaredFormalTypeNames;
         }
 
+        public Method WithDeclaringType(FullyQualified? declaringType) =>
+            ReferenceEquals(declaringType, DeclaringType) ? this : new Method(declaringType, Name, FlagsBitMap, ReturnType, ParameterNames, ParameterTypes, ThrownExceptions, Annotations, DefaultValue, DeclaredFormalTypeNames);
+
+        public Method WithName(string name) =>
+            name == Name ? this : new Method(DeclaringType, name, FlagsBitMap, ReturnType, ParameterNames, ParameterTypes, ThrownExceptions, Annotations, DefaultValue, DeclaredFormalTypeNames);
+
+        public Method WithReturnType(JavaType? returnType) =>
+            ReferenceEquals(returnType, ReturnType) ? this : new Method(DeclaringType, Name, FlagsBitMap, returnType, ParameterNames, ParameterTypes, ThrownExceptions, Annotations, DefaultValue, DeclaredFormalTypeNames);
+
+        public Method WithParameterNames(IList<string>? parameterNames) =>
+            ReferenceEquals(parameterNames, ParameterNames) ? this : new Method(DeclaringType, Name, FlagsBitMap, ReturnType, parameterNames, ParameterTypes, ThrownExceptions, Annotations, DefaultValue, DeclaredFormalTypeNames);
+
+        public Method WithParameterTypes(IList<JavaType>? parameterTypes) =>
+            ReferenceEquals(parameterTypes, ParameterTypes) ? this : new Method(DeclaringType, Name, FlagsBitMap, ReturnType, ParameterNames, parameterTypes, ThrownExceptions, Annotations, DefaultValue, DeclaredFormalTypeNames);
+
         public Method UnsafeSet(string name, long flagsBitMap, FullyQualified? declaringType,
             JavaType? returnType, IList<string>? parameterNames,
             IList<JavaType>? parameterTypes, IList<JavaType>? thrownExceptions,
@@ -338,6 +353,15 @@ public abstract class JavaType
             Type = type;
             Annotations = annotations;
         }
+
+        public Variable WithName(string name) =>
+            name == Name ? this : new Variable(name, Owner, Type, Annotations) { FlagsBitMap = FlagsBitMap };
+
+        public Variable WithOwner(JavaType? owner) =>
+            ReferenceEquals(owner, Owner) ? this : new Variable(Name, owner, Type, Annotations) { FlagsBitMap = FlagsBitMap };
+
+        public Variable WithType(JavaType? type) =>
+            ReferenceEquals(type, Type) ? this : new Variable(Name, Owner, type, Annotations) { FlagsBitMap = FlagsBitMap };
 
         public Variable UnsafeSet(string name, JavaType? owner, JavaType? type,
             IList<FullyQualified>? annotations)

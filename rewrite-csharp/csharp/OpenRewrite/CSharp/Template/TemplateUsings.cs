@@ -69,6 +69,8 @@ internal static class TemplateUsings
 
     private sealed class Resolver(Site site, Action<string, bool> addUsing) : CSharpVisitor<int>
     {
+        private const long PublicFlag = 1;
+
         internal bool Qualified { get; private set; }
 
         public override J VisitInterpolation(Interpolation hole, int p)
@@ -152,7 +154,9 @@ internal static class TemplateUsings
                 // String or Int32, which have the type of the keyword
                 return char.IsUpper(name[0]) ? "System." + name : null;
             }
-            if (TypeUtils.GetFullyQualifiedName(identifier.Type) is not { } type)
+            // The compiler finds an internal type of a reference for a name that only the file declares
+            if (TypeUtils.GetFullyQualifiedName(identifier.Type) is not { } type ||
+                TypeUtils.AsClass(identifier.Type) is { } named && (named.FlagsBitMap & PublicFlag) == 0)
             {
                 return null;
             }

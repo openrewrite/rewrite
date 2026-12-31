@@ -69,6 +69,13 @@ public class TemplateUsingsTests : RewriteTest
         source, source.Replace("new System.TimeSpan(0)", "global::System.TimeSpan.Zero")));
 
     [Fact]
+    public void AddsNoUsingForAnInternalTypeOfAReference() => RewriteRun(
+        // The package has an internal System.Value
+        spec => spec.SetRecipe(new Rewriting(CSharpTemplate.Rewrite(CSharpPattern.Expression($"\"Value\""),
+            CSharpTemplate.Expression($"nameof(Value)", dependencies: new Dictionary<string, string> { ["Microsoft.WindowsDesktop.App.Ref"] = "11.0.0" })))),
+        CSharp("class C { int Value = 1; string s = \"Value\"; }", "class C { int Value = 1; string s = nameof(Value); }"));
+
+    [Fact]
     public void QualifiesATypeThatAnotherImportedNamespaceHasToo() => Rewrites(
         CSharpPattern.Expression($"typeof(System.Threading.Thread)"),
         CSharpTemplate.Expression($"typeof(Timer)", usings: ["System.Threading"]),

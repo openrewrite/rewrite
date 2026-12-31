@@ -1145,8 +1145,9 @@ public sealed class MethodDeclaration(
         ReferenceEquals(body, Body) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name, Parameters, DimensionsAfterName, Throws, body, DefaultValue, MethodType);
     public MethodDeclaration WithDefaultValue(JLeftPadded<Expression>? defaultValue) =>
         ReferenceEquals(defaultValue, DefaultValue) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name, Parameters, DimensionsAfterName, Throws, Body, defaultValue, MethodType);
+    /// <summary>Replace the method type, and give the name the same type.</summary>
     public MethodDeclaration WithMethodType(JavaType.Method? methodType) =>
-        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name, Parameters, DimensionsAfterName, Throws, Body, DefaultValue, methodType);
+        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name.WithType(methodType), Parameters, DimensionsAfterName, Throws, Body, DefaultValue, methodType);
 
     Tree Tree.WithId(Guid id) => WithId(id);
 
@@ -1604,8 +1605,9 @@ public sealed class MethodInvocation(
         ReferenceEquals(typeParameters, TypeParameters) ? this : new(Id, Prefix, Markers, Select, Name, typeParameters, Arguments, MethodType);
     public MethodInvocation WithArguments(JContainer<Expression> arguments) =>
         ReferenceEquals(arguments, Arguments) ? this : new(Id, Prefix, Markers, Select, Name, TypeParameters, arguments, MethodType);
+    /// <summary>Replace the method type, and give the name the same type.</summary>
     public MethodInvocation WithMethodType(JavaType.Method? methodType) =>
-        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, Select, Name, TypeParameters, Arguments, methodType);
+        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, Select, Name.WithType(methodType), TypeParameters, Arguments, methodType);
 
     public JavaType? Type => MethodType?.ReturnType;
 

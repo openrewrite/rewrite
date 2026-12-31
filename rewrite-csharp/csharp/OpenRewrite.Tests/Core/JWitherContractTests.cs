@@ -62,6 +62,45 @@ public class JWitherContractTests
         return data;
     }
 
+    [Fact]
+    public void WithMethodTypeGivesTheNameTheSameType()
+    {
+        var type = new JavaType.Method { Name = "M" };
+        var name = new Identifier(Guid.NewGuid(), Space.Empty, Markers.Empty, [], "M", null, null);
+
+        var call = new MethodInvocation(Guid.NewGuid(), Space.Empty, Markers.Empty, null, name, null,
+            new JContainer<Expression>(Space.Empty, [], Markers.Empty), null).WithMethodType(type);
+        Assert.Same(type, call.Name.Type);
+
+        var declaration = new MethodDeclaration(Guid.NewGuid(), Space.Empty, Markers.Empty, [], [], null, null, name,
+            new JContainer<Statement>(Space.Empty, [], Markers.Empty), [], null, null, null, null).WithMethodType(type);
+        Assert.Same(type, declaration.Name.Type);
+    }
+
+    [Fact]
+    public void AWitherOfATypeChangesNothingElse()
+    {
+        var names = new List<string>();
+        var types = new List<JavaType>();
+        var annotations = new List<JavaType.FullyQualified>();
+        var owner = new JavaType.Class { FullyQualifiedName = "Owner" };
+        var method = new JavaType.Method(owner, "M", 1L, owner, names, types, types, annotations, ["default"], ["T"]);
+        var variable = new JavaType.Variable("v", owner, owner, annotations) { FlagsBitMap = 1L };
+
+        AssertChangesOnly("Name", method, method.WithName("N"));
+        AssertChangesOnly("DeclaringType", method, method.WithDeclaringType(null));
+        AssertChangesOnly("ReturnType", method, method.WithReturnType(null));
+        AssertChangesOnly("ParameterNames", method, method.WithParameterNames(["p"]));
+        AssertChangesOnly("ParameterTypes", method, method.WithParameterTypes([owner]));
+        AssertChangesOnly("Name", variable, variable.WithName("w"));
+        AssertChangesOnly("Owner", variable, variable.WithOwner(null));
+        AssertChangesOnly("Type", variable, variable.WithType(null));
+    }
+
+    private static void AssertChangesOnly(string property, JavaType before, JavaType after) =>
+        Assert.Equal([property], before.GetType().GetProperties()
+            .Where(p => !Equals(p.GetValue(before), p.GetValue(after))).Select(p => p.Name));
+
     [Theory]
     [MemberData(nameof(TreeNodeTypes))]
     public void ExposesWithMarkers(Type nodeType) =>
