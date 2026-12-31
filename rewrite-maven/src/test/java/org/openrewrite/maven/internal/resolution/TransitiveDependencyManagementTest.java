@@ -47,8 +47,8 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.depende
 import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom;
 
 /**
- * The project depends on {@code a -> b -> c:1.0}, and {@code a} manages {@code c} to 2.0. By default, Maven 3 resolves
- * {@code c:1.0} and Maven 4 resolves {@code c:2.0}, since 4.0.0-beta-5.
+ * The project depends on {@code framework -> connector -> driver:1.0}, and {@code framework} manages {@code driver} to
+ * 2.0. By default, Maven 3 resolves {@code driver:1.0} and Maven 4 resolves {@code driver:2.0}, since 4.0.0-beta-5.
  *
  * @see <a href="https://github.com/apache/maven/blob/maven-4.0.0-rc-7/its/core-it-suite/src/test/java/org/apache/maven/it/MavenITmng7982DependencyManagementTransitivityTest.java">Maven's own test of this</a>
  */
@@ -61,12 +61,18 @@ class TransitiveDependencyManagementTest implements RewriteTest {
 
     @BeforeEach
     void publish() {
-        publish("a", "1.0", manage("c", "2.0", "<exclusions><exclusion><groupId>org.example</groupId>" +
-                                              "<artifactId>excluded</artifactId></exclusion></exclusions>") +
-                            dependencies(G + ":b:1.0"));
-        publish("b", "1.0", dependencies(G + ":c:1.0"));
+        String exclusions = """
+          <exclusions>
+              <exclusion>
+                  <groupId>%s</groupId>
+                  <artifactId>excluded</artifactId>
+              </exclusion>
+          </exclusions>
+          """.formatted(G);
+        publish("framework", "1.0", manage("driver", "2.0", exclusions) + dependencies(G + ":connector:1.0"));
+        publish("connector", "1.0", dependencies(G + ":driver:1.0"));
         for (String version : new String[]{"1.0", "2.0", "3.0"}) {
-            publish("c", version, dependencies(G + ":excluded:1.0"));
+            publish("driver", version, dependencies(G + ":excluded:1.0"));
         }
         publish("excluded", "1.0", "");
     }
@@ -77,36 +83,36 @@ class TransitiveDependencyManagementTest implements RewriteTest {
     }
 
     @CsvSource(nullValues = "null", value = {
-      "null,       null,                                                c:1.0, true",
-      "3.9.16,     null,                                                c:1.0, true",
-      "3.9.16,     -Dmaven.resolver.dependencyManagerTransitivity=true,  c:1.0, true",
-      "3.10.3,     null,                                                c:1.0, true",
-      "3.10.3,     -Dmaven.resolver.dependencyManagerTransitivity=true,  c:2.0, false",
-      "4.0.0-rc-7, null,                                                c:2.0, false",
-      "4.0.0-rc-7, -Dmaven.resolver.dependencyManagerTransitivity=false, c:1.0, true",
-      "4.0.0-rc-7, -Dmaven.maven3Personality=true,                       c:1.0, true"
+      "null,       null,                                                 driver:1.0, true",
+      "3.9.16,     null,                                                 driver:1.0, true",
+      "3.9.16,     -Dmaven.resolver.dependencyManagerTransitivity=true,  driver:1.0, true",
+      "3.10.3,     null,                                                 driver:1.0, true",
+      "3.10.3,     -Dmaven.resolver.dependencyManagerTransitivity=true,  driver:2.0, false",
+      "4.0.0-rc-7, null,                                                 driver:2.0, false",
+      "4.0.0-rc-7, -Dmaven.resolver.dependencyManagerTransitivity=false, driver:1.0, true",
+      "4.0.0-rc-7, -Dmaven.maven3Personality=true,                       driver:1.0, true"
     })
     @ParameterizedTest
     void followsTheMavenThatBuildsTheProject(@Nullable String mavenVersion, @Nullable String mavenConfig,
                                              String expected, boolean excludedIsPresent) {
-        List<String> resolved = resolve(mavenVersion, mavenConfig, rootPom(dependencies(G + ":a:1.0")));
+        List<String> resolved = resolve(mavenVersion, mavenConfig, rootPom(dependencies(G + ":framework:1.0")));
 
-        assertThat(resolved).contains("a:1.0", "b:1.0", expected);
+        assertThat(resolved).contains("framework:1.0", "connector:1.0", expected);
         assertThat(resolved.contains("excluded:1.0")).isEqualTo(excludedIsPresent);
     }
 
     @Test
     void projectManagementWinsOverThatOfADependency() {
-        assertThat(resolve("4.0.0-rc-7", null, rootPom(manage("c", "3.0", "") + dependencies(G + ":a:1.0"))))
-          .contains("c:3.0")
-          .doesNotContain("c:1.0", "c:2.0");
+        assertThat(resolve("4.0.0-rc-7", null, rootPom(manage("driver", "3.0", "") + dependencies(G + ":framework:1.0"))))
+          .contains("driver:3.0")
+          .doesNotContain("driver:1.0", "driver:2.0");
     }
 
     @Test
     void managementAppliesOnlyBelowTheDependencyThatDeclaresIt() {
-        assertThat(resolve("4.0.0-rc-7", null, rootPom(dependencies(G + ":b:1.0", G + ":a:1.0"))))
-          .contains("c:1.0")
-          .doesNotContain("c:2.0");
+        assertThat(resolve("4.0.0-rc-7", null, rootPom(dependencies(G + ":connector:1.0", G + ":framework:1.0"))))
+          .contains("driver:1.0")
+          .doesNotContain("driver:2.0");
     }
 
     @Test
@@ -114,14 +120,14 @@ class TransitiveDependencyManagementTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new ChangePropertyValue("touched", "true", null, null)).executionContext(ctx()),
           pomXml(
-            rootPom("<properties><touched>false</touched></properties>" + dependencies(G + ":a:1.0")),
-            rootPom("<properties><touched>true</touched></properties>" + dependencies(G + ":a:1.0")),
+            rootPom("<properties><touched>false</touched></properties>" + dependencies(G + ":framework:1.0")),
+            rootPom("<properties><touched>true</touched></properties>" + dependencies(G + ":framework:1.0")),
             spec -> spec
               .markers(new BuildTool(randomId(), BuildTool.Type.Maven, "4.0.0-rc-7"))
               .beforeRecipe(doc -> assertThat(resolved(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()))
-                .contains("c:1.0"))
+                .contains("driver:1.0"))
               .afterRecipe(doc -> assertThat(resolved(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()))
-                .contains("c:2.0"))
+                .contains("driver:2.0"))
           )
         );
     }
@@ -130,7 +136,7 @@ class TransitiveDependencyManagementTest implements RewriteTest {
     void transitiveUpgradeOverridesTheManagementOfADependency() {
         rewriteRun(
           spec -> spec
-            .recipe(new UpgradeTransitiveDependencyVersion(G, "c", "3.0", null, null, null, null, null, null, null, null))
+            .recipe(new UpgradeTransitiveDependencyVersion(G, "driver", "3.0", null, null, null, null, null, null, null, null))
             .parser(MavenParser.builder().mavenVersion("4.0.0-rc-7"))
             .executionContext(ctx()),
           pomXml(
@@ -144,7 +150,7 @@ class TransitiveDependencyManagementTest implements RewriteTest {
                   <dependencies>
                       <dependency>
                           <groupId>org.example</groupId>
-                          <artifactId>a</artifactId>
+                          <artifactId>framework</artifactId>
                           <version>1.0</version>
                       </dependency>
                   </dependencies>
@@ -161,7 +167,7 @@ class TransitiveDependencyManagementTest implements RewriteTest {
                       <dependencies>
                           <dependency>
                               <groupId>org.example</groupId>
-                              <artifactId>c</artifactId>
+                              <artifactId>driver</artifactId>
                               <version>3.0</version>
                           </dependency>
                       </dependencies>
@@ -169,7 +175,7 @@ class TransitiveDependencyManagementTest implements RewriteTest {
                   <dependencies>
                       <dependency>
                           <groupId>org.example</groupId>
-                          <artifactId>a</artifactId>
+                          <artifactId>framework</artifactId>
                           <version>1.0</version>
                       </dependency>
                   </dependencies>
@@ -177,7 +183,7 @@ class TransitiveDependencyManagementTest implements RewriteTest {
               """,
             spec -> spec.afterRecipe(doc ->
               assertThat(resolved(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()))
-                .contains("c:3.0"))
+                .contains("driver:3.0"))
           )
         );
     }
@@ -215,8 +221,17 @@ class TransitiveDependencyManagementTest implements RewriteTest {
     }
 
     private static String manage(String artifactId, String version, String extra) {
-        return "<dependencyManagement><dependencies><dependency><groupId>" + G + "</groupId><artifactId>" + artifactId +
-               "</artifactId><version>" + version + "</version>" + extra +
-               "</dependency></dependencies></dependencyManagement>";
+        return """
+          <dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>%s</groupId>
+                      <artifactId>%s</artifactId>
+                      <version>%s</version>
+                      %s
+                  </dependency>
+              </dependencies>
+          </dependencyManagement>
+          """.formatted(G, artifactId, version, extra);
     }
 }
