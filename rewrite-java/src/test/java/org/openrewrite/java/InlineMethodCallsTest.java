@@ -2081,6 +2081,151 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void narrowerArgumentsResolvingToOtherOverloadAreSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib add(long, long)",
+              "Math.addExact(a, b)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, int y) {
+                      return add(x, y);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void narrowerArgumentResolvingToSameOverloadIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib add(long, long)",
+              "Math.addExact(a, b)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, long y) {
+                      return add(x, y);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, long y) {
+                      return Math.addExact(x, y);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayPassedAsObjectResolvingToOtherOverloadIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib string(Object)",
+              "String.valueOf(o)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static String string(Object o) { return String.valueOf(o); }
+
+                  String usage(char[] chars) {
+                      return string(chars);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unboxedArgumentResolvingToOtherOverloadIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib remove(java.util.List, Integer)",
+              "list.remove(o)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static void remove(java.util.List<Integer> list, Integer o) { list.remove(o); }
+
+                  void usage(java.util.List<Integer> numbers, int number) {
+                      remove(numbers, number);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentOfGenericParameterIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib notNull(..)",
+              "java.util.Objects.requireNonNull(value)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static <T> T notNull(T value) { return java.util.Objects.requireNonNull(value); }
+
+                  String usage(String name) {
+                      return notNull(name);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  @Deprecated
+                  public static <T> T notNull(T value) { return java.util.Objects.requireNonNull(value); }
+
+                  String usage(String name) {
+                      return java.util.Objects.requireNonNull(name);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void multiLineLambdaArgumentKeepsItsFormatting() {
         //language=java
         rewriteRun(
