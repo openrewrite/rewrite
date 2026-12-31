@@ -282,6 +282,25 @@ class JavaScriptParserTest {
     }
 
     @Test
+    void numberTooLargeForDouble() {
+        @Language("js")
+        String number = "const a = 2e999;";
+        Parser.Input input = Parser.Input.fromString(Path.of("number.js"), number);
+
+        SourceFile cu = parser.parseInputs(List.of(input), null, ctx).findFirst().orElseThrow();
+        assertThat(cu).isInstanceOf(JS.CompilationUnit.class);
+        List<Object> values = new ArrayList<>();
+        new JavaScriptVisitor<Integer>() {
+            @Override
+            public J visitLiteral(J.Literal literal, Integer p) {
+                values.add(literal.getValue());
+                return literal;
+            }
+        }.visit(cu, 0);
+        assertThat(values).containsExactly(Double.POSITIVE_INFINITY);
+    }
+
+    @Test
     void yieldWithoutValue() {
         @Language("js")
         String generator = """
