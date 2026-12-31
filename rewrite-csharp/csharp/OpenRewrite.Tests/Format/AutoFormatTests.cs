@@ -865,7 +865,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatSplicedMultiStatementTemplate()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new ReplaceWithMultiStatementTemplateRecipe()),
+            spec => spec.SetRecipe(new ReplaceWithMultiStatementTemplateRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class Test
@@ -983,7 +984,8 @@ public class AutoFormatTests : RewriteTest
     public void MaybeAutoFormatAtClassLevelWithSynthesizedConstructor()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithMaybeAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithMaybeAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
@@ -1000,7 +1002,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMember()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
@@ -1116,7 +1119,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberOfClassAfterBlankLine()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "using System;\n\nclass Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "using System;\n\nclass Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
@@ -1133,7 +1137,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberAsTheFileDoes(string indent)
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 $"class Foo : Exception\n{{\n{indent}public Foo(string m) : base(m) {{ }}\n}}\n",
                 $"class Foo : Exception\n{{\n{indent}public Foo(string m) : base(m) {{ }}\n\n" +
@@ -1166,7 +1171,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberAsTheFileDoesWhereEditorConfigDoesNotSay()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             EditorConfig("root = true\n\n[*.cs]\ncsharp_new_line_before_open_brace = all\n"),
             CSharp(
                 "class Foo : Exception\n{\n\tpublic Foo(string m) : base(m) { }\n}\n",
@@ -1183,7 +1189,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberAsEditorConfigSays()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             EditorConfig("root = true\n\n[*.cs]\nindent_style = tab\n"),
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",

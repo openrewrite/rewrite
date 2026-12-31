@@ -98,10 +98,9 @@ public sealed class Validations
 
     /// <summary>
     /// Whether the nodes of the C# sources a recipe changes are validated as <see cref="ParsedTypes"/> validates parsed
-    /// ones, except for the owners of variables and for code that doesn't compile. Default: disabled, since many
-    /// recipes make nodes without a <c>CSharpTemplate</c> and leave them the types of the code they replace.
+    /// ones, except for the owners of variables and for code that doesn't compile. Default: enabled.
     /// </summary>
-    public bool TypesAttributed { get; init; }
+    public bool TypesAttributed { get; init; } = true;
 
     /// <summary>
     /// Whether the recipe is validated to leave each node in a source file with an id of its own, which a recipe that
@@ -137,6 +136,7 @@ public sealed class Validations
         PrintEqualsInput = false,
         PrintIdempotence = false,
         ParsedTypes = false,
+        TypesAttributed = false,
         FormattingReconciliation = false,
         InputCompiles = false
     };
