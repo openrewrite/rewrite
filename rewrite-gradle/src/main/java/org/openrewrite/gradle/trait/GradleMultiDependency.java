@@ -113,6 +113,13 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
             String printed = argument.withPrefix(Space.EMPTY).print(cursor);
             return DependencyNotation.parse(printed.substring(1, printed.length() - 1)) != null;
         }
+        if (argument instanceof J.Binary) {
+            return isNotation(((J.Binary) argument).getLeft(), cursor);
+        }
+        if (argument instanceof J.MethodInvocation) {
+            String name = ((J.MethodInvocation) argument).getSimpleName();
+            return "platform".equals(name) || "enforcedPlatform".equals(name);
+        }
         return false;
     }
 

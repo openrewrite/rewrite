@@ -902,4 +902,39 @@ class UpgradeDependencyVersionBomTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void upgradeOneOfSeveralPlatforms() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "2.15.1", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api platform('org.junit:junit-bom:5.9.0'), platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api platform('org.junit:junit-bom:5.9.0'), platform('com.fasterxml.jackson:jackson-bom:2.15.1')
+              }
+              """
+          )
+        );
+    }
 }
