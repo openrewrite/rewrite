@@ -2606,6 +2606,11 @@ describe('JavaScript type mapping', () => {
         await withDir(async repo => spec.rewriteRun(npm(repo.path, util, main)), {unsafeCleanup: true});
     });
 
+    test('a function assigned to a computed `exports` member of `module` is parsed', () => new RecipeSpec().rewriteRun(
+        //language=javascript
+        javascript(`module['exports'] = function () {};`)
+    ));
+
     describe('a member call on an object of no class, built in a parsed source', () => {
         const markMembers = () => markTypes((node, type) =>
             (node?.kind === J.Kind.MethodDeclaration || node?.kind === J.Kind.MethodInvocation || node?.kind === JS.Kind.ArrowFunction) &&
