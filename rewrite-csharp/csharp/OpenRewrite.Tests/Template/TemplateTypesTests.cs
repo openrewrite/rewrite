@@ -123,6 +123,49 @@ public class TemplateTypesTests : RewriteTest
 
     private static readonly Validations Typed = new() { TypesAttributed = true };
 
+    [Theory]
+    [InlineData("nameof(Bar)", "class C { int Bar; string s = \"x\"; }")]
+    [InlineData("nameof(Bar)", "class C { void Bar() { } string s = \"x\"; }")]
+    [InlineData("nameof(Bar)", "class Bar { } class C { string s = \"x\"; }")]
+    [InlineData("nameof(Bar)", "class B { protected int Bar; } class C : B { class Inner { string s = \"x\"; } }")]
+    [InlineData("typeof(StringBuilder).Name", "class C { StringBuilder b; string s = \"x\"; }")]
+    // The reference assemblies have an internal System.Value
+    [InlineData("nameof(Value)", "class C { int Value; string s = \"x\"; }")]
+    public void ANameOfTheFileHasItsType(string code, string source) => RewriteRun(
+        spec => spec.SetRecipe(new Applies(ReplacesX(code))).SetValidations(Typed),
+        CSharp("using System.Text; " + source, "using System.Text; " + source.Replace("\"x\"", code)));
+
+    [Theory]
+    [InlineData("class C { int Bar; string M(string Bar) => \"x\"; }")]
+    [InlineData("class Bar { } class C { int Bar; string s = \"x\"; }")]
+    [InlineData("class B<T> { protected T Bar; } class C : B<int> { string s = \"x\"; }")]
+    [InlineData("class C { void Bar() { } void Bar(int i) { } string s = \"x\"; }")]
+    public void ANameThatMayMeanSomethingElseStaysUntyped(string source) => RewriteRun(
+        spec => spec.SetRecipe(new Applies(ReplacesX("nameof(Bar)"))),
+        CSharp(source, source.Replace("\"x\"", "nameof(Bar)")).AfterRecipe(cu =>
+        {
+            var names = new List<Identifier>();
+            new NamesInNameof().Visit(cu, names);
+            var name = Assert.Single(names);
+            Assert.Null(name.FieldType);
+            Assert.True(name.Type is null or JavaType.Unknown);
+        }));
+
+    private static ITreeVisitor<ExecutionContext> ReplacesX(string code) => CSharpTemplate.Rewrite(
+        CSharpPattern.Expression($"\"x\""), CSharpTemplate.Expression($"{Raw.Code(code)}", dependencies: WindowsDesktop));
+
+    private static readonly Dictionary<string, string> WindowsDesktop = new() { ["Microsoft.WindowsDesktop.App.Ref"] = "11.0.0" };
+
+    private class NamesInNameof : CSharpVisitor<List<Identifier>>
+    {
+        public override J VisitMethodInvocation(MethodInvocation call, List<Identifier> names)
+        {
+            if (call.Name.SimpleName == "nameof")
+                names.Add((Identifier)call.Arguments.Elements[0].Element);
+            return base.VisitMethodInvocation(call, names);
+        }
+    }
+
     private void Rewrites(CSharpPattern before, CSharpTemplate after, string code, string expected) =>
         RewriteRun(
             spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))).SetValidations(Typed),
