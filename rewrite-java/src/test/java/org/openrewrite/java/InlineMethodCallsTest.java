@@ -871,6 +871,164 @@ class InlineMethodCallsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"next()", "count++", "count = a", "new int[]{next()}[0]"})
+    void repeatedArgumentWithSideEffectIsSkipped(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int)",
+              "x + x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return old(%s);
+                  }
+              }
+              """.formatted(argument)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "1", "this.count"})
+    void repeatedArgumentWithoutSideEffectIsInlined(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int)",
+              "x + x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return old(%s);
+                  }
+              }
+              """.formatted(argument),
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return %s + %s;
+                  }
+              }
+              """.formatted(argument, argument)
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentWithSideEffectIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return old(a, next());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentWithoutSideEffectIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return old(next(), a);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return next();
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void parameterNameInStringLiteralNotReplaced() {
         rewriteRun(
