@@ -83,6 +83,63 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepImportThatAFieldOrTypeNeeds() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("a.Lib *()")),
+          java(
+            """
+              package a;
+
+              public class Lib {
+                  public static int count = 9;
+                  public static int count() { return 1; }
+                  public static int kind() { return 3; }
+                  public static class kind { public static int k = 4; }
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Lib.count;
+              import static a.Lib.kind;
+
+              class Test {
+                  int n = count() + count;
+                  int o = kind() + kind.k;
+              }
+              """,
+            """
+              import a.Lib;
+
+              import static a.Lib.count;
+              import static a.Lib.kind;
+
+              class Test {
+                  int n = Lib.count() + count;
+                  int o = Lib.kind() + kind.k;
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Lib.count;
+
+              class QualifiedField {
+                  int n = count() + a.Lib.count;
+              }
+              """,
+            """
+              import a.Lib;
+
+              class QualifiedField {
+                  int n = Lib.count() + Lib.count;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeLocalImports() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
