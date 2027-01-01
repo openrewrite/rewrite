@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.FormatFirstClassPrefix;
 import org.openrewrite.java.marker.JavaSourceSet;
+import org.openrewrite.java.service.SourceFileStatementService;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.*;
@@ -223,11 +224,22 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             }));
 
             Space removedLastImportPrefix = spaceForNextImport.get();
+            SourceFileStatementService statementService = cu.service(SourceFileStatementService.class);
             if (removedLastImportPrefix != null) {
                 // The last import was removed, so there is no following import to carry its prefix
                 // onto. Forward it to the first element after the imports (the first class, or the
                 // EOF when there are none) so a preceding line's comment is not lost.
-                if (!c.getClasses().isEmpty()) {
+                List<Statement> statements = statementService.getStatements(c);
+                if (!statements.isEmpty()) {
+                    boolean leading = c.getPackageDeclaration() == null && c.getImports().isEmpty() &&
+                            statementService.getStatements(cu).get(0) instanceof J.Import;
+                    c = statementService.withStatements(c, ListUtils.mapFirst(statements, statement -> {
+                        Space prefix = mergeRemovedImportPrefix(removedLastImportPrefix, statement.getPrefix(), false);
+                        // What starts the script now takes the space of the import that started it
+                        return statement.withPrefix(leading ?
+                                prefix.withWhitespace(cu.getImports().get(0).getPrefix().getWhitespace()) : prefix);
+                    }));
+                } else if (!c.getClasses().isEmpty()) {
                     c = c.withClasses(ListUtils.mapFirst(c.getClasses(), cd ->
                             cd.withPrefix(mergeRemovedImportPrefix(removedLastImportPrefix, cd.getPrefix(), false))));
                 } else {
@@ -236,7 +248,7 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             }
 
             if (c != cu && c.getPackageDeclaration() == null && c.getImports().isEmpty() &&
-                    c.getPrefix() == Space.EMPTY) {
+                    c.getPrefix() == Space.EMPTY && statementService.getStatements(c).isEmpty()) {
                 doAfterVisit(new FormatFirstClassPrefix<>());
             }
 

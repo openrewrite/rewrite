@@ -40,6 +40,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
 
@@ -282,6 +283,15 @@ public interface G extends J {
             }
 
             public G.CompilationUnit withClasses(List<JRightPadded<ClassDeclaration>> classes) {
+                List<JRightPadded<ClassDeclaration>> originalClasses = t.getPadding().getClasses();
+                if (originalClasses.size() == classes.size()) {
+                    // A script can have other statements before and between its classes, so each class stays in its place
+                    Iterator<JRightPadded<ClassDeclaration>> next = classes.iterator();
+                    //noinspection unchecked
+                    return withStatements(ListUtils.map(t.statements, s -> s.getElement() instanceof J.ClassDeclaration ?
+                            (JRightPadded<Statement>) (Object) next.next() : s));
+                }
+
                 List<JRightPadded<Statement>> statements = t.statements.stream()
                         .filter(s -> !(s.getElement() instanceof J.ClassDeclaration))
                         .collect(toList());
@@ -297,20 +307,7 @@ public interface G extends J {
                 statements.addAll(insertionIdx, classes.stream()
                         .map(i -> (JRightPadded<Statement>) (Object) i)
                         .collect(toList()));
-
-                List<JRightPadded<ClassDeclaration>> originalClasses = t.getPadding().getClasses();
-                if (originalClasses.size() != classes.size()) {
-                    return new G.CompilationUnit(t.id, t.shebang, t.prefix, t.markers, t.sourcePath, t.fileAttributes, t.charsetName, t.charsetBomMarked, t.checksum, t.packageDeclaration, statements, t.eof);
-                } else {
-                    boolean hasChanges = false;
-                    for (int i = 0; i < originalClasses.size(); i++) {
-                        if (originalClasses.get(i) != classes.get(i)) {
-                            hasChanges = true;
-                            break;
-                        }
-                    }
-                    return !hasChanges ? t : new G.CompilationUnit(t.id, t.shebang, t.prefix, t.markers, t.sourcePath, t.fileAttributes, t.charsetName, t.charsetBomMarked, t.checksum, t.packageDeclaration, statements, t.eof);
-                }
+                return new G.CompilationUnit(t.id, t.shebang, t.prefix, t.markers, t.sourcePath, t.fileAttributes, t.charsetName, t.charsetBomMarked, t.checksum, t.packageDeclaration, statements, t.eof);
             }
 
             @Transient
