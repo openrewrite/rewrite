@@ -21,8 +21,10 @@ import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 
 import static java.util.Collections.emptyList;
@@ -76,6 +78,11 @@ public class NoStaticImport extends Recipe {
                     }
 
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+                    // In other languages a method can be static only in the class file, such as a top-level function of Kotlin
+                    JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
+                    if (!(cu instanceof J.CompilationUnit) && !isImported(receiverType, method.getSimpleName(), cu)) {
+                        return m;
+                    }
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
                     if (!getAfterVisit().contains(op)) {
                         doAfterVisit(op);
@@ -112,6 +119,12 @@ public class NoStaticImport extends Recipe {
                             null));
                 }
                 return m;
+            }
+
+            private boolean isImported(JavaType.FullyQualified type, String name, JavaSourceFile cu) {
+                return cu.getImports().stream().anyMatch(i ->
+                        TypeUtils.fullyQualifiedNamesAreEqual(type.getFullyQualifiedName(), i.getTypeName()) &&
+                        (name.equals(i.getQualid().getSimpleName()) || "*".equals(i.getQualid().getSimpleName())));
             }
         });
     }

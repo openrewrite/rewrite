@@ -36,4 +36,19 @@ class NoStaticImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepCallOfPrivateTraitMethod() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
+          groovy(
+            """
+              trait T {
+                  def m() { n() }
+                  private n() { 1 }
+              }
+              """
+          )
+        );
+    }
 }
