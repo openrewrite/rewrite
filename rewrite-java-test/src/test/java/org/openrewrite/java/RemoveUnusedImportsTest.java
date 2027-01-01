@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
@@ -3551,6 +3552,78 @@ class RemoveUnusedImportsTest implements RewriteTest {
               class Test {
                   Object a = avg("key");
                   Object c = col("value");
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ann.A", "ann.*"})
+    void keepImportOfAnnotationOnArraySize(String imported) {
+        rewriteRun(
+          // the parser puts the annotation into the whitespace before the `[`
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              package ann;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface A {
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import %s;
+
+              class T {
+                  int[] a = new int @A [2];
+              }
+              """.formatted(imported)
+          )
+        );
+    }
+
+    @Test
+    void removeUnusedImportNextToAnnotationOnArraySize() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              package ann;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface A {
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import ann.A;
+              import java.util.List;
+
+              class T {
+                  int[] a = new int @A [2];
+              }
+              """,
+            """
+              package p;
+
+              import ann.A;
+
+              class T {
+                  int[] a = new int @A [2];
               }
               """
           )

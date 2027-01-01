@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.EqualsAndHashCode;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.internal.FormatFirstClassPrefix;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.style.ImportLayoutStyle;
@@ -222,6 +223,10 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                 return import_;
             }));
 
+            if (!force && c != cu && dropsImportOfNameInWhitespace(cu, c)) {
+                return cu;
+            }
+
             Space removedLastImportPrefix = spaceForNextImport.get();
             if (removedLastImportPrefix != null) {
                 // The last import was removed, so there is no following import to carry its prefix
@@ -274,6 +279,57 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                 return super.visitIdentifier(identifier, names);
             }
         }.reduce(cu, new HashSet<>());
+    }
+
+    /**
+     * The names in text that a parser put into the whitespace because it has no tree element for it, such as the
+     * annotation in {@code new int @A [2]}. They have no type attribution, but they can need an import.
+     */
+    static Set<String> namesInWhitespace(JavaSourceFile cu) {
+        return new JavaIsoVisitor<Set<String>>() {
+            @Override
+            @SuppressWarnings("DataFlowIssue")
+            public Space visitSpace(@Nullable Space space, Space.Location loc, Set<String> names) {
+                if (space != null) {
+                    addNames(space.getWhitespace(), names);
+                    for (Comment comment : space.getComments()) {
+                        addNames(comment.getSuffix(), names);
+                    }
+                }
+                return space;
+            }
+
+            private void addNames(String whitespace, Set<String> names) {
+                if (StringUtils.isBlank(whitespace)) {
+                    return;
+                }
+                int start = -1;
+                for (int i = 0; i <= whitespace.length(); i++) {
+                    if (i < whitespace.length() && Character.isJavaIdentifierPart(whitespace.charAt(i))) {
+                        start = start < 0 ? i : start;
+                    } else if (start >= 0) {
+                        names.add(whitespace.substring(start, i));
+                        start = -1;
+                    }
+                }
+            }
+        }.reduce(cu, new HashSet<>());
+    }
+
+    private static boolean dropsImportOfNameInWhitespace(JavaSourceFile before, JavaSourceFile after) {
+        Set<String> names = namesInWhitespace(before);
+        if (names.isEmpty()) {
+            return false;
+        }
+        for (J.Import import_ : before.getImports()) {
+            String name = import_.getAlias() != null ? import_.getAlias().getSimpleName() : import_.getQualid().getSimpleName();
+            // there is no telling which of the names a star import provides
+            if (("*".equals(name) || names.contains(name)) && after.getImports().stream().noneMatch(i ->
+                    i.getId().equals(import_.getId()) && i.getQualid().getSimpleName().equals(import_.getQualid().getSimpleName()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// A name qualified like `Outer.Inner` does not rely on an import of `Inner`.

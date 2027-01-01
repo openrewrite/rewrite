@@ -79,6 +79,7 @@ public class RemoveUnusedImports extends Recipe {
             Set<String> unqualifiedTypeNames = collectUnqualifiedTypeNames(cu);
 
             Set<String> sourceIdentifierNames = RemoveImport.namesInSource(cu);
+            Set<String> namesInWhitespace = RemoveImport.namesInWhitespace(cu);
 
             for (JavaType.Method method : cu.getTypesInUse().getUsedMethods()) {
                 if (method.hasFlags(Flag.Static)) {
@@ -133,6 +134,10 @@ public class RemoveUnusedImports extends Recipe {
                 if (checkedImports.contains(importKey(elem))) {
                     anImport.used = false;
                     changed = true;
+                } else if (namesInWhitespace.contains(name.getSimpleName()) ||
+                        !namesInWhitespace.isEmpty() && "*".equals(name.getSimpleName())) {
+                    // The name has no type attribution, and there is no telling which names a star import provides
+                    anImport.used = true;
                 } else if (elem.isStatic()) {
                     String outerType = elem.getTypeName();
                     SortedSet<String> methodsAndFields = methodsAndFieldsByTypeName.get(outerType);

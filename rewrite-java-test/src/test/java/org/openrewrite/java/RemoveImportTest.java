@@ -16,6 +16,8 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
@@ -26,6 +28,7 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
@@ -1493,6 +1496,39 @@ class RemoveImportTest implements RewriteTest {
                   Object o = Inner;
               }
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ann.A", "ann.*"})
+    void keepImportOfAnnotationOnArraySize(String imported) {
+        rewriteRun(
+          // the parser puts the annotation into the whitespace before the `[`
+          spec -> spec.recipe(removeImport("ann.A"))
+            .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              package ann;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface A {
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import %s;
+
+              class T {
+                  int[] a = new int @A [2];
+              }
+              """.formatted(imported)
           )
         );
     }
