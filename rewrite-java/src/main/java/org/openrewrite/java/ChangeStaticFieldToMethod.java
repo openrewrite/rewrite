@@ -82,8 +82,10 @@ public class ChangeStaticFieldToMethod extends Recipe {
             @Override
             public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
                 if (getCursor().firstEnclosing(J.Import.class) == null &&
-                        TypeUtils.isOfClassType(fieldAccess.getTarget().getType(), oldClassName) &&
-                        fieldAccess.getSimpleName().equals(oldFieldName)) {
+                        fieldAccess.getSimpleName().equals(oldFieldName) &&
+                        (TypeUtils.isOfClassType(fieldAccess.getTarget().getType(), oldClassName) ||
+                         TypeUtils.isFieldDeclaredBy(fieldAccess.getName().getFieldType(), oldClassName, oldFieldName))) {
+                    maybeRemoveImport(TypeUtils.asFullyQualified(fieldAccess.getTarget().getType()));
                     return useNewMethod(fieldAccess, fieldAccess.getCoordinates().replace());
                 }
                 return super.visitFieldAccess(fieldAccess, ctx);
