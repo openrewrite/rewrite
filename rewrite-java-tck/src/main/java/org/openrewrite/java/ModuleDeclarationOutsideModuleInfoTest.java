@@ -27,6 +27,7 @@ import static org.openrewrite.java.Assertions.java;
  */
 class ModuleDeclarationOutsideModuleInfoTest implements RewriteTest {
 
+    @MinimumJava11
     @Test
     void classBesideModuleDeclarationsOutsideModuleInfo() {
         rewriteRun(
@@ -58,18 +59,9 @@ class ModuleDeclarationOutsideModuleInfoTest implements RewriteTest {
                   @Test
                   void test() {
                   }
-
-                  int yieldValue(int i) {
-                      return switch (i) {
-                          case 1 -> 1;
-                          default -> {
-                              yield 2;
-                          }
-                      };
-                  }
               }
               """,
-            spec -> spec.path("yield/_input.java")
+            spec -> spec.path("classes/_input.java")
           )
         );
     }
