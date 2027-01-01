@@ -2166,6 +2166,100 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void typeVariableArgumentResolvingToOtherOverloadIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(value, other)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.function.Supplier;
+
+              class Lib {
+                  static <T> T replacement(T value, T other) {
+                      return value == null ? other : value;
+                  }
+
+                  static <T> T replacement(T value, Supplier<T> other) {
+                      return value == null ? other.get() : value;
+                  }
+
+                  @Deprecated
+                  static <T> T old(T value, T other) {
+                      return replacement(value, other);
+                  }
+
+                  Object usage(Supplier<Object> a, Supplier<Object> b) {
+                      return old(a, b);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void typeVariableArgumentResolvingToSameOverloadIsInlined() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(value, other)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.function.Supplier;
+
+              class Lib {
+                  static <T> T replacement(T value, T other) {
+                      return value == null ? other : value;
+                  }
+
+                  static <T> T replacement(T value, Supplier<T> other) {
+                      return value == null ? other.get() : value;
+                  }
+
+                  @Deprecated
+                  static <T> T old(T value, T other) {
+                      return replacement(value, other);
+                  }
+
+                  Object usage(String a, String b) {
+                      return old(a, b);
+                  }
+              }
+              """,
+            """
+              import java.util.function.Supplier;
+
+              class Lib {
+                  static <T> T replacement(T value, T other) {
+                      return value == null ? other : value;
+                  }
+
+                  static <T> T replacement(T value, Supplier<T> other) {
+                      return value == null ? other.get() : value;
+                  }
+
+                  @Deprecated
+                  static <T> T old(T value, T other) {
+                      return replacement(value, other);
+                  }
+
+                  Object usage(String a, String b) {
+                      return replacement(a, b);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void unboxedArgumentResolvingToOtherOverloadIsSkipped() {
         //language=java
         rewriteRun(

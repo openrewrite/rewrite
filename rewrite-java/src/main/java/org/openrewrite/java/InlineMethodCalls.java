@@ -292,16 +292,17 @@ public class InlineMethodCalls extends Recipe {
             }
 
             /// The original body was compiled with the types of the parameters. An argument of a narrower type, such as an
-            /// `int` passed for a `long`, can make the inlined call pick another overload than that body did.
+            /// `int` passed for a `long` or a `Supplier` passed for a `T`, can make the inlined call pick another overload
+            /// than that body did.
             private boolean resolvesToOtherOverload(J applied, String templateString, Object[] parameters,
                                                     MethodCall original, JavaType.Method methodType,
                                                     List<Expression> arguments, Set<String> importsSet,
                                                     Set<String> staticImportsSet, ExecutionContext ctx) {
                 String typedTemplate = templateString;
                 List<String> names = methodType.getParameterNames();
-                List<JavaType> types = methodType.getParameterTypes();
+                List<@Nullable String> types = declaredParameters(methodType);
                 for (int i = 0; i < Math.min(names.size(), arguments.size()); i++) {
-                    String declared = erasedName(types.get(i));
+                    String declared = types.get(i);
                     if (declared != null && !declared.endsWith("[]") && !declared.equals(erasedName(arguments.get(i).getType()))) {
                         typedTemplate = typedTemplate.replace("#{" + names.get(i) + ":any()}",
                                 "#{" + names.get(i) + ":any(" + declared + ")}");
