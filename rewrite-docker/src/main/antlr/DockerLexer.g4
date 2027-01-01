@@ -18,6 +18,22 @@ import java.util.Queue;}
     private boolean afterFrom = false;
     // Track if we're after HEALTHCHECK to recognize CMD/NONE as keywords
     private boolean afterHealthcheck = false;
+    // Track if only parser directives came before, since Docker reads `# key=value` as a comment anywhere else
+    private boolean directivesAllowed = true;
+    // Track if the instruction goes on after a line continuation, past any comments and empty lines
+    private boolean continued = false;
+
+    @Override
+    public void emit(Token token) {
+        int type = token.getType();
+        directivesAllowed &= type == PARSER_DIRECTIVE || type == NEWLINE;
+        if (type == LINE_CONTINUATION) {
+            continued = true;
+        } else if (token.getChannel() == Token.DEFAULT_CHANNEL) {
+            continued = false;
+        }
+        super.emit(token);
+    }
 
     private boolean closesHeredoc(String line) {
         String opener = heredocOpeners.peek();
@@ -36,8 +52,7 @@ options {
 }
 
 // Parser directives (must be at the beginning of file)
-// After a parser directive, we're at line start (it consumes the newline)
-PARSER_DIRECTIVE : '#' WS_CHAR* [A-Z_]+ WS_CHAR* '=' WS_CHAR* ~[\r\n]* NEWLINE_CHAR { atLineStart = true; };
+PARSER_DIRECTIVE : '#' WS_CHAR* [A-Z_]+ WS_CHAR* '=' ~[\r\n]* { if (!directivesAllowed) { setType(COMMENT); setChannel(HIDDEN); } };
 
 // Comments (after parser directives) - HIDDEN in main mode
 COMMENT : '#' ~[\r\n]* -> channel(HIDDEN);
@@ -112,7 +127,10 @@ DASH_DASH  : '--' { if (!afterHealthcheck) atLineStart = false; };
 // This matches text that doesn't start with -- or <<
 // Note: < is excluded to allow HEREDOC_START (<<) to match
 fragment UNQUOTED_CHAR : ~[ \t\r\n\\"'$[\]=<];
-fragment ESCAPED_CHAR : '\\' .;
+fragment ESCAPED_CHAR : '\\' ~[\r\n];
+// A word that goes on at the very start of the next line, where a `#` would start a comment instead
+fragment CONTINUED_CHAR : '\\' '\r'? '\n' ~[# \t\r\n\\"'$[\]=<];
+fragment WORD_CHAR : UNQUOTED_CHAR | ESCAPED_CHAR | CONTINUED_CHAR;
 
 // String literals
 // Double-quoted strings support escape sequences, line continuation, and bare newlines
@@ -159,13 +177,13 @@ DOLLAR : '$' { atLineStart = false; };
 // We structure this to not match text starting with -- (so DASH_DASH can match first)
 // Also exclude < from starting char to allow HEREDOC_START (<<) to match
 UNQUOTED_TEXT
-    : ( ~[-< \t\r\n\\"'$[\]=] ( UNQUOTED_CHAR | ESCAPED_CHAR )*   // Start with non-hyphen, non-<, non-space
-    | '-' ~[- \t\r\n\\"'$[\]=<] ( UNQUOTED_CHAR | ESCAPED_CHAR )*  // Single hyphen followed by non-hyphen, non-space
+    : ( ~[-< \t\r\n\\"'$[\]=] WORD_CHAR*   // Start with non-hyphen, non-<, non-space
+    | '-' ~[- \t\r\n\\"'$[\]=<] WORD_CHAR*  // Single hyphen followed by non-hyphen, non-space
     | '-'  // Just a hyphen by itself
-    | '<' ~[< \t\r\n\\"'$[\]=] ( UNQUOTED_CHAR | ESCAPED_CHAR )*  // Single < followed by non-<
+    | '<' ~[< \t\r\n\\"'$[\]=] WORD_CHAR*  // Single < followed by non-<
     | '<'  // Just a < by itself
     | '<<<'  // A here-string, whose text is on the same line
-    | ESCAPED_CHAR ( UNQUOTED_CHAR | ESCAPED_CHAR )*  // Start with escaped char (e.g., \; in find -exec)
+    | ESCAPED_CHAR WORD_CHAR*  // Start with escaped char (e.g., \; in find -exec)
     ) { if (!afterHealthcheck) atLineStart = false; }
     ;
 
@@ -175,7 +193,7 @@ WS : WS_CHAR+ -> channel(HIDDEN);
 fragment WS_CHAR : [ \t];
 
 // Newlines - HIDDEN in main mode, reset state for next line
-NEWLINE : NEWLINE_CHAR+ { atLineStart = true; afterFrom = false; afterHealthcheck = false; } -> channel(HIDDEN);
+NEWLINE : NEWLINE_CHAR+ { if (!continued) { atLineStart = true; afterFrom = false; afterHealthcheck = false; } } -> channel(HIDDEN);
 
 fragment NEWLINE_CHAR : [\r\n];
 

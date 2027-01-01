@@ -114,4 +114,23 @@ class EnvTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keyAtStartOfContinuedLine() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              ENV A=b\\
+              c \\
+              D=e
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var env = (Docker.Env) doc.getStages().getFirst().getInstructions().getFirst();
+                assertThat(env.getPairs()).hasSize(2);
+                assertThat(env.getPairs().get(1).getKey().getText()).isEqualTo("D");
+            })
+          )
+        );
+    }
 }
