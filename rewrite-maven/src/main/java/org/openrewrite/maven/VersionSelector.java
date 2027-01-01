@@ -84,7 +84,7 @@ public class VersionSelector {
      */
     public @Nullable String upgrade(GroupArtifactVersion current, MavenPomDownloader downloader,
                                     @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
-        boolean known = Semver.isVersion(current.getVersion());
+        boolean known = isKnown(current.getVersion());
         if (!known && (dependsOnCurrentVersion() ||
                        // Gradle's latest.release already follows the newest version
                        current.getVersion() != null && current.getVersion().startsWith("latest."))) {
@@ -177,6 +177,14 @@ public class VersionSelector {
 
     private boolean isNewer(String currentVersion, String version) {
         return !version.equals(currentVersion) && versionComparator.compare(currentVersion, currentVersion, version) <= 0;
+    }
+
+    /**
+     * Only {@code latest.patch} can compare the versions of a release train, like {@code Hoxton.SR9}.
+     */
+    private boolean isKnown(@Nullable String version) {
+        return Semver.isVersion(version) ||
+               versionComparator instanceof LatestPatch && version != null && versionComparator.isValid(version, version);
     }
 
     private boolean dependsOnCurrentVersion() {
