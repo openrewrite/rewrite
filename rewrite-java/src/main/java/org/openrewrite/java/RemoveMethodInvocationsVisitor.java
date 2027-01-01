@@ -62,6 +62,8 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
         J j = removeMethods(m, 0, isLambdaBody(), new Stack<>());
         if (j == null && needsBody()) {
             j = J.Block.createEmptyBlock();
+        } else if (j != null && !(j instanceof Statement) && holdsStatement()) {
+            return m;
         }
         //noinspection DataFlowIssue allow returning null to remove the element
         return j == null ? null : j.withPrefix(m.getPrefix());
@@ -149,7 +151,83 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
         if (parent instanceof J.Case) {
             return ((J.Case) parent).getGuard() != getCursor().getValue() && !isSwitchExpressionRule();
         }
-        return parent instanceof J.Block || needsBody();
+        if (parent instanceof J.Block) {
+            JavaType.Method method = getCursor().<J.MethodInvocation>getValue().getMethodType();
+            return method == null || method.getReturnType() == JavaType.Primitive.Void || !isValueOfBlock(getCursor());
+        }
+        return needsBody();
+    }
+
+    /**
+     * Whether a statement is the value of a Kotlin lambda, or of a Kotlin `if`, `when` or `try` that is itself used as a value.
+     */
+    private static boolean isValueOfBlock(Cursor statement) {
+        Cursor parent = statement.getParentTreeCursor();
+        if (!(parent.getValue() instanceof J.Block)) {
+            return !(parent.getValue() instanceof JavaSourceFile || parent.getValue() instanceof Loop ||
+                     parent.getValue() instanceof J.Label || parent.getValue() instanceof J.Case);
+        }
+        List<Statement> statements = parent.<J.Block>getValue().getStatements();
+        if (statements.isEmpty() || !statements.get(statements.size() - 1).isScope(statement.getValue())) {
+            return false;
+        }
+        Cursor owner = parent.getParentTreeCursor();
+        if (owner.getValue() instanceof J.Lambda) {
+            return !(statement.firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit) &&
+                   !returnsUnit(targetType(owner));
+        }
+        if (owner.getValue() instanceof J.If.Else || owner.getValue() instanceof J.Try.Catch) {
+            owner = owner.getParentTreeCursor();
+        } else if (owner.getValue() instanceof J.Try && owner.<J.Try>getValue().getFinally() == parent.getValue()) {
+            return false;
+        }
+        while (owner.getValue() instanceof J.If && owner.getParentTreeCursor().getValue() instanceof J.If.Else) {
+            owner = owner.getParentTreeCursor().getParentTreeCursor();
+        }
+        if (owner.getValue() instanceof J.If || owner.getValue() instanceof J.Try) {
+            return isValueOfBlock(owner);
+        }
+        // A branch of Kotlin's `when`, which holds its branches in a block
+        return !owner.getValue().getClass().getName().startsWith(J.class.getName()) &&
+               isValueOfBlock(owner.getParentTreeCursor().getParentTreeCursor());
+    }
+
+    /**
+     * The type of the parameter or variable that a Kotlin lambda is for. The lambda itself has no type.
+     */
+    private static @Nullable JavaType targetType(Cursor lambda) {
+        Object parent = lambda.getParentTreeCursor().getValue();
+        if (parent instanceof J.VariableDeclarations.NamedVariable) {
+            return ((J.VariableDeclarations.NamedVariable) parent).getType();
+        }
+        if (parent instanceof MethodCall && ((MethodCall) parent).getMethodType() != null) {
+            List<Expression> arguments = ((MethodCall) parent).getArguments();
+            List<JavaType> parameters = ((MethodCall) parent).getMethodType().getParameterTypes();
+            if (!parameters.isEmpty() && arguments.get(arguments.size() - 1).isScope(lambda.getValue())) {
+                return parameters.get(parameters.size() - 1);
+            }
+        }
+        return null;
+    }
+
+    private static boolean returnsUnit(@Nullable JavaType function) {
+        if (function instanceof JavaType.Parameterized &&
+            ((JavaType.Parameterized) function).getFullyQualifiedName().startsWith("kotlin.")) {
+            List<JavaType> types = ((JavaType.Parameterized) function).getTypeParameters();
+            JavaType returned = types.get(types.size() - 1);
+            return returned == JavaType.Primitive.Void || TypeUtils.isOfClassType(returned, "kotlin.Unit");
+        }
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(function);
+        return type != null && !type.getMethods().isEmpty() && !returnsValue(type);
+    }
+
+    /**
+     * Whether the parent holds its children as statements, so that an expression can't take the call's place.
+     */
+    private boolean holdsStatement() {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        return parent instanceof J.Block || parent instanceof J.If || parent instanceof J.If.Else ||
+               parent instanceof J.Label || parent instanceof Loop;
     }
 
     /**
