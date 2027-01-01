@@ -103,6 +103,13 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
             !isCaptured(Scope.at(getCursor()))) {
             return null;
         }
+        return qualifier(field, getCursor());
+    }
+
+    /**
+     * What to select the field from at the cursor, or {@code null} where nothing names the instance holding it.
+     */
+    static @Nullable Expression qualifier(JavaType.Variable field, Cursor cursor) {
         JavaType.FullyQualified owner = TypeUtils.asFullyQualified(field.getOwner());
         if (owner == null) {
             return null;
@@ -113,7 +120,7 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
         }
         // The field belongs to the nearest enclosing class that declares or inherits it
         boolean innermost = true;
-        for (Cursor c = getCursor(); c != null; c = c.getParent()) {
+        for (Cursor c = cursor; c != null; c = c.getParent()) {
             Object tree = c.getValue();
             JavaType.FullyQualified enclosing;
             if (tree instanceof J.ClassDeclaration) {
