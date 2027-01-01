@@ -19,12 +19,18 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.LeadingBrace;
+import org.openrewrite.java.marker.MarkdownLink;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Javadoc;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static org.openrewrite.Tree.randomId;
@@ -64,6 +70,13 @@ public class JavadocParser {
     private static final Set<String> INLINE_TAGS = new HashSet<>(Arrays.asList("code", "docRoot", "index", "inheritDoc",
             "link", "linkplain", "literal", "snippet", "summary", "systemProperty", "value"));
 
+    /**
+     * A line such as {@code [label]: https://example.com "title"}, which gives the label a target.
+     */
+    private static final Pattern MARKDOWN_LINK_DEFINITION = Pattern.compile(
+            "(?m)^[ \\t]*\\[([^\\[\\]\\\\\n]*+(?:\\\\.[^\\[\\]\\\\\n]*+)*+)]:" +
+            "[ \\t]*\\S+(?:[ \\t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\\([^)\n]*\\)))?[ \\t]*$");
+
     private final References references;
     private final JavadocPrinter.JavadocJavaPrinter<Integer> referencePrinter = new JavadocPrinter.JavadocJavaPrinter<>();
     private final boolean markdown;
@@ -82,6 +95,11 @@ public class JavadocParser {
      * The whitespace and asterisks after the opening delimiter.
      */
     private String openingMargin = "";
+
+    /**
+     * The labels that the comment defines itself, in lower case since Markdown ignores the case of labels.
+     */
+    private @Nullable Set<String> markdownLinkDefinitions;
 
     private int pos;
 
@@ -275,6 +293,18 @@ public class JavadocParser {
                     }
                     pos++;
                     break;
+                case '[': {
+                    int start = pos;
+                    Javadoc link = markdown ? markdownLink(inline) : null;
+                    if (link == null) {
+                        pos = start + 1;
+                    } else {
+                        emit(out, textStart, start);
+                        out.add(link);
+                        textStart = pos;
+                    }
+                    break;
+                }
                 case '`':
                     if (markdown) {
                         codeSpan();
@@ -784,6 +814,11 @@ public class JavadocParser {
         if (reference.isEmpty()) {
             return null;
         }
+        int fragment = reference.indexOf("##");
+        if (reference.lastIndexOf('@', fragment < 0 ? reference.length() : fragment) >= 0) {
+            // The tree has no place for an annotation, and javac fails to attribute one in a comment.
+            return null;
+        }
         J tree = references.parse(reference, kind);
         if (tree == null) {
             return null;
@@ -1004,6 +1039,145 @@ public class JavadocParser {
     }
 
     /**
+     * @return The link that starts here, or {@code null} when the brackets do not refer to a known type or member.
+     */
+    private @Nullable Javadoc markdownLink(boolean inline) {
+        int labelStart = pos + 1;
+        int labelEnd = closingBracket(inline);
+        if (labelEnd <= labelStart || text.startsWith("(", labelEnd + 1)) {
+            return null;
+        }
+        int start = labelStart;
+        int end = labelEnd;
+        // The empty brackets of `[List][]` stay behind as text, so the reference is printed only once.
+        boolean hasLabel = text.startsWith("[", labelEnd + 1) && !text.startsWith("[]", labelEnd + 1);
+        if (hasLabel) {
+            pos = labelEnd + 1;
+            start = pos + 1;
+            end = closingBracket(inline);
+        }
+        J reference = end < 0 ? null : markdownReference(text.substring(start, end));
+        if (reference == null) {
+            return null;
+        }
+        Javadoc.Link link = new Javadoc.Link(randomId(), Markers.EMPTY.add(new MarkdownLink(randomId())), false,
+                emptyList(), null, new Javadoc.Reference(randomId(), Markers.EMPTY, reference, emptyList()),
+                emptyList(), emptyList());
+        PrintOutputCapture<Integer> printed = new PrintOutputCapture<>(0);
+        new JavadocPrinter<Integer>().visit(link, printed);
+        if (!text.substring(start - 1, end + 1).contentEquals(printed.out)) {
+            return null;
+        }
+        if (hasLabel) {
+            // Links do not nest in Markdown, where the inner one wins.
+            if (containsMarkdownLink(labelStart, labelEnd, inline)) {
+                return null;
+            }
+            List<Javadoc> label = new ArrayList<>();
+            emit(label, labelStart, labelEnd);
+            link = link.withLabel(label);
+        }
+        pos = end + 1;
+        return link;
+    }
+
+    private boolean containsMarkdownLink(int start, int end, boolean inline) {
+        pos = start;
+        while (pos < end) {
+            char c = text.charAt(pos);
+            if (c == '`') {
+                codeSpan();
+            } else if (c == '[') {
+                int bracket = pos;
+                if (markdownLink(inline) != null) {
+                    return true;
+                }
+                pos = bracket + 1;
+            } else {
+                pos += c == '\\' ? 2 : 1;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return The position of the bracket that closes the one at the current position, or -1 when the paragraph ends
+     * first, a code block or tag starts, or the enclosing inline tag ends. None of these has a place in a label.
+     */
+    private int closingBracket(boolean inline) {
+        int depth = 0;
+        int braces = 0;
+        while (pos < text.length()) {
+            char c = text.charAt(pos);
+            if (c == '`') {
+                codeSpan();
+                continue;
+            } else if (c == '\\') {
+                if (pos + 1 < text.length() && text.charAt(pos + 1) != '\n') {
+                    pos++;
+                }
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']' && --depth == 0) {
+                return pos;
+            } else if (isInlineTag(pos) || isBlockTag(pos) ||
+                       c == '\n' && (isBlankLine(pos + 1) ||
+                                     fenceLength(skipHorizontalWhitespace(text, pos + 1)) > 0)) {
+                return -1;
+            } else if (c == '{') {
+                braces++;
+            } else if (c == '}' && inline && --braces < 0) {
+                return -1;
+            }
+            pos++;
+        }
+        return -1;
+    }
+
+    private @Nullable J markdownReference(String source) {
+        if (source.indexOf('\n') >= 0 || isMarkdownLinkDefined(source)) {
+            return null;
+        }
+        String reference = source.replace("\\[", "[").replace("\\]", "]");
+        J tree = parseReference(reference, References.Kind.TYPE_OR_MEMBER);
+        Expression qualifier;
+        if (tree instanceof J.MethodInvocation) {
+            J.MethodInvocation method = (J.MethodInvocation) tree;
+            // Text does not look like `[#name(Type)]`, and the member can be one of an outer class.
+            if (method.getMethodType() != null || reference.startsWith("#")) {
+                return tree;
+            }
+            qualifier = method.getSelect();
+        } else if (tree instanceof J.MemberReference) {
+            J.MemberReference member = (J.MemberReference) tree;
+            if (member.getMethodType() != null || member.getVariableType() != null) {
+                return tree;
+            }
+            qualifier = member.getContaining();
+        } else {
+            qualifier = tree instanceof Expression ? (Expression) tree : null;
+        }
+        // `[#word]` can be plain text, so the enclosing class has to have such a member.
+        boolean isOwnMember = reference.startsWith("#") && !reference.startsWith("##");
+        JavaType type = isOwnMember || qualifier == null ? null : qualifier.getType();
+        while (type instanceof JavaType.Array) {
+            type = ((JavaType.Array) type).getElemType();
+        }
+        return TypeUtils.asFullyQualified(type) == null ? null : tree;
+    }
+
+    private boolean isMarkdownLinkDefined(String label) {
+        if (markdownLinkDefinitions == null) {
+            markdownLinkDefinitions = new HashSet<>();
+            Matcher definition = MARKDOWN_LINK_DEFINITION.matcher(text);
+            while (definition.find()) {
+                markdownLinkDefinitions.add(definition.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+        return markdownLinkDefinitions.contains(label.toLowerCase(Locale.ROOT));
+    }
+
+    /**
      * Skips the code block when the current line opens one, since tags in code are text.
      */
     private void skipFencedCode() {
@@ -1012,6 +1186,11 @@ public class JavadocParser {
         if (length > 0) {
             pos = fencedCodeEnd(open, length);
         }
+    }
+
+    private boolean isBlankLine(int lineStart) {
+        int i = skipHorizontalWhitespace(text, lineStart);
+        return i == text.length() || text.charAt(i) == '\n';
     }
 
     private int lineEnd(int i) {
@@ -1070,8 +1249,7 @@ public class JavadocParser {
                 }
                 i += run - 1;
             } else if (c == '\n') {
-                int next = skipHorizontalWhitespace(text, i + 1);
-                if (next == text.length() || text.charAt(next) == '\n') {
+                if (isBlankLine(i + 1)) {
                     return;
                 }
             }
