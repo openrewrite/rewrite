@@ -25,6 +25,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.java.JavaParser;
+import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MinimumJava11;
 import org.openrewrite.java.MinimumJava25;
 import org.openrewrite.java.OrderImports;
@@ -36,6 +37,7 @@ import org.openrewrite.test.TypeValidation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -4121,6 +4123,73 @@ class JavadocTest implements RewriteTest {
                 assertThat(doc.getBody()).filteredOn(Javadoc.Literal.class::isInstance).hasSize(2);
                 assertThat(doc.getBody()).noneMatch(Javadoc.UnknownBlock.class::isInstance);
                 assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
+
+    @Test
+    void memberOfGenericInheritedOrOuterClass() {
+        rewriteRun(
+          java(
+            """
+              interface Source<T> {
+                  T read(T t);
+              }
+
+              interface BufferedSource<T> extends Source<T> {
+              }
+
+              class Base<T> {
+                  T value;
+
+                  void reset(T t) {
+                  }
+              }
+
+              /**
+               * {@link #own()} {@link #field} {@link #value} {@link #reset(Object)} {@link #read(Object)}
+               */
+              abstract class Test<T> extends Base<T> implements BufferedSource<T> {
+                  int field;
+
+                  void own() {
+                  }
+
+                  class Inner {
+                      /**
+                       * {@link #own()} {@link #field} {@link #reset} {@link #value}
+                       */
+                      void value() {
+                      }
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<String> members = new ArrayList<>();
+                new JavaVisitor<Integer>() {
+                    @Override
+                    public Space visitSpace(Space space, Space.Location loc, Integer p) {
+                        for (Comment comment : space.getComments()) {
+                            for (Javadoc javadoc : ((Javadoc.DocComment) comment).getBody()) {
+                                if (javadoc instanceof Javadoc.Link) {
+                                    J tree = ((Javadoc.Link) javadoc).getTreeReference().getTree();
+                                    JavaType.Method method = tree instanceof J.MethodInvocation ?
+                                      ((J.MethodInvocation) tree).getMethodType() : ((J.MemberReference) tree).getMethodType();
+                                    JavaType.Variable field = tree instanceof J.MemberReference ?
+                                      ((J.MemberReference) tree).getVariableType() : null;
+                                    members.add(method != null ?
+                                      String.join(".", method.getDeclaringType().getClassName(), method.getName()) :
+                                      String.join(".", TypeUtils.asFullyQualified(field.getOwner()).getClassName(), field.getName()));
+                                }
+                            }
+                        }
+                        return space;
+                    }
+                }.visit(cu, 0);
+                assertThat(members).containsExactly(
+                  "Test.own", "Test.field", "Base.value", "Base.reset", "Source.read",
+                  "Test.own", "Test.field", "Base.reset", "Test.Inner.value");
             })
           )
         );
