@@ -100,6 +100,7 @@ public class UpdateJavaCompatibility extends Recipe {
             boolean sourceCompatibilityFound;
             boolean targetCompatibilityFound;
             Set<String> compatibilityVariables = emptySet();
+            Set<String> versionVariables = emptySet();
 
             @Override
             public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
@@ -109,6 +110,7 @@ public class UpdateJavaCompatibility extends Recipe {
                 sourceCompatibilityFound = false;
                 targetCompatibilityFound = false;
                 compatibilityVariables = findCompatibilityVariables(tree);
+                versionVariables = findVersionVariables(tree);
                 J visited = super.visit(tree, ctx);
                 if (visited instanceof G.CompilationUnit) {
                     G.CompilationUnit c = (G.CompilationUnit) visited;
@@ -151,7 +153,15 @@ public class UpdateJavaCompatibility extends Recipe {
             public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
                 J.VariableDeclarations.NamedVariable v = super.visitVariable(variable, ctx);
                 Expression initializer = v.getInitializer();
-                if (initializer == null || !compatibilityVariables.contains(v.getSimpleName())) {
+                if (initializer == null) {
+                    return v;
+                }
+                if (versionVariables.contains(v.getSimpleName())) {
+                    // `JavaLanguageVersion.of(javaVersion)` and the like only take the type the variable already has
+                    return shouldUpdateVersion(getMajorVersion(initializer)) ?
+                            v.withInitializer(changeJavaVersion(initializer, getCurrentStyle(initializer))) : v;
+                }
+                if (!compatibilityVariables.contains(v.getSimpleName())) {
                     return v;
                 }
 
@@ -175,6 +185,10 @@ public class UpdateJavaCompatibility extends Recipe {
                 if (matchedTargetCompatibility || TARGET_COMPATIBILITY_METHOD.matches(m)) {
                     targetCompatibilityFound = true;
                 }
+                if (m.getArguments().size() == 1 && versionVariables.contains(variableName(m.getArguments().get(0))) &&
+                        takesJavaVersion(m)) {
+                    return m;
+                }
                 return handleMethodInvocation(m, matchedSourceCompatibility, matchedTargetCompatibility);
             }
         });
@@ -191,6 +205,57 @@ public class UpdateJavaCompatibility extends Recipe {
                 return super.visitAssignment(assignment, names);
             }
         }.reduce(tree, new HashSet<>());
+    }
+
+    // Variables that hold a literal Java version and are passed to a call that selects one, as in `JavaLanguageVersion.of(javaVersion)`.
+    private Set<String> findVersionVariables(Tree tree) {
+        Set<String> passed = new HashSet<>();
+        Set<String> declared = new HashSet<>();
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                if (method.getArguments().size() == 1 && takesJavaVersion(method)) {
+                    String name = variableName(method.getArguments().get(0));
+                    if (name != null) {
+                        passed.add(name);
+                    }
+                }
+                return super.visitMethodInvocation(method, p);
+            }
+
+            @Override
+            public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Integer p) {
+                Integer major = variable.getInitializer() == null ? null : getMajorVersion(variable.getInitializer());
+                if (major != null && major > 0) {
+                    declared.add(variable.getSimpleName());
+                }
+                return super.visitVariable(variable, p);
+            }
+        }.visit(tree, 0);
+        passed.retainAll(declared);
+        return passed;
+    }
+
+    private boolean takesJavaVersion(J.MethodInvocation m) {
+        return "jvmToolchain".equals(m.getSimpleName()) ||
+                isMethodInvocation(m, "JavaLanguageVersion", "of") ||
+                isMethodInvocation(m, "JavaVersion", "toVersion") ||
+                compatibilityType == null && "set".equals(m.getSimpleName()) &&
+                        m.getSelect() instanceof J.FieldAccess && isCompilerRelease((J.FieldAccess) m.getSelect());
+    }
+
+    // The variable an argument reads, also when it is converted first, as in `javaVersion.toInt()` or `javaVersion.majorVersion`
+    private static @Nullable String variableName(Expression argument) {
+        if (argument instanceof J.MethodInvocation) {
+            J.MethodInvocation conversion = (J.MethodInvocation) argument;
+            if (!"toInt".equals(conversion.getSimpleName()) && !"toInteger".equals(conversion.getSimpleName())) {
+                return null;
+            }
+            argument = conversion.getSelect();
+        } else if (argument instanceof J.FieldAccess && "majorVersion".equals(((J.FieldAccess) argument).getSimpleName())) {
+            argument = ((J.FieldAccess) argument).getTarget();
+        }
+        return argument instanceof J.Identifier ? ((J.Identifier) argument).getSimpleName() : null;
     }
 
     private G.CompilationUnit addGroovyCompatibilityType(G.CompilationUnit c, String targetCompatibilityType, Cursor scope) {

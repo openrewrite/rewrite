@@ -1045,4 +1045,112 @@ class UpdateJavaCompatibilityTest implements RewriteTest {
           )
         );
     }
+
+    @CsvSource(textBlock = """
+      def javaVersion = 17, java.toolchain.languageVersion = JavaLanguageVersion.of(javaVersion), def javaVersion = 21
+      def javaVersion = '17', java.toolchain.languageVersion = JavaLanguageVersion.of(javaVersion.toInteger()), def javaVersion = '21'
+      def javaVersion = 17, java.sourceCompatibility = JavaVersion.toVersion(javaVersion), def javaVersion = 21
+      def javaVersion = 17, compileJava.options.release.set(javaVersion), def javaVersion = 21
+      def javaVersion = JavaVersion.VERSION_17, java.toolchain.languageVersion = JavaLanguageVersion.of(javaVersion.majorVersion), def javaVersion = JavaVersion.VERSION_21
+      """, quoteCharacter = '`')
+    @ParameterizedTest
+    void versionInVariable(String before, String use, String after) {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, null, null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              %s
+              %s
+              """.formatted(before, use),
+            """
+              plugins {
+                  id 'java'
+              }
+              %s
+              %s
+              """.formatted(after, use)
+          )
+        );
+    }
+
+    @Test
+    void versionInVariableInKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, null, null, null, null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+              }
+              val javaVersion = 17
+              val otherVersion = 17
+              java {
+                  toolchain {
+                      languageVersion.set(JavaLanguageVersion.of(javaVersion))
+                  }
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              """,
+            """
+              plugins {
+                  java
+              }
+              val javaVersion = 21
+              val otherVersion = 17
+              java {
+                  toolchain {
+                      languageVersion.set(JavaLanguageVersion.of(javaVersion))
+                  }
+                  targetCompatibility = JavaVersion.VERSION_21
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void newerVersionInVariable() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, null, null, null, null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+              }
+              val javaVersion = 25
+              java {
+                  toolchain {
+                      languageVersion.set(JavaLanguageVersion.of(javaVersion))
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void versionInVariableFromElsewhere() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, null, null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              def javaVersion = findProperty('javaVersion')
+              java.toolchain.languageVersion = JavaLanguageVersion.of(javaVersion)
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              def javaVersion = findProperty('javaVersion')
+              java.toolchain.languageVersion = /*~~(This couldn't be updated to Java 21 automatically. Change it by hand.)~~>*/JavaLanguageVersion.of(javaVersion)
+              """
+          )
+        );
+    }
 }
