@@ -57,6 +57,11 @@ public class NormalizeFormatVisitor<P> extends JavaIsoVisitor<P> {
             return c.withModifiers(Space.formatFirstPrefix(c.getModifiers(), Space.EMPTY));
         }
 
+        if (!StringUtils.isBlank(c.getPadding().getKind().getPrefix().getWhitespace())) {
+            // The parser put a modifier here that it doesn't know, such as `public` with a unicode escape
+            return c;
+        }
+
         if (!c.getPadding().getKind().getPrefix().isEmpty()) {
             c = concatenatePrefix(c, c.getPadding().getKind().getPrefix());
             return c.getPadding().withKind(c.getPadding().getKind().withPrefix(Space.EMPTY));

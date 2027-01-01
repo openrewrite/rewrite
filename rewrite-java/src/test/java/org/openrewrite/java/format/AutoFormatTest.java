@@ -29,6 +29,7 @@ import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 import org.openrewrite.test.SourceSpec;
 
 import java.util.List;
@@ -3793,5 +3794,26 @@ class AutoFormatTest implements RewriteTest {
               )
             );
         }
+    }
+
+    @Test
+    void keepModifierWrittenWithUnicodeEscape() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              \\u0070ublic class X {
+              \\u0070ublic   class R {
+              }
+              }
+              """,
+            """
+              \\u0070ublic class X {
+                  \\u0070ublic   class R {
+                  }
+              }
+              """
+          )
+        );
     }
 }
