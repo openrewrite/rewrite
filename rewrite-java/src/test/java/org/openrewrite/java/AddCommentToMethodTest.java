@@ -290,7 +290,7 @@ class AddCommentToMethodTest implements RewriteTest {
                   /*Line 1
                   Line 2*/
                   @Deprecated
-                  public void bar(String arg) {}
+               public void bar(String arg) {}
               }
               """
           )
