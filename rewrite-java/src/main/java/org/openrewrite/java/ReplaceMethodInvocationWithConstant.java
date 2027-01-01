@@ -17,10 +17,11 @@ package org.openrewrite.java;
 
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.trait.MethodAccess;
-import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.*;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -45,8 +46,42 @@ public class ReplaceMethodInvocationWithConstant extends Recipe {
         return Preconditions.check(
                 new UsesMethod<>(methodPattern),
                 new MethodAccess.Matcher(methodPattern)
-                        .asVisitor(ma ->
+                        .asVisitor(ma -> needsCall(ma.getCursor()) ? ma.getTree() :
                                 JavaTemplate.apply(replacement, ma.getCursor(),
                                         ((Expression) ma.getCursor().getValue()).getCoordinates().replace())));
+    }
+
+    /**
+     * A constant is no statement, and a method reference has no value to replace.
+     */
+    private static boolean needsCall(Cursor call) {
+        if (call.getValue() instanceof J.MemberReference) {
+            return true;
+        }
+        Cursor parentCursor = call.getParentTreeCursor();
+        Object parent = parentCursor.getValue();
+        if (parent instanceof J.Lambda) {
+            return returnsVoid(((J.Lambda) parent).getType());
+        }
+        if (parent instanceof J.ForLoop.Control) {
+            return ((J.ForLoop.Control) parent).getCondition() != call.getValue();
+        }
+        if (parent instanceof J.Case) {
+            return ((J.Case) parent).getGuard() != call.getValue() &&
+                   !(((J.Case) parent).getType() == J.Case.Type.Rule &&
+                     parentCursor.getParentTreeCursor().getParentTreeCursor().getValue() instanceof J.SwitchExpression);
+        }
+        // The conditions of these are in parentheses, which are a tree of their own
+        return parent instanceof JavaSourceFile || parent instanceof J.Block || parent instanceof J.Label ||
+               parent instanceof J.If || parent instanceof J.If.Else || parent instanceof Loop;
+    }
+
+    private static boolean returnsVoid(@Nullable JavaType functionalInterface) {
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(functionalInterface);
+        return type != null && type.getMethods().stream()
+                .filter(method -> method.hasFlags(Flag.Abstract))
+                .findFirst()
+                .filter(method -> method.getReturnType() == JavaType.Primitive.Void)
+                .isPresent();
     }
 }
