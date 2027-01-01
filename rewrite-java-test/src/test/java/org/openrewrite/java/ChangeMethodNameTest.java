@@ -1297,4 +1297,114 @@ class ChangeMethodNameTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void callSuperWhereTheClassImplementsTheNewMethodWithTheOldOne() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("lib.Resource end()", "close", null, null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package lib;
+                public class Resource {
+                    public void end() {
+                    }
+                }
+                """
+            )),
+          java(
+            """
+              import lib.Resource;
+
+              class Guarded extends Resource {
+                  boolean closed;
+
+                  public void close() {
+                      if (!closed) {
+                          closed = true;
+                          end();
+                      }
+                  }
+
+                  public void closeLater() {
+                      Runnable r = () -> this.end();
+                  }
+
+                  Resource anonymous = new Resource() {
+                      public void close() {
+                          end();
+                      }
+                  };
+              }
+
+              class WithoutOwnClose extends Resource {
+                  void finish() {
+                      end();
+                  }
+              }
+              """,
+            """
+              import lib.Resource;
+
+              class Guarded extends Resource {
+                  boolean closed;
+
+                  public void close() {
+                      if (!closed) {
+                          closed = true;
+                          super.close();
+                      }
+                  }
+
+                  public void closeLater() {
+                      Runnable r = () -> this.close();
+                  }
+
+                  Resource anonymous = new Resource() {
+                      public void close() {
+                          super.close();
+                      }
+                  };
+              }
+
+              class WithoutOwnClose extends Resource {
+                  void finish() {
+                      close();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCallsWhereTheClassHasItsOwnOldAndNewMethod() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("lib.Resource end()", "close", true, null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package lib;
+                public class Resource {
+                    public void end() {
+                    }
+                }
+                """
+            )),
+          java(
+            """
+              import lib.Resource;
+
+              class Logged extends Resource {
+                  @Override
+                  public void end() {
+                      System.out.println("end");
+                  }
+
+                  public void close() {
+                      end();
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -23,11 +23,14 @@ import org.openrewrite.*;
 import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.Markers;
 
 import javax.lang.model.SourceVersion;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+
+import static java.util.Collections.emptyList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -177,12 +180,68 @@ public class ChangeMethodName extends Recipe {
                 if (methodMatcher.matches(method) && !method.getSimpleName().equals(newMethodName)) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
+                        J.Block implementation = ownImplementation(m, type);
+                        if (implementation != null) {
+                            if (!canCallSuper(type) || declares(implementation, type.getName(), type)) {
+                                return m;
+                            }
+                            m = withSuper(m, type);
+                        }
                         type = renamed(m, type);
                     }
                     m = m.withName(m.getName().withSimpleName(newMethodName).withType(type))
                             .withMethodType(type);
                 }
                 return m;
+            }
+
+            /**
+             * The body of the class that implements the new method itself and calls the old one on its own object there,
+             * as in {@code void close() { end(); }}. Under the new name, that call would call itself forever.
+             */
+            private J.@Nullable Block ownImplementation(J.MethodInvocation call, JavaType.Method type) {
+                Expression select = call.getSelect();
+                if (type.hasFlags(Flag.Static) ||
+                    select != null && !(select instanceof J.Identifier && "this".equals(((J.Identifier) select).getSimpleName()))) {
+                    return null;
+                }
+                Cursor method = getCursor().dropParentUntil(tree -> tree instanceof J.MethodDeclaration ||
+                        tree instanceof J.ClassDeclaration ||
+                        tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null ||
+                        tree == Cursor.ROOT_VALUE);
+                if (!(method.getValue() instanceof J.MethodDeclaration) ||
+                    !isDeclarationOf(method.getValue(), newMethodName, type)) {
+                    return null;
+                }
+                Object owner = method.getParentTreeCursor().getParentTreeCursor().getValue();
+                JavaType self = owner instanceof J.ClassDeclaration ? ((J.ClassDeclaration) owner).getType() :
+                        owner instanceof J.NewClass ? ((J.NewClass) owner).getType() : null;
+                // An inner class can call the old method of the class around it, which its own new method doesn't replace
+                return TypeUtils.isAssignableTo(type.getDeclaringType().getFullyQualifiedName(), self) ?
+                        method.getParentTreeCursor().getValue() : null;
+            }
+
+            private boolean isDeclarationOf(J.MethodDeclaration method, String name, JavaType.Method signature) {
+                return method.getSimpleName().equals(name) && method.getMethodType() != null &&
+                       CalledMethod.sameTypes(method.getMethodType().getParameterTypes(), signature.getParameterTypes());
+            }
+
+            private boolean declares(J.Block classBody, String name, JavaType.Method signature) {
+                return classBody.getStatements().stream()
+                        .anyMatch(s -> s instanceof J.MethodDeclaration &&
+                                isDeclarationOf((J.MethodDeclaration) s, name, signature));
+            }
+
+            private boolean canCallSuper(JavaType.Method type) {
+                return getCursor().firstEnclosing(J.CompilationUnit.class) != null &&
+                       type.getDeclaringType().getKind() != JavaType.FullyQualified.Kind.Interface &&
+                       !type.hasFlags(Flag.Abstract);
+            }
+
+            private J.MethodInvocation withSuper(J.MethodInvocation call, JavaType.Method type) {
+                Space prefix = call.getSelect() == null ? Space.EMPTY : call.getSelect().getPrefix();
+                return call.withSelect(new J.Identifier(Tree.randomId(), prefix, Markers.EMPTY, emptyList(), "super",
+                        type.getDeclaringType(), null));
             }
 
             /**
