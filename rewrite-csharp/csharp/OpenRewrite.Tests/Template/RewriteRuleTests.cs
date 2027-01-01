@@ -599,7 +599,8 @@ public class RewriteRuleTests : RewriteTest
             spec => spec.SetRecipe(new RewriteRecipe(
                 CSharpTemplate.Rewrite(
                     CSharpPattern.Expression($"{x}.Length"),
-                    CSharpTemplate.Expression($"{x}.Count")))),
+                    CSharpTemplate.Expression($"{x}.Count"))))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class Test
@@ -733,7 +734,8 @@ public class RewriteRuleTests : RewriteTest
     {
         // Replacing an attribute should not change indentation of surrounding code
         RewriteRun(
-            spec => spec.SetRecipe(new RenameAttributeRecipe()),
+            spec => spec.SetRecipe(new RenameAttributeRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C
@@ -766,7 +768,8 @@ public class RewriteRuleTests : RewriteTest
         // Replacing [Foo] with [Bar] on one method should not introduce
         // extra whitespace on the return type of an unrelated sibling method
         RewriteRun(
-            spec => spec.SetRecipe(new RenameAttributeRecipe()),
+            spec => spec.SetRecipe(new RenameAttributeRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 using System.Collections.Generic;
