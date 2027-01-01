@@ -15,50 +15,48 @@
  */
 package org.openrewrite.java;
 
-import com.sun.source.doctree.*;
-import com.sun.source.tree.ArrayTypeTree;
-import com.sun.source.tree.MemberSelectTree;
-import com.sun.source.tree.ParameterizedTypeTree;
-import com.sun.source.tree.PrimitiveTypeTree;
-import com.sun.source.tree.WildcardTree;
-import com.sun.source.util.DocTreeScanner;
+import com.sun.source.doctree.DocTree;
+import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Types;
-import com.sun.tools.javac.jvm.ClassReader;
 import com.sun.tools.javac.comp.Attr;
+import com.sun.tools.javac.jvm.ClassReader;
+import com.sun.tools.javac.parser.Tokens;
 import com.sun.tools.javac.tree.DCTree;
+import com.sun.tools.javac.tree.DocCommentTable;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.TreeInfo;
+import com.sun.tools.javac.tree.TreeMaker;
 import com.sun.tools.javac.util.Context;
 import com.sun.tools.javac.util.Name;
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.Tree;
-import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavadocParameterName;
-import org.openrewrite.java.marker.LeadingBrace;
 import org.openrewrite.java.marker.Varargs;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
-import static java.util.Collections.*;
-import static java.util.stream.Collectors.toList;
+import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.internal.StringUtils.indexOfNextNonWhitespace;
 import static org.openrewrite.java.tree.Space.EMPTY;
 import static org.openrewrite.java.tree.Space.format;
 
-public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Javadoc>> {
+/**
+ * Parses and attributes the references in a doc comment with javac.
+ */
+public class ReloadableJava8JavadocVisitor implements JavadocParser.References {
     private final Attr attr;
     private final ClassReader classReader;
     private final Types types;
+    private final DocCommentTable docCommentTable;
+    private final JCTree linkTree;
 
     private final Symbol.@Nullable TypeSymbol symbol;
 
@@ -67,22 +65,20 @@ public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Jav
 
     private final ReloadableJava8TypeMapping typeMapping;
     private final TreeScanner<J, Space> javaVisitor = new JavaVisitor();
-    private final Map<Integer, Javadoc.LineBreak> lineBreaks = new HashMap<>();
 
     /**
-     * The whitespace on the first line terminated by a newline (if any)
+     * The reference being parsed, and how much of it is already in the tree.
      */
-    private String firstPrefix = "";
-
-    private String source;
+    private String source = "";
     private int cursor = 0;
 
-    public ReloadableJava8JavadocVisitor(Context context, TreePath scope, ReloadableJava8TypeMapping typeMapping, String source, JCTree tree) {
+    public ReloadableJava8JavadocVisitor(Context context, TreePath scope, ReloadableJava8TypeMapping typeMapping, DocCommentTable docCommentTable, JCTree tree) {
         this.attr = Attr.instance(context);
         this.classReader = ClassReader.instance(context);
         this.types = Types.instance(context);
+        this.docCommentTable = docCommentTable;
+        this.linkTree = TreeMaker.instance(context).Skip();
         this.typeMapping = typeMapping;
-        this.source = source;
 
         if (scope.getLeaf() instanceof JCTree.JCCompilationUnit) {
             this.enclosingClassType = tree.type;
@@ -102,577 +98,170 @@ public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Jav
         }
     }
 
-    private void init() {
-        StringBuilder firstPrefixBuilder = new StringBuilder();
-        StringBuilder javadocContent = new StringBuilder();
-        StringBuilder marginBuilder = null;
-        String marginLineEnd = null;
-        boolean inFirstPrefix = true;
-        boolean isPrefixAsterisk = true;
+    @Override
+    public @Nullable J parse(String reference, Kind kind) {
+        source = reference;
+        cursor = 0;
 
-        // skip past the opening '/**'
-        int i = 3;
-        for (; i < source.length(); i++) {
-            char c = source.charAt(i);
-            if (inFirstPrefix) {
-                // '*' characters are considered a part of the margin until a non '*' is parsed.
-                if (Character.isWhitespace(c) || c == '*' && isPrefixAsterisk) {
-                    if (c == '*' && isPrefixAsterisk && i + 1 <= source.length() - 1 && source.charAt(i + 1) != '*') {
-                        isPrefixAsterisk = false;
-                    }
-                    firstPrefixBuilder.append(c);
-                } else {
-                    firstPrefix = firstPrefixBuilder.toString();
-                    inFirstPrefix = false;
-                }
-            }
-
-            String lineEnd = null;
-            if (c == '\r') {
-                if (i + 1 < source.length() && source.charAt(i + 1) == '\n') {
-                    continue;
-                }
-                lineEnd = "\r";
-            } else if (c == '\n') {
-                lineEnd = source.charAt(i - 1) == '\r' ? "\r\n" : "\n";
-            }
-
-            if (lineEnd != null) {
-                if (inFirstPrefix) {
-                    firstPrefix = firstPrefixBuilder.toString();
-                    inFirstPrefix = false;
-                } else {
-                    if (marginBuilder != null && marginBuilder.length() == marginLineEnd.length()) {
-                        // Handle consecutive new lines.
-                        lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(), marginLineEnd, Markers.EMPTY));
-                    } else if (marginBuilder != null) { // A new line with no '*' that only contains whitespace.
-                        lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(), marginLineEnd, Markers.EMPTY));
-                        javadocContent.append(marginBuilder.substring(marginLineEnd.length()));
-                    }
-                    javadocContent.append('\n');
-                }
-                marginLineEnd = lineEnd;
-                marginBuilder = new StringBuilder(lineEnd);
-            } else if (marginBuilder != null) {
-                if (!Character.isWhitespace(c)) {
-                    if (c == '*') {
-                        // '*' characters are considered a part of the margin until a non '*' is parsed.
-                        marginBuilder.append(c);
-                        if (i + 1 <= source.length() - 1 && source.charAt(i + 1) != '*') {
-                            lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(),
-                                    marginBuilder.toString(), Markers.EMPTY));
-                            marginBuilder = null;
-                        }
-                    } else {
-                        if (c == '@') {
-                            lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(),
-                                    marginBuilder.toString(), Markers.EMPTY));
-                            javadocContent.append(c);
-                        } else {
-                            lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(),
-                                    marginLineEnd, Markers.EMPTY));
-                            javadocContent.append(marginBuilder.substring(marginLineEnd.length())).append(c);
-                        }
-                        marginBuilder = null;
-                    }
-                } else {
-                    marginBuilder.append(c);
-                }
-            } else if (!inFirstPrefix) {
-                javadocContent.append(c);
-            }
+        int fragment = reference.indexOf("##");
+        if (fragment >= 0) {
+            return uriFragment(fragment);
         }
 
-        if (inFirstPrefix) {
-            javadocContent.append(firstPrefixBuilder);
-        }
-
-        source = javadocContent.toString();
-
-        if (marginBuilder != null && marginBuilder.length() > 0) {
-            if (javadocContent.length() > 0 && javadocContent.charAt(0) != '\n') {
-                lineBreaks.put(javadocContent.length(), new Javadoc.LineBreak(randomId(),
-                        marginBuilder.toString(), Markers.EMPTY));
-                source = source.substring(0, source.length() - 1); // strip trailing newline
-            } else {
-                lineBreaks.put(source.length(), new Javadoc.LineBreak(randomId(),
-                        marginBuilder.toString(), Markers.EMPTY));
-            }
-        }
-    }
-
-    @Override
-    public Tree visitAttribute(AttributeTree node, List<Javadoc> body) {
-        String name = consumeNameWithUnicodeEscapes(node.getName().toString());
-        List<Javadoc> beforeEqual;
-        List<Javadoc> value;
-
-        if (node.getValueKind() == AttributeTree.ValueKind.EMPTY) {
-            beforeEqual = emptyList();
-            value = emptyList();
-        } else {
-            beforeEqual = new ArrayList<>();
-            value = new ArrayList<>();
-            Javadoc.LineBreak lineBreak;
-            while ((lineBreak = lineBreaks.remove(cursor + 1)) != null) {
-                cursor++;
-                beforeEqual.add(lineBreak);
-            }
-            String whitespaceBeforeEqual = whitespaceBeforeAsString();
-            beforeEqual.add(new Javadoc.Text(randomId(), Markers.EMPTY, whitespaceBeforeEqual));
-
-            sourceBefore("=");
-
-            while ((lineBreak = lineBreaks.remove(cursor + 1)) != null) {
-                cursor++;
-                value.add(lineBreak);
-            }
-
-            switch (node.getValueKind()) {
-                case UNQUOTED:
-                    value.addAll(convertMultiline(node.getValue()));
-                    break;
-                case SINGLE:
-                    value.addAll(sourceBefore("'"));
-                    value.add(new Javadoc.Text(randomId(), Markers.EMPTY, "'"));
-                    value.addAll(convertMultiline(node.getValue()));
-                    value.addAll(sourceBefore("'"));
-                    value.add(new Javadoc.Text(randomId(), Markers.EMPTY, "'"));
-                    break;
-                case DOUBLE:
-                default:
-                    value.addAll(sourceBefore("\""));
-                    value.add(new Javadoc.Text(randomId(), Markers.EMPTY, "\""));
-                    value.addAll(convertMultiline(node.getValue()));
-                    value.addAll(sourceBefore("\""));
-                    value.add(new Javadoc.Text(randomId(), Markers.EMPTY, "\""));
-                    break;
-            }
-        }
-
-        return new Javadoc.Attribute(
-                randomId(),
-                Markers.EMPTY,
-                name,
-                beforeEqual,
-                value
-        );
-    }
-
-    @Override
-    public Tree visitAuthor(AuthorTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@author"));
-        return new Javadoc.Author(randomId(), Markers.EMPTY, convertMultiline(node.getName()));
-    }
-
-    @Override
-    public Tree visitComment(CommentTree node, List<Javadoc> body) {
-        cursor += node.getBody().length();
-        return new Javadoc.Text(randomId(), Markers.EMPTY, node.getBody());
-    }
-
-    @Override
-    public Tree visitDeprecated(DeprecatedTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@deprecated"));
-        return new Javadoc.Deprecated(randomId(), Markers.EMPTY, convertMultiline(node.getBody()));
-    }
-
-    @Override
-    public Tree visitDocComment(DocCommentTree node, List<Javadoc> body) {
-        init();
-
-        Javadoc.LineBreak leadingLineBreak = lineBreaks.remove(0);
-        if (leadingLineBreak != null) {
-            if (!firstPrefix.isEmpty()) {
-                body.add(new Javadoc.Text(randomId(), Markers.EMPTY, firstPrefix.substring(0, firstPrefix.length() - (firstPrefix.endsWith("\r\n") ? 2 : 1))));
-                firstPrefix = "";
-            }
-            body.add(leadingLineBreak);
-        }
-
-        if (!firstPrefix.isEmpty()) {
-            body.add(new Javadoc.Text(randomId(), Markers.EMPTY, firstPrefix));
-        }
-
-        List<? extends DocTree> firstSentence = node.getFirstSentence();
-        for (int i = 0; i < firstSentence.size(); i++) {
-            DocTree docTree = firstSentence.get(i);
-            if (!(docTree instanceof DCTree.DCText && i > 0)) {
-                body.addAll(whitespaceBefore());
-            }
-            if (docTree instanceof DCTree.DCText) {
-                body.addAll(visitText(((DCTree.DCText) docTree).getBody()));
-            } else if (docTree instanceof DCTree.DCComment) {
-                body.addAll(visitText(((DCTree.DCComment) docTree).getBody()));
-            } else {
-                body.add((Javadoc) scan(docTree, body));
-            }
-        }
-
-        List<? extends DocTree> restOfBody = node.getBody();
-        for (int i = 0; i < restOfBody.size(); i++) {
-            DocTree docTree = restOfBody.get(i);
-            if (!(docTree instanceof DCTree.DCText && i > 0)) {
-                body.addAll(whitespaceBefore());
-            }
-            if (docTree instanceof DCTree.DCText) {
-                body.addAll(visitText(((DCTree.DCText) docTree).getBody()));
-            } else {
-                body.add((Javadoc) scan(docTree, whitespaceBefore()));
-            }
-        }
-
-        Javadoc.LineBreak lineBreak;
-
-        for (DocTree blockTag : node.getBlockTags()) {
-            spaceBeforeTags:
-            while (true) {
-                if ((lineBreak = lineBreaks.remove(cursor + 1)) != null) {
-                    cursor++;
-                    body.add(lineBreak);
-                }
-
-                StringBuilder whitespaceBeforeNewLine = new StringBuilder();
-                for (int j = cursor; j < source.length(); j++) {
-                    char ch = source.charAt(j);
-                    if (ch == '\r') {
-                        cursor++;
-                        continue;
-                    }
-
-                    if (ch == '\n') {
-                        if (whitespaceBeforeNewLine.length() > 0) {
-                            body.add(new Javadoc.Text(randomId(), Markers.EMPTY, whitespaceBeforeNewLine.toString()));
-                        }
-                        cursor += whitespaceBeforeNewLine.length();
-                        break;
-                    } else if (Character.isWhitespace(ch)) {
-                        whitespaceBeforeNewLine.append(ch);
-                    } else {
-                        if (whitespaceBeforeNewLine.length() > 0) {
-                            body.add(new Javadoc.Text(randomId(), Markers.EMPTY, whitespaceBeforeNewLine.toString()));
-                            cursor += whitespaceBeforeNewLine.length();
-                        }
-                        break spaceBeforeTags;
-                    }
-                }
-
-                if (lineBreak == null) {
-                    break;
-                }
-            }
-
-            body.addAll(whitespaceBefore());
-            body.addAll(convertMultiline(singletonList(blockTag)));
-        }
-
-        // The javadoc ends with trailing whitespace.
-        if (cursor < source.length()) {
-            String trailingWhitespace = source.substring(cursor);
-            if (trailingWhitespace.contains("\n")) {
-                // 1 or more newlines.
-                String[] parts = trailingWhitespace.split("\n");
-                for (String part : parts) {
-                    // Add trailing whitespace for each new line.
-                    if (!part.isEmpty()) {
-                        body.add(new Javadoc.Text(randomId(), Markers.EMPTY, part));
-                    }
-                    // Add trailing linebreaks if they exist.
-                    if (!lineBreaks.isEmpty()) {
-                        int pos = min(lineBreaks.keySet());
-                        if (lineBreaks.containsKey(pos)) {
-                            body.add(lineBreaks.get(pos));
-                            lineBreaks.remove(pos);
-                        }
-                    }
-                }
-            } else {
-                // The Javadoc ends with trailing whitespace.
-                body.add(new Javadoc.Text(randomId(), Markers.EMPTY, trailingWhitespace));
-            }
-        }
-
-        if (!lineBreaks.isEmpty()) {
-            lineBreaks.keySet().stream().sorted().forEach(o -> body.add(lineBreaks.get(o)));
-        }
-
-        return new Javadoc.DocComment(randomId(), Markers.EMPTY, body, "");
-    }
-
-    @Override
-    public Tree visitDocRoot(DocRootTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("{@docRoot"));
-        return new Javadoc.DocRoot(
-                randomId(),
-                Markers.EMPTY,
-                endBrace()
-        );
-    }
-
-    @Override
-    public Tree visitEndElement(EndElementTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("</"));
-        String name = consumeNameWithUnicodeEscapes(node.getName().toString());
-        return new Javadoc.EndElement(
-                randomId(),
-                Markers.EMPTY,
-                name,
-                sourceBefore(">")
-        );
-    }
-
-    @Override
-    public Tree visitEntity(EntityTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("&"));
-        cursor += node.getName().length() + 1;
-        return new Javadoc.Text(randomId(), Markers.EMPTY, "&" + node.getName().toString() + ";");
-    }
-
-    @Override
-    public Tree visitErroneous(ErroneousTree node, List<Javadoc> body) {
-        return new Javadoc.Erroneous(randomId(), Markers.EMPTY, visitText(node.getBody()));
-    }
-
-    @Override
-    public J.Identifier visitIdentifier(com.sun.source.doctree.IdentifierTree node, List<Javadoc> body) {
-        String name = node.getName().toString();
-        sourceBefore(name);
-        return new J.Identifier(
-                randomId(),
-                Space.EMPTY,
-                Markers.EMPTY,
-                emptyList(),
-                name,
-                null,
-                null
-        );
-    }
-
-    @Override
-    public Tree visitInheritDoc(InheritDocTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("{@inheritDoc"));
-        return new Javadoc.InheritDoc(
-                randomId(),
-                Markers.EMPTY,
-                endBrace()
-        );
-    }
-
-    @Override
-    public Tree visitLink(LinkTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore(node.getKind() == DocTree.Kind.LINK ? "{@link" : "{@linkplain"));
-
-        List<Javadoc> spaceBeforeRef = whitespaceBefore();
-        Javadoc.Reference reference = null;
-        J ref = visitReference(node.getReference(), body);
-        //noinspection ConstantConditions
-        if (ref != null) {
-            reference = new Javadoc.Reference(randomId(), Markers.EMPTY, ref, lineBreaksInMultilineJReference());
-        }
-
-        List<Javadoc> label = convertMultiline(node.getLabel());
-
-        return new Javadoc.Link(
-                randomId(),
-                Markers.EMPTY,
-                node.getKind() != DocTree.Kind.LINK,
-                spaceBeforeRef,
-                null,
-                reference,
-                label,
-                endBrace()
-        );
-    }
-
-    @Override
-    public Tree visitLiteral(LiteralTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore(node.getKind() == DocTree.Kind.CODE ? "{@code" : "{@literal"));
-
-        List<Javadoc> description = whitespaceBefore();
-        description.addAll(visitText(node.getBody().getBody()));
-
-        return new Javadoc.Literal(
-                randomId(),
-                Markers.EMPTY,
-                node.getKind() == DocTree.Kind.CODE,
-                description,
-                endBrace()
-        );
-    }
-
-    @Override
-    public Tree visitParam(ParamTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@param"));
-        DCTree.DCParam param = (DCTree.DCParam) node;
-
-        List<Javadoc> spaceBefore;
-        J typeName;
-
-        if (param.isTypeParameter) {
-            spaceBefore = sourceBefore("<");
-
-            String beforeName = whitespaceBeforeAsString();
-            Space namePrefix = beforeName.isEmpty() ? Space.EMPTY : Space.build(beforeName, emptyList());
-            typeName = new J.TypeParameter(
-                    randomId(),
-                    Space.EMPTY,
-                    Markers.EMPTY,
-                    emptyList(),
-                    emptyList(),
-                    visitIdentifier(node.getName(), whitespaceBefore()).withPrefix(namePrefix),
-                    null
-            );
-            // The node will not be considered a type parameter if whitespace exists before `>`.
-            sourceBefore(">");
-        } else {
-            spaceBefore = whitespaceBefore();
-            typeName = (J) scan(node.getName(), body);
-        }
-
-        List<Javadoc> beforeReference = lineBreaksInMultilineJReference();
-        Javadoc.Reference reference = new Javadoc.Reference(randomId(), Markers.EMPTY, typeName, beforeReference);
-        return new Javadoc.Parameter(
-                randomId(),
-                Markers.EMPTY,
-                spaceBefore,
-                null,
-                reference,
-                convertMultiline(param.getDescription())
-        );
-    }
-
-    @Override
-    public @Nullable J visitReference(@Nullable ReferenceTree node, List<Javadoc> body) {
-        DCTree.DCReference ref = (DCTree.DCReference) node;
-        if (node == null) {
-            //noinspection ConstantConditions
+        DCTree.DCReference ref = parseReference(reference, kind);
+        if (ref == null) {
             return null;
+        }
+        if (ref.memberName == null) {
+            return ref.qualifierExpression == null ? null : qualifier(ref.qualifierExpression);
         }
 
         JavaType qualifierType;
-        TypedTree qualifier;
-
-        if (ref.qualifierExpression != null && !resolveWithoutCompleting(ref.qualifierExpression)) {
-            try {
-                attr.attribType(ref.qualifierExpression, symbol);
-            } catch(NullPointerException ignored) {
-                // best effort, can result in:
-                // java.lang.NullPointerException: Cannot read field "info" because "env" is null
-                //   at com.sun.tools.javac.comp.Attr.attribType(Attr.java:404)
-            }
-        }
-
-        if(ref.qualifierExpression != null) {
-            qualifier = (TypedTree) javaVisitor.scan(ref.qualifierExpression, Space.EMPTY);
+        Expression qualifier;
+        if (ref.qualifierExpression != null) {
+            qualifier = qualifier(ref.qualifierExpression);
             qualifierType = qualifier.getType();
-            if (ref.memberName != null) {
-                cursor++; // skip #
-            }
+            cursor++; // skip #
         } else {
             qualifierType = typeMapping.type(enclosingClassType);
             if (source.charAt(cursor) == '#') {
-                qualifier = new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "", qualifierType, null);
+                qualifier = enclosingClass(qualifierType);
                 cursor++;
             } else {
                 qualifier = null;
             }
         }
 
-        if (ref.memberName != null) {
-            J.Identifier name = new J.Identifier(
+        J.Identifier name = name(ref.memberName.toString());
+        cursor += name.getSimpleName().length();
+
+        if (ref.paramTypes != null) {
+            // This attributes the parameter types, which `parameters` then maps.
+            JavaType.Method methodRefType = methodReferenceType(ref, qualifierType);
+            return new J.MethodInvocation(
                     randomId(),
                     Space.EMPTY,
                     Markers.EMPTY,
-                    emptyList(),
-                    ref.memberName.toString(),
+                    qualifier == null ? null : JRightPadded.build(qualifier),
                     null,
-                    null
+                    name,
+                    parameters(ref.paramTypes),
+                    methodRefType
             );
-
-            cursor += ref.memberName.toString().length();
-
-            JavaType.Method methodRefType;
-            JavaType.Variable fieldRefType;
-            if (ref.paramTypes != null) {
-                // Has parentheses -> must be a method reference
-                methodRefType = methodReferenceType(ref, qualifierType);
-                fieldRefType = null;
-            } else {
-                // No parentheses -> try field first (per Javadoc spec), fall back to method
-                fieldRefType = fieldReferenceType(ref, qualifierType);
-                methodRefType = fieldRefType == null ? methodReferenceType(ref, qualifierType) : null;
-            }
-
-            if (ref.paramTypes != null) {
-                JContainer<Expression> paramContainer;
-                sourceBeforeAsString("(");
-                if (ref.paramTypes.isEmpty()) {
-                    paramContainer = JContainer.build(
-                            Space.EMPTY,
-                            singletonList(JRightPadded.build(new J.Empty(randomId(),
-                                    Space.build(sourceBeforeAsString(")"), emptyList()), Markers.EMPTY))),
-                            Markers.EMPTY
-                    );
-                } else {
-                    List<JRightPadded<Expression>> parameters = new ArrayList<>(ref.paramTypes.size());
-                    List<JCTree> paramTypes = ref.paramTypes;
-                    for (int i = 0; i < paramTypes.size(); i++) {
-                        JCTree param = paramTypes.get(i);
-                        Expression paramExpr = (Expression) javaVisitor.scan(param, Space.build(whitespaceBeforeAsString(), emptyList()));
-                        // javac only records parameter types, so a non-standard parameter name such
-                        // as `str` in `#bar(String str)` is left in `afterParam`. Keep it out of the
-                        // whitespace-only Space by recording it on the parameter type expression; the
-                        // JavadocPrinter re-emits it verbatim.
-                        String afterParam = i == paramTypes.size() - 1 ?
-                                sourceBeforeAsString(")") : sourceBeforeAsString(",");
-                        int nameStart = 0;
-                        while (nameStart < afterParam.length() && Character.isWhitespace(afterParam.charAt(nameStart))) {
-                            nameStart++;
-                        }
-                        if (nameStart < afterParam.length()) {
-                            paramExpr = paramExpr.withMarkers(paramExpr.getMarkers().add(
-                                    new JavadocParameterName(randomId(), afterParam.substring(nameStart))));
-                        }
-                        Space rightFmt = Space.format(afterParam.substring(0, nameStart));
-                        parameters.add(new JRightPadded<>(paramExpr, rightFmt, Markers.EMPTY));
-                    }
-                    paramContainer = JContainer.build(
-                            Space.EMPTY,
-                            parameters,
-                            Markers.EMPTY
-                    );
-                }
-
-                return new J.MethodInvocation(
-                        randomId(),
-                        qualifier == null ? Space.EMPTY : qualifier.getPrefix(),
-                        Markers.EMPTY,
-                        qualifier == null ? null : JRightPadded.build(qualifier.withPrefix(Space.EMPTY)),
-                        null,
-                        name,
-                        paramContainer,
-                        methodRefType
-                );
-            } else {
-                if (qualifier == null) {
-                    return new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), name.getSimpleName(), qualifierType, fieldRefType);
-                }
-                return new J.MemberReference(
-                        randomId(),
-                        qualifier.getPrefix(),
-                        Markers.EMPTY,
-                        JRightPadded.build(qualifier.withPrefix(Space.EMPTY)),
-                        JContainer.empty(),
-                        JLeftPadded.build(name),
-                        null,
-                        methodRefType,
-                        fieldRefType
-                );
-            }
         }
 
-        assert qualifier != null;
-        return qualifier;
+        // No parentheses -> try field first (per Javadoc spec), fall back to method
+        JavaType.Variable fieldRefType = fieldReferenceType(ref, qualifierType);
+        if (qualifier == null) {
+            return name.withType(qualifierType).withFieldType(fieldRefType);
+        }
+        return new J.MemberReference(
+                randomId(),
+                Space.EMPTY,
+                Markers.EMPTY,
+                JRightPadded.build(qualifier),
+                JContainer.empty(),
+                JLeftPadded.build(name),
+                null,
+                fieldRefType == null ? methodReferenceType(ref, qualifierType) : null,
+                fieldRefType
+        );
+    }
+
+    /**
+     * Has javac parse a comment that holds only a link to the reference, since this version has no API to parse a
+     * reference by itself.
+     */
+    private DCTree.@Nullable DCReference parseReference(String reference, Kind kind) {
+        String signature = kind == Kind.MEMBER && reference.indexOf('#') < 0 ? "#" + reference : reference;
+        docCommentTable.putComment(linkTree, new LinkComment("{@link " + signature + "}"));
+        DocTree link = docCommentTable.getCommentTree(linkTree).getFirstSentence().get(0);
+        DCTree.DCReference ref = link instanceof DCTree.DCLink ? ((DCTree.DCLink) link).ref : null;
+        return ref == null || kind == Kind.TYPE && ref.memberName != null ? null : ref;
+    }
+
+    private @Nullable J uriFragment(int start) {
+        Expression qualifier;
+        if (start == 0) {
+            qualifier = enclosingClass(typeMapping.type(enclosingClassType));
+        } else {
+            DCTree.DCReference ref = parseReference(source.substring(0, start), Kind.TYPE);
+            if (ref == null || ref.qualifierExpression == null) {
+                return null;
+            }
+            qualifier = qualifier(ref.qualifierExpression);
+        }
+        return new J.MemberReference(
+                randomId(),
+                Space.EMPTY,
+                Markers.EMPTY,
+                JRightPadded.build(qualifier),
+                JContainer.empty(),
+                // JavadocJavaPrinter emits the first '#'. Keep the second with the URI fragment.
+                JLeftPadded.build(name(source.substring(start + 1))),
+                null,
+                null,
+                null
+        );
+    }
+
+    private Expression qualifier(JCTree type) {
+        if (!resolveWithoutCompleting(type)) {
+            try {
+                attr.attribType(type, symbol);
+            } catch (NullPointerException ignored) {
+                // best effort, can result in:
+                // java.lang.NullPointerException: Cannot read field "info" because "env" is null
+                //   at com.sun.tools.javac.comp.Attr.attribType(Attr.java:404)
+            }
+        }
+        return (Expression) javaVisitor.scan(type, Space.EMPTY);
+    }
+
+    private static J.Identifier enclosingClass(@Nullable JavaType type) {
+        return name("").withType(type);
+    }
+
+    private static J.Identifier name(String name) {
+        return new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), name, null, null);
+    }
+
+    private JContainer<Expression> parameters(List<JCTree> paramTypes) {
+        sourceBeforeAsString("(");
+        if (paramTypes.isEmpty()) {
+            return JContainer.build(
+                    Space.EMPTY,
+                    singletonList(JRightPadded.build(new J.Empty(randomId(),
+                            Space.build(sourceBeforeAsString(")"), emptyList()), Markers.EMPTY))),
+                    Markers.EMPTY
+            );
+        }
+        List<JRightPadded<Expression>> parameters = new ArrayList<>(paramTypes.size());
+        for (int i = 0; i < paramTypes.size(); i++) {
+            JCTree param = paramTypes.get(i);
+            Expression paramExpr = (Expression) javaVisitor.scan(param, Space.build(whitespaceBeforeAsString(), emptyList()));
+            // javac only records parameter types, so a non-standard parameter name such
+            // as `str` in `#bar(String str)` is left in `afterParam`. Keep it out of the
+            // whitespace-only Space by recording it on the parameter type expression; the
+            // JavadocPrinter re-emits it verbatim.
+            String afterParam = i == paramTypes.size() - 1 ?
+                    sourceBeforeAsString(")") : sourceBeforeAsString(",");
+            int nameStart = 0;
+            while (nameStart < afterParam.length() && Character.isWhitespace(afterParam.charAt(nameStart))) {
+                nameStart++;
+            }
+            if (nameStart < afterParam.length()) {
+                paramExpr = paramExpr.withMarkers(paramExpr.getMarkers().add(
+                        new JavadocParameterName(randomId(), afterParam.substring(nameStart))));
+            }
+            Space rightFmt = Space.format(afterParam.substring(0, nameStart));
+            parameters.add(new JRightPadded<>(paramExpr, rightFmt, Markers.EMPTY));
+        }
+        return JContainer.build(
+                Space.EMPTY,
+                parameters,
+                Markers.EMPTY
+        );
     }
 
     private JavaType.@Nullable Method methodReferenceType(DCTree.DCReference ref, @Nullable JavaType type) {
@@ -825,224 +414,6 @@ public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Jav
         return refType;
     }
 
-    @Override
-    public Tree visitReturn(ReturnTree node, List<Javadoc> body) {
-        List<Javadoc> before;
-        Markers markers = Markers.EMPTY;
-        if (source.startsWith("{", cursor)) {
-            markers = markers.addIfAbsent(new LeadingBrace(Tree.randomId()));
-            before = sourceBefore("{@return");
-        } else {
-            before = sourceBefore("@return");
-        }
-        body.addAll(before);
-        return new Javadoc.Return(randomId(), markers, convertMultiline(node.getDescription()));
-    }
-
-    @Override
-    public Tree visitSee(SeeTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@see"));
-
-        Javadoc.Reference reference = null;
-
-        J ref;
-        List<Javadoc> spaceBeforeTree = whitespaceBefore();
-        List<Javadoc> docs;
-        if (node.getReference().get(0) instanceof DCTree.DCReference) {
-            ref = visitReference((ReferenceTree) node.getReference().get(0), body);
-            //noinspection ConstantConditions
-            if (ref != null) {
-                reference = new Javadoc.Reference(randomId(), Markers.EMPTY, ref, lineBreaksInMultilineJReference());
-            }
-            docs = convertMultiline(node.getReference().subList(1, node.getReference().size()));
-        } else {
-            docs = convertMultiline(node.getReference());
-        }
-
-        return new Javadoc.See(randomId(), Markers.EMPTY, spaceBeforeTree, null, reference, docs);
-    }
-
-    @Override
-    public Tree visitSerial(SerialTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@serial"));
-        return new Javadoc.Serial(randomId(), Markers.EMPTY, convertMultiline(node.getDescription()));
-    }
-
-    @Override
-    public Tree visitSerialData(SerialDataTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@serialData"));
-        return new Javadoc.SerialData(randomId(), Markers.EMPTY, convertMultiline(node.getDescription()));
-    }
-
-    @Override
-    public Tree visitSerialField(SerialFieldTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@serialField"));
-
-        return new Javadoc.SerialField(randomId(), Markers.EMPTY,
-                visitIdentifier(node.getName(), whitespaceBefore()),
-                visitReference(node.getType(), whitespaceBefore()),
-                convertMultiline(node.getDescription())
-        );
-    }
-
-    @Override
-    public Tree visitSince(SinceTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@since"));
-        return new Javadoc.Since(randomId(), Markers.EMPTY, convertMultiline(node.getBody()));
-    }
-
-    @Override
-    public Tree visitStartElement(StartElementTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("<"));
-        String name = consumeNameWithUnicodeEscapes(node.getName().toString());
-        return new Javadoc.StartElement(
-                randomId(),
-                Markers.EMPTY,
-                name,
-                convertMultiline(node.getAttributes()),
-                node.isSelfClosing(),
-                node.isSelfClosing() ? sourceBefore("/>") : sourceBefore(">")
-        );
-    }
-
-    @Override
-    public Tree visitVersion(VersionTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@version"));
-        return new Javadoc.Version(randomId(), Markers.EMPTY, convertMultiline(node.getBody()));
-    }
-
-    @Override
-    public Tree visitText(TextTree node, List<Javadoc> body) {
-        throw new UnsupportedOperationException("Anywhere text can occur, we need to call the visitText override that " +
-                "returns a list of Javadoc elements.");
-    }
-
-    public List<Javadoc> visitText(String node) {
-        List<Javadoc> texts = new ArrayList<>();
-
-        if (!node.isEmpty() && Character.isWhitespace(node.charAt(0)) && !Character.isWhitespace(source.charAt(cursor))) {
-            int i = 0;
-            for (; i < node.length() && Character.isWhitespace(node.charAt(i)); i++) {
-            }
-
-            node = node.substring(i);
-        }
-
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < node.length(); i++) {
-            char c = node.charAt(i);
-            if (c == '\n') {
-                if (text.length() > 0) {
-                    texts.add(new Javadoc.Text(randomId(), Markers.EMPTY, text.toString()));
-                    text = new StringBuilder();
-                }
-
-                cursor++;
-                Javadoc.LineBreak lineBreak = lineBreaks.remove(cursor);
-                texts.add(lineBreak);
-
-                // Java 23+ javac's DCText/DCComment getBody() strips per-line leading whitespace that
-                // older versions preserved; the cleaned source still carries that whitespace, so realign
-                // cursor by appending any source whitespace before node's next non-whitespace character.
-                if (i + 1 < node.length() && !Character.isWhitespace(node.charAt(i + 1))) {
-                    while (cursor < source.length() && source.charAt(cursor) != '\n' && Character.isWhitespace(source.charAt(cursor))) {
-                        text.append(source.charAt(cursor));
-                        cursor++;
-                    }
-                }
-            } else if (source.charAt(cursor) != c && (source.startsWith(unicodeEscaped(c), cursor) || source.startsWith(unicodeEscaped(c).toLowerCase(), cursor) )) {
-                int escapedCharLength = unicodeEscaped(c).length();
-                text.append(source, cursor, cursor + escapedCharLength);
-                cursor += escapedCharLength;
-            } else {
-                text.append(c);
-                cursor++;
-            }
-        }
-
-        if (text.length() > 0) {
-            texts.add(new Javadoc.Text(randomId(), Markers.EMPTY, text.toString()));
-        }
-
-        return texts;
-    }
-
-    private static String unicodeEscaped(char c) {
-        return String.format("\\u%04X", (int) c);
-    }
-
-    /**
-     * Consume the given {@code name} from the source, preserving any Unicode escape sequences (e.g. {@code \u00ef})
-     * that the Java compiler expanded before the Javadoc parser saw the source. Returns the raw source representation
-     * so that the printed output remains byte-for-byte identical to the input.
-     */
-    private String consumeNameWithUnicodeEscapes(String name) {
-        StringBuilder raw = new StringBuilder(name.length());
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (cursor < source.length() && source.charAt(cursor) != c &&
-                    (source.startsWith(unicodeEscaped(c), cursor) || source.startsWith(unicodeEscaped(c).toLowerCase(), cursor))) {
-                int escapedCharLength = unicodeEscaped(c).length();
-                raw.append(source, cursor, cursor + escapedCharLength);
-                cursor += escapedCharLength;
-            } else {
-                raw.append(c);
-                cursor++;
-            }
-        }
-        return raw.toString();
-    }
-
-    @Override
-    public Tree visitThrows(ThrowsTree node, List<Javadoc> body) {
-        boolean throwsKeyword = source.startsWith("@throws", cursor);
-        sourceBefore(throwsKeyword ? "@throws" : "@exception");
-        List<Javadoc> spaceBeforeExceptionName = whitespaceBefore();
-        return new Javadoc.Throws(
-                randomId(),
-                Markers.EMPTY,
-                throwsKeyword,
-                spaceBeforeExceptionName,
-                visitReference(node.getExceptionName(), body),
-                convertMultiline(node.getDescription())
-        );
-    }
-
-    @Override
-    public Tree visitUnknownBlockTag(UnknownBlockTagTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("@" + node.getTagName()));
-        return new Javadoc.UnknownBlock(
-                randomId(),
-                Markers.EMPTY,
-                node.getTagName(),
-                convertMultiline(node.getContent())
-        );
-    }
-
-    @Override
-    public Tree visitUnknownInlineTag(UnknownInlineTagTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("{@" + node.getTagName()));
-        return new Javadoc.UnknownInline(
-                randomId(),
-                Markers.EMPTY,
-                node.getTagName(),
-                convertMultiline(node.getContent()),
-                endBrace()
-        );
-    }
-
-    @Override
-    public Tree visitValue(ValueTree node, List<Javadoc> body) {
-        body.addAll(sourceBefore("{@value"));
-        return new Javadoc.InlinedValue(
-                randomId(),
-                Markers.EMPTY,
-                whitespaceBefore(),
-                node.getReference() == null ? null : visitReference(node.getReference(), body),
-                endBrace()
-        );
-    }
-
     private String sourceBeforeAsString(String delim) {
         if (cursor >= source.length()) {
             return "";
@@ -1057,146 +428,40 @@ public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Jav
         return prefix;
     }
 
-    private List<Javadoc> sourceBefore(String delim) {
-        if (cursor >= source.length()) {
-            return emptyList();
-        }
-
-        int endIndex = source.indexOf(delim, cursor);
-        if (endIndex < 0) {
-            throw new IllegalStateException("Expected to be able to find " + delim);
-        }
-        List<Javadoc> before = whitespaceBefore();
-        cursor += delim.length();
-        return before;
-    }
-
     private String whitespaceBeforeAsString() {
-        if (cursor >= source.length()) {
-            return "";
-        }
-
-        int i = cursor;
-        for (; i < source.length(); i++) {
-            if (!Character.isWhitespace(source.charAt(i))) {
-                break;
-            }
-        }
-        String fmt = source.substring(cursor, i);
-        cursor = i;
-        return fmt;
-    }
-
-    private List<Javadoc> whitespaceBefore() {
-        if (cursor >= source.length()) {
-            return emptyList();
-        }
-
-        List<Javadoc> whitespace = new ArrayList<>();
-
-        Javadoc.LineBreak lineBreak;
-        while ((lineBreak = lineBreaks.remove(cursor + 1)) != null) {
+        int start = cursor;
+        while (cursor < source.length() && Character.isWhitespace(source.charAt(cursor))) {
             cursor++;
-            whitespace.add(lineBreak);
         }
-
-        StringBuilder space = new StringBuilder();
-        for (; cursor < source.length() && Character.isWhitespace(source.charAt(cursor)); cursor++) {
-            char c = source.charAt(cursor);
-            if (c == '\n') {
-                if (space.length() > 0) {
-                    whitespace.add(new Javadoc.Text(randomId(), Markers.EMPTY, space.toString()));
-                }
-                space = new StringBuilder();
-
-                lineBreak = lineBreaks.remove(cursor + 1);
-                assert lineBreak != null;
-                whitespace.add(lineBreak);
-            } else {
-                space.append(c);
-            }
-        }
-
-        if (space.length() > 0) {
-            whitespace.add(new Javadoc.Text(randomId(), Markers.EMPTY, space.toString()));
-        }
-
-        return whitespace;
+        return source.substring(start, cursor);
     }
 
-    private List<Javadoc> endBrace() {
-        if (cursor < source.length()) {
-            int tempCursor = cursor;
-            List<Javadoc> end = whitespaceBefore();
-            if (cursor < source.length()) {
-                boolean containsEndLine = end.stream().anyMatch(p -> p instanceof Javadoc.LineBreak);
-                if (source.charAt(cursor) == '}') {
-                    end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, "}"));
-                    cursor++;
-                } else if (containsEndLine) {
-                    end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, ""));
-                }
-                return end;
-            } else {
-                cursor = tempCursor;
-            }
-        }
-        return emptyList();
-    }
+    private static class LinkComment implements Tokens.Comment {
+        private final String text;
 
-    private List<Javadoc> convertMultiline(List<? extends DocTree> dts) {
-        List<Javadoc> js = new ArrayList<>(dts.size());
-        Javadoc.LineBreak lineBreak;
-        while ((lineBreak = lineBreaks.remove(cursor + 1)) != null) {
-            cursor++;
-            js.add(lineBreak);
+        private LinkComment(String text) {
+            this.text = text;
         }
 
-        for (int i = 0; i < dts.size(); i++) {
-            DocTree dt = dts.get(i);
-            if (i > 0 && dt instanceof DCTree.DCText) {
-                // the whitespace is part of the text
-                js.addAll(visitText(((DCTree.DCText) dt).getBody()));
-            } else {
-                while ((lineBreak = lineBreaks.remove(cursor + 1)) != null) {
-                    cursor++;
-                    js.add(lineBreak);
-                }
-
-                js.addAll(whitespaceBefore());
-                if (dt instanceof DCTree.DCText) {
-                    js.addAll(visitText(((DCTree.DCText) dt).getBody()));
-                } else if (dt instanceof DCTree.DCComment) {
-                    js.addAll(visitText(((DCTree.DCComment) dt).getBody()));
-                } else {
-                    js.add((Javadoc) scan(dt, emptyList()));
-                }
-            }
+        @Override
+        public String getText() {
+            return text;
         }
-        return js;
-    }
 
-    /**
-     * A {@link J} may contain new lines in each {@link Space} and each new line will have a corresponding
-     * {@link org.openrewrite.java.tree.Javadoc.LineBreak}.
-     * <p>
-     * This method collects the linebreaks associated to new lines in a Space, and removes the applicable linebreaks
-     * from the map.
-     */
-    private List<Javadoc> lineBreaksInMultilineJReference() {
-        List<Integer> linebreakIndexes = lineBreaks.keySet().stream()
-                .filter(o -> o <= cursor)
-                .collect(toList());
-
-        List<Javadoc> referenceLineBreaks = linebreakIndexes.stream()
-                .sorted()
-                .map(lineBreaks::get)
-                .collect(toList());
-
-        for (Integer key : linebreakIndexes) {
-            lineBreaks.remove(key);
+        @Override
+        public int getSourcePos(int index) {
+            return index;
         }
-        return referenceLineBreaks;
+
+        @Override
+        public CommentStyle getStyle() {
+            return CommentStyle.JAVADOC;
+        }
+
+        @Override
+        public boolean isDeprecated() {
+            return false;
+        }
     }
 
     class JavaVisitor extends TreeScanner<J, Space> {
@@ -1217,13 +482,14 @@ public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Jav
                             new J.Identifier(randomId(),
                                     Space.build(whitespaceAfterDot, emptyList()),
                                     Markers.EMPTY,
-                                    emptyList(), fieldAccess.name.toString(), null, null),
+                                    emptyList(),
+                                    fieldAccess.name.toString(), null, null),
                             Markers.EMPTY),
                     typeMapping.type(node));
         }
 
         @Override
-        public J visitIdentifier(com.sun.source.tree.IdentifierTree node, Space fmt) {
+        public J visitIdentifier(IdentifierTree node, Space fmt) {
             String name = node.getName().toString();
             cursor += name.length();
             JavaType type = typeMapping.type(node);
@@ -1317,6 +583,7 @@ public class ReloadableJava8JavadocVisitor extends DocTreeScanner<Tree, List<Jav
 
             JCTree.JCWildcard wildcard = (JCTree.JCWildcard) node;
             JLeftPadded<J.Wildcard.Bound> bound = null;
+
             if (wildcard.kind.kind != null) {
                 switch (wildcard.kind.kind) {
                     case EXTENDS:

@@ -26,7 +26,6 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.MinimumJava11;
-import org.openrewrite.java.MinimumJava21;
 import org.openrewrite.java.MinimumJava25;
 import org.openrewrite.java.OrderImports;
 import org.openrewrite.java.format.AutoFormat;
@@ -3849,7 +3848,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    // Intentionally not gated by @MinimumJava21 so JDK 8/11/17 round-trip behavior is also covered.
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
     @ParameterizedTest
     @ValueSource(strings = {
@@ -3870,7 +3868,6 @@ class JavadocTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @MinimumJava21
     @Test
     void seeAnchorReference() {
         rewriteRun(
@@ -3891,7 +3888,6 @@ class JavadocTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @MinimumJava21
     @Test
     void localAnchorReference() {
         rewriteRun(
@@ -3913,7 +3909,6 @@ class JavadocTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @MinimumJava21
     @Test
     void changeTypeInAnchorReference() {
         rewriteRun(
@@ -3960,7 +3955,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    @MinimumJava21
     @Test
     void serialFieldWithType() {
         rewriteRun(
@@ -3985,7 +3979,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    @MinimumJava21
     @Test
     void inlineTagsWithoutTreeTypeOfTheirOwn() {
         rewriteRun(
@@ -4012,7 +4005,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    @MinimumJava21
     @Test
     void escapedAtSigns() {
         rewriteRun(
@@ -4037,7 +4029,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    @MinimumJava21
     @Test
     void surplusClosingBrace() {
         rewriteRun(
@@ -4058,7 +4049,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    @MinimumJava21
     @Test
     void unicodeEscapesInTagsAndMarkup() {
         rewriteRun(
@@ -4080,7 +4070,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    @MinimumJava21
     @Test
     void malformedTagKeepsFollowingTags() {
         rewriteRun(
