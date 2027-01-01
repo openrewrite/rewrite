@@ -1916,7 +1916,7 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         }
         try {
             // The spacing of initialized enums such as `ONE   (1)` is handled in the `visitNewClass` method, so set it explicitly to “” here.
-            String prefix = isEnum(t) ? "" : source.substring(cursor, indexOfNextNonWhitespace(cursor, source));
+            String prefix = isEnum(t) ? "" : source.substring(cursor, endOfPrefix(t));
             cursor += prefix.length();
             @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithCommentTree(prefix, (JCTree) t, commentTree((JCTree) t)));
             return j;
@@ -1924,6 +1924,18 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
             reportJavaParsingException(ex);
             throw ex;
         }
+    }
+
+    /**
+     * A class can follow a stray `;` of the compilation unit. No tree element holds that `;`, so it becomes part of the
+     * prefix. Otherwise, the modifiers and annotations of the class aren't recognized.
+     */
+    private int endOfPrefix(Tree t) {
+        int end = indexOfNextNonWhitespace(cursor, source);
+        while (t instanceof JCClassDecl && end < source.length() && source.charAt(end) == ';') {
+            end = indexOfNextNonWhitespace(end + 1, source);
+        }
+        return end;
     }
 
     private static Method getCommentTreeMethod() {

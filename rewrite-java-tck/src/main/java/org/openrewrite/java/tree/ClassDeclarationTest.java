@@ -25,6 +25,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.MinimumJava17;
 import org.openrewrite.java.MinimumJava25;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -149,6 +150,28 @@ class ClassDeclarationTest implements RewriteTest {
             """
               class A {};
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "class A {};\n\n@Deprecated\npublic class B {}",
+      "class A {} ; ;\n/** Javadoc */\n@Deprecated public class B {}",
+      "import java.util.List;;\n// comment\n@Deprecated\npublic class B {}"
+    })
+    void modifiersAfterStraySemicolon(String source) {
+        rewriteRun(
+          // The semicolon is part of the whitespace before `B`
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            source,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration b = cu.getClasses().get(cu.getClasses().size() - 1);
+                assertThat(b.getModifiers()).extracting(J.Modifier::getType).containsExactly(J.Modifier.Type.Public);
+                assertThat(b.getLeadingAnnotations()).hasSize(1);
+                assertThat(b.getPadding().getKind().getPrefix().getWhitespace()).isEqualTo(" ");
+            })
           )
         );
     }

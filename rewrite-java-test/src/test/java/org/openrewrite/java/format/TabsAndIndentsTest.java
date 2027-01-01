@@ -1156,6 +1156,33 @@ class TabsAndIndentsTest implements RewriteTest {
     }
 
     @Test
+    void keepModifiersAfterStraySemicolon() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              class A {
+              };
+
+              @Deprecated
+              public class B {
+                int n;
+              }
+              """,
+            """
+              class A {
+              }
+
+              @Deprecated
+              public class B {
+                  int n;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void lineComment() {
         rewriteRun(
           java(
