@@ -46,4 +46,66 @@ class ChangeTypeInStringLiteralTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void onlyWholeTypeNames() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTypeInStringLiteral("javax.type.A", "jakarta.type.B")),
+          java(
+            """
+              class Test {
+                  String path = "javax/type/A";
+                  String longer = "org.javax.type.A";
+                  String other = "javax.type.AB";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTypes() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeTypeInStringLiteral("javax.type.A$Nested", "jakarta.type.B$Nested"),
+            new ChangeTypeInStringLiteral("javax.type.C", "jakarta.type.C")),
+          java(
+            """
+              class Test {
+                  String nested = "javax.type.A$Nested";
+                  String outer = "javax.type.C$Nested";
+                  String member = "javax.type.C.method";
+              }
+              """,
+            """
+              class Test {
+                  String nested = "jakarta.type.B$Nested";
+                  String outer = "jakarta.type.C$Nested";
+                  String member = "jakarta.type.C.method";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void afterEscape() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTypeInStringLiteral("javax.type.A", "jakarta.type.B")),
+          java(
+            """
+              class Test {
+                  String line = "type:\\njavax.type.A";
+                  String backslash = "C:\\\\njavax.type.A";
+              }
+              """,
+            """
+              class Test {
+                  String line = "type:\\njakarta.type.B";
+                  String backslash = "C:\\\\njavax.type.A";
+              }
+              """
+          )
+        );
+    }
 }
