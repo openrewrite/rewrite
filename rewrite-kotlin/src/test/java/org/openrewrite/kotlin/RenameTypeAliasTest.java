@@ -156,4 +156,107 @@ class RenameTypeAliasTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void everyUseAsAType() {
+        rewriteRun(
+          kotlin(
+            """
+              open class Test
+              typealias OldAlias = Test
+              typealias Other = OldAlias
+              class Sub : OldAlias()
+              class Box<T : OldAlias>
+              fun OldAlias.self(): OldAlias = this
+              fun cast(x: Any): OldAlias? = if (x is OldAlias) x else x as? OldAlias
+              val list = listOf<OldAlias>()
+              val function: (OldAlias) -> Unit = { }
+              val type = OldAlias::class
+              val constructor = ::OldAlias
+              """,
+            """
+              open class Test
+              typealias NewAlias = Test
+              typealias Other = NewAlias
+              class Sub : NewAlias()
+              class Box<T : NewAlias>
+              fun NewAlias.self(): NewAlias = this
+              fun cast(x: Any): NewAlias? = if (x is NewAlias) x else x as? NewAlias
+              val list = listOf<NewAlias>()
+              val function: (NewAlias) -> Unit = { }
+              val type = NewAlias::class
+              val constructor = ::NewAlias
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepVariablesAndFunctionsOfTheSameName() {
+        rewriteRun(
+          kotlin(
+            """
+              class Test
+              typealias OldAlias = Test
+              class A(val OldAlias: Test) {
+                  fun OldAlias() = OldAlias
+                  fun call() = OldAlias()
+              }
+              fun f(OldAlias: Test) = A(OldAlias = OldAlias).OldAlias()
+              """,
+            """
+              class Test
+              typealias NewAlias = Test
+              class A(val OldAlias: Test) {
+                  fun OldAlias() = OldAlias
+                  fun call() = OldAlias()
+              }
+              fun f(OldAlias: Test) = A(OldAlias = OldAlias).OldAlias()
+              """
+          )
+        );
+    }
+
+    @Test
+    void importOfAnAlias() {
+        rewriteRun(
+          spec -> spec.recipe(new RenameTypeAlias("OldAlias", "NewAlias", "foo.Test")),
+          kotlin(
+            """
+              package foo
+              class Test
+              typealias OldAlias = Test
+              """,
+            """
+              package foo
+              class Test
+              typealias NewAlias = Test
+              """
+          ),
+          kotlin(
+            """
+              import foo.OldAlias
+
+              val a: OldAlias = OldAlias()
+              """,
+            """
+              import foo.NewAlias
+
+              val a: NewAlias = NewAlias()
+              """
+          ),
+          kotlin(
+            """
+              import foo.OldAlias as Imported
+
+              val a: Imported = Imported()
+              """,
+            """
+              import foo.NewAlias as Imported
+
+              val a: Imported = Imported()
+              """
+          )
+        );
+    }
 }

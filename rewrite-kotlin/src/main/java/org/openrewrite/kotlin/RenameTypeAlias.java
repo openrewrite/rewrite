@@ -20,8 +20,12 @@ import lombok.Value;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.kotlin.tree.K;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -52,58 +56,55 @@ public class RenameTypeAlias extends Recipe {
         return Preconditions.check(new UsesType<>(fullyQualifiedAliasedType, true), new KotlinIsoVisitor<ExecutionContext>() {
             @Override
             public K.TypeAlias visitTypeAlias(K.TypeAlias typeAlias, ExecutionContext ctx) {
-                if (!aliasName.equals(typeAlias.getSimpleName()) || !TypeUtils.isOfClassType(typeAlias.getType(), fullyQualifiedAliasedType)) {
-                    return typeAlias;
+                K.TypeAlias t = super.visitTypeAlias(typeAlias, ctx);
+                if (!aliasName.equals(t.getSimpleName()) || !TypeUtils.isOfClassType(t.getType(), fullyQualifiedAliasedType)) {
+                    return t;
                 }
-                return typeAlias.withName(typeAlias.getName().withSimpleName(newName));
+                return t.withName(t.getName().withSimpleName(newName));
+            }
+
+            @Override
+            public J.Import visitImport(J.Import anImport, ExecutionContext ctx) {
+                J.Import i = super.visitImport(anImport, ctx);
+                J.Identifier name = i.getQualid().getName();
+                // The import of a type alias has no type, so its uses tell what it stands for
+                if (aliasName.equals(name.getSimpleName()) &&
+                    isUsedForAliasedType(anImport.getAlias() == null ? name : anImport.getAlias())) {
+                    return i.withQualid(i.getQualid().withName(name.withSimpleName(newName)));
+                }
+                return i;
+            }
+
+            private boolean isUsedForAliasedType(J.Identifier imported) {
+                return new KotlinIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J.Import visitImport(J.Import anImport, AtomicBoolean used) {
+                        return anImport;
+                    }
+
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier i, AtomicBoolean used) {
+                        if (isNameOfAliasedType(i, imported.getSimpleName())) {
+                            used.set(true);
+                        }
+                        return i;
+                    }
+                }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
             }
 
             @Override
             public J.Identifier visitIdentifier(J.Identifier i, ExecutionContext ctx) {
-                if (!i.getSimpleName().equals(aliasName) || !TypeUtils.isOfClassType(i.getType(), fullyQualifiedAliasedType)) {
-                    return i;
-                }
-                if (!isVariableName(getCursor().getParentTreeCursor(), i) ||
-                        isAliasImport(getCursor().getParentTreeCursor(), i)) {
-                    i = i.withSimpleName(newName);
-                }
-                return i;
+                return isNameOfAliasedType(i, aliasName) ? i.withSimpleName(newName) : i;
             }
         });
     }
 
-    private boolean isVariableName(Cursor cursor, J.Identifier ident) {
-        Object value = cursor.getValue();
-        if (value instanceof J.MethodInvocation) {
-            J.MethodInvocation m = (J.MethodInvocation) value;
-            return m.getName() != ident;
-        } else if (value instanceof J.NewClass) {
-            J.NewClass m = (J.NewClass) value;
-            return m.getClazz() != ident;
-        } else if (value instanceof J.NewArray) {
-            J.NewArray a = (J.NewArray) value;
-            return a.getTypeExpression() != ident;
-        } else if (value instanceof J.VariableDeclarations) {
-            J.VariableDeclarations v = (J.VariableDeclarations) value;
-            return ident != v.getTypeExpression();
-        } else if (value instanceof J.VariableDeclarations.NamedVariable) {
-            Object maybeVd = cursor.getParentTreeCursor().getValue();
-            if (maybeVd instanceof J.VariableDeclarations) {
-                J.VariableDeclarations vd = (J.VariableDeclarations) maybeVd;
-                return vd.getModifiers().stream().noneMatch(x -> x.getType() == J.Modifier.Type.LanguageExtension && "typealias".equals(x.getKeyword()));
-            }
-            return true;
-        } else {
-            return !(value instanceof J.ParameterizedType);
-        }
-    }
-
-    private boolean isAliasImport(Cursor cursor, J.Identifier id) {
-        if (cursor.getValue() instanceof J.Import) {
-            J.Import ji = cursor.getValue();
-            return ji.getAlias() == id;
-        }
-
-        return false;
+    /**
+     * Whether an identifier names the aliased type by the given name. Only the name of a variable has a field type,
+     * and only the name of a function has a method type.
+     */
+    private boolean isNameOfAliasedType(J.Identifier i, String name) {
+        return name.equals(i.getSimpleName()) && i.getFieldType() == null && !(i.getType() instanceof JavaType.Method) &&
+               TypeUtils.isOfClassType(i.getType(), fullyQualifiedAliasedType);
     }
 }
