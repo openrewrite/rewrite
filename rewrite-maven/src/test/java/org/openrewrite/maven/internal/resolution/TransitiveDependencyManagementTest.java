@@ -83,14 +83,16 @@ class TransitiveDependencyManagementTest implements RewriteTest {
     }
 
     @CsvSource(nullValues = "null", value = {
-      "null,       null,                                                 driver:1.0, true",
-      "3.9.16,     null,                                                 driver:1.0, true",
-      "3.9.16,     -Dmaven.resolver.dependencyManagerTransitivity=true,  driver:1.0, true",
-      "3.10.3,     null,                                                 driver:1.0, true",
-      "3.10.3,     -Dmaven.resolver.dependencyManagerTransitivity=true,  driver:2.0, false",
-      "4.0.0-rc-7, null,                                                 driver:2.0, false",
-      "4.0.0-rc-7, -Dmaven.resolver.dependencyManagerTransitivity=false, driver:1.0, true",
-      "4.0.0-rc-7, -Dmaven.maven3Personality=true,                       driver:1.0, true"
+      "null,           null,                                                 driver:1.0, true",
+      "3.9.16,         null,                                                 driver:1.0, true",
+      "3.9.16,         -Dmaven.resolver.dependencyManagerTransitivity=true,  driver:1.0, true",
+      "3.10.3,         null,                                                 driver:1.0, true",
+      "3.10.3,         -Dmaven.resolver.dependencyManagerTransitivity=true,  driver:2.0, false",
+      "4.0.0-alpha-13, null,                                                 driver:1.0, true",
+      "4.0.0-beta-5,   null,                                                 driver:2.0, false",
+      "4.0.0-rc-7,     null,                                                 driver:2.0, false",
+      "4.0.0-rc-7,     -Dmaven.resolver.dependencyManagerTransitivity=false, driver:1.0, true",
+      "4.0.0-rc-7,     -Dmaven.maven3Personality=true,                       driver:1.0, true"
     })
     @ParameterizedTest
     void followsTheMavenThatBuildsTheProject(@Nullable String mavenVersion, @Nullable String mavenConfig,

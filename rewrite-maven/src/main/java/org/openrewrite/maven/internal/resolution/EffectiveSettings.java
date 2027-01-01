@@ -24,14 +24,13 @@ import org.apache.maven.model.Profile;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.semver.Semver;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The settings that {@link EffectiveModelBuilder} puts on a model building request. {@link ResolverSettings} makes
@@ -40,7 +39,9 @@ import java.util.regex.Pattern;
 @Value
 public class EffectiveSettings {
 
-    private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+)\\.(\\d+)");
+    private static final String FIRST_MAVEN_3_10 = "3.10.0-rc-1";
+
+    private static final String FIRST_WITH_TRANSITIVE_MANAGEMENT = "4.0.0-beta-5";
 
     private static final String DEPENDENCY_MANAGER_TRANSITIVITY = "maven.resolver.dependencyManagerTransitivity";
 
@@ -67,27 +68,27 @@ public class EffectiveSettings {
 
     /**
      * Whether the {@code <dependencyManagement>} of a dependency's pom applies to that dependency's own transitive
-     * dependencies. Maven 4 does this by default, and Maven 3.10 only when asked to. Earlier versions apply only the
-     * project's own.
+     * dependencies. Maven 4 does this by default since 4.0.0-beta-5, and Maven 3.10 only when asked to. Earlier versions
+     * apply only the project's own.
      */
     public boolean isDependencyManagementTransitive() {
-        if (!isMavenAtLeast(mavenVersion, 3, 10)) {
+        if (!isMaven310OrLater(mavenVersion)) {
             return false;
         }
         String transitivity = userProperties.get(DEPENDENCY_MANAGER_TRANSITIVITY);
         if (transitivity != null) {
             return Boolean.parseBoolean(transitivity);
         }
-        return isMavenAtLeast(mavenVersion, 4, 0) && !Boolean.parseBoolean(userProperties.get(MAVEN_3_PERSONALITY));
+        return isMavenAtLeast(mavenVersion, FIRST_WITH_TRANSITIVE_MANAGEMENT) &&
+               !Boolean.parseBoolean(userProperties.get(MAVEN_3_PERSONALITY));
     }
 
-    static boolean isMavenAtLeast(@Nullable String mavenVersion, int major, int minor) {
-        Matcher majorMinor = MAJOR_MINOR.matcher(mavenVersion == null ? "" : mavenVersion.trim());
-        if (!majorMinor.find()) {
-            return false;
-        }
-        int actualMajor = Integer.parseInt(majorMinor.group(1));
-        return actualMajor > major || actualMajor == major && Integer.parseInt(majorMinor.group(2)) >= minor;
+    static boolean isMaven310OrLater(@Nullable String mavenVersion) {
+        return isMavenAtLeast(mavenVersion, FIRST_MAVEN_3_10);
+    }
+
+    private static boolean isMavenAtLeast(@Nullable String mavenVersion, String minimum) {
+        return mavenVersion != null && Semver.compare(mavenVersion.trim(), minimum, Semver.Ecosystem.MAVEN) >= 0;
     }
 
     /** The ids in {@code activeProfiles} without a {@code !} or {@code -} prefix. */

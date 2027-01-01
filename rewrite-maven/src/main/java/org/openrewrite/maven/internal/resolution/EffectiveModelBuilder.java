@@ -187,7 +187,7 @@ public class EffectiveModelBuilder {
          * and caches the super POM before other threads use it.
          */
         public static DefaultModelBuilder shared(@Nullable String mavenVersion) {
-            return EffectiveSettings.isMavenAtLeast(mavenVersion, 3, 10) ? SHARED : MAVEN_3_9;
+            return EffectiveSettings.isMaven310OrLater(mavenVersion) ? SHARED : MAVEN_3_9;
         }
 
         /**
@@ -196,7 +196,7 @@ public class EffectiveModelBuilder {
          * pass through such states between two recipe edits.
          */
         public static DefaultModelBuilder lenient(@Nullable String mavenVersion) {
-            return EffectiveSettings.isMavenAtLeast(mavenVersion, 3, 10) ? LENIENT : MAVEN_3_9_LENIENT;
+            return EffectiveSettings.isMaven310OrLater(mavenVersion) ? LENIENT : MAVEN_3_9_LENIENT;
         }
 
         @Override
