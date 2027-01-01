@@ -72,6 +72,23 @@ public class TemplateTypesTests : RewriteTest
     }
 
     [Fact]
+    public void AnAttributeWithoutArgumentsHasItsConstructor()
+    {
+        var args = Capture.Expression(variadic: new());
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Attribute($"System.Serializable({args})"),
+                CSharpTemplate.Attribute($"System.Obsolete({args})")))),
+            CSharp("""
+                [System.Serializable]
+                class C { }
+                """, """
+                [System.Obsolete]
+                class C { }
+                """));
+    }
+
+    [Fact]
     public void AnAttributeBindsTheConstructorOfItsCapturedArgument()
     {
         var text = Capture.Expression();
@@ -85,6 +102,43 @@ public class TemplateTypesTests : RewriteTest
                 """, """
                 [System.ComponentModel.Description("a")]
                 class C { }
+                """));
+    }
+
+    [Fact]
+    public void AnAttributeBindsTheConstructorOfACapturedNameof()
+    {
+        var name = Capture.Expression();
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Attribute($"Obsolete({name})"),
+                CSharpTemplate.Attribute($"System.ComponentModel.Description({name})")))),
+            CSharp("""
+                [System.Obsolete(nameof(C))]
+                class C { }
+                """, """
+                [System.ComponentModel.Description(nameof(C))]
+                class C { }
+                """));
+    }
+
+    [Fact]
+    public void AGenericAttributeHasTheTypeItCaptures()
+    {
+        const string mark = "class MarkAttribute<T> : System.Attribute { }";
+        var type = Capture.Type();
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Attribute($"System.ComponentModel.TypeConverter(typeof({type}))"),
+                CSharpTemplate.Attribute($"Mark<{type}>", context: [mark])))),
+            CSharp($$"""
+                [System.ComponentModel.TypeConverter(typeof(C))]
+                class C { }
+                {{mark}}
+                """, $$"""
+                [Mark<C>]
+                class C { }
+                {{mark}}
                 """));
     }
 

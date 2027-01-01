@@ -379,6 +379,24 @@ public class CompilesTests : RewriteTest
     }
 
     [Fact]
+    public void TheOutputGetsTheGlobalUsingsOfThePackageTheRecipeMigratesTo()
+    {
+        const string source = "class C { int Foo(int i) => i; int M() => Foo(1); }";
+        var output = source.Replace("Foo(1)", "Abs(1)");
+        RewriteRun(
+            spec => spec
+                .SetRecipe(new RenameCalls("Foo", "Abs"))
+                .SetValidations(new Validations { TypesAttributed = false })
+                .ExpectOutputCompiles(globalUsings: ["static System.Math"]),
+            CSharp(source, output)
+        );
+        Assert.Throws<FailException>(() => RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Abs")).ExpectOutputCompiles(),
+            CSharp(source, output)
+        ));
+    }
+
+    [Fact]
     public void AnExpectedErrorTheCompilerDoesNotReportFails()
     {
         var failure = Assert.Throws<FailException>(() => RewriteRun(
@@ -404,6 +422,64 @@ public class CompilesTests : RewriteTest
             "wrong:\n" +
             "  source.cs(7,9): error CS0103: The name 'Baz' does not exist in the current context\n",
             failure.Message);
+    }
+
+    [Fact]
+    public void CompilableOutputFailsEveryTestWhoseOutputDoesNotCompile()
+    {
+        var failure = Assert.Throws<FailException>(() => RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Missing"))
+                .SetValidations(new Validations { CompilableOutput = true }),
+            CSharp(Calls("Foo"), Calls("Missing"))
+        ));
+
+        Assert.Equal(
+            "The recipe's output doesn't compile against net11.0:\n" +
+            "  source.cs(7,9): error CS0103: The name 'Missing' does not exist in the current context\n" +
+            "source.cs:\n" + Calls("Missing") + "\n" +
+            "A test whose output needs another framework or package names it with spec.ExpectOutputCompiles(...), and " +
+            "one whose output isn't meant to compile opts out with " +
+            "spec.SetValidations(new Validations { CompilableOutput = false }).",
+            failure.Message);
+    }
+
+    [Fact]
+    public void CompilableOutputIgnoresTheErrorsOfTheInput()
+    {
+        var validations = new Validations { CompilableOutput = true, InputCompiles = false, TypesAttributed = false };
+        var source = Calls("Foo").Replace("void Bar() { }", "void Bar() { Baz(); }");
+        RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Bar")).SetValidations(validations),
+            CSharp(source, source.Replace("        Foo();", "        Bar();"))
+        );
+
+        var failure = Assert.Throws<FailException>(() => RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Missing")).SetValidations(validations),
+            CSharp(source, source.Replace("        Foo();", "        Missing();"))
+        ));
+        Assert.Contains("'Missing'", failure.Message.Split("source.cs:")[0]);
+        Assert.DoesNotContain("'Baz'", failure.Message);
+    }
+
+    [Fact]
+    public void CompilableOutputLeavesOutputToTheReferencesTheTestNames()
+    {
+        const string source =
+            """
+            static class Extensions
+            {
+                public static string Foo(this string s) => s;
+                static string M(string s) => s.Foo();
+            }
+            """;
+        RewriteRun(
+            spec => spec
+                .SetRecipe(new RenameCalls("Foo", "ReplaceLineEndings"))
+                .SetValidations(new Validations { CompilableOutput = true, TypesAttributed = false })
+                .SetReferenceAssemblies(Assemblies.Net48)
+                .ExpectOutputCompiles(Assemblies.Net90),
+            CSharp(source, source.Replace("s.Foo()", "s.ReplaceLineEndings()"))
+        );
     }
 
     private static IEnumerable<MetadataReference> ReferenceAssemblies(

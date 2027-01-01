@@ -26,8 +26,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -100,6 +99,17 @@ public class AddMethodParameter extends Recipe {
                     if (parameter instanceof J.VariableDeclarations && ((J.VariableDeclarations) parameter).getVariables().get(0).getSimpleName().equals(parameterName)) {
                         return method;
                     }
+                }
+                if (method.getBody() != null) {
+                    KeepReadingField keepReadingField = new KeepReadingField(getCursor());
+                    J.Block body = (J.Block) keepReadingField.visitNonNull(method.getBody(), ctx, getCursor());
+                    if (keepReadingField.isNameTaken()) {
+                        return method;
+                    }
+                    for (JavaType.FullyQualified owner : keepReadingField.staticOwners) {
+                        maybeAddImport(owner);
+                    }
+                    method = method.withBody(body);
                 }
                 J.VariableDeclarations parameter = createParameter(method);
                 method = autoFormat(addParameter(method, parameter), parameter, ctx, getCursor().getParentTreeCursor());
@@ -305,6 +315,98 @@ public class AddMethodParameter extends Recipe {
                 return SearchResult.found(classDecl);
             }
             return super.visitClassDeclaration(classDecl, ctx);
+        }
+    }
+
+    /**
+     * Selects a field from {@code this} or its class where the new parameter would hide it from the method's body.
+     */
+    private class KeepReadingField extends JavaVisitor<ExecutionContext> {
+        private final Cursor method;
+        private final Set<JavaType.FullyQualified> staticOwners = new LinkedHashSet<>();
+        private boolean hasConflict;
+        private boolean nestedClassReadsLocal;
+        private boolean nestedClassDeclaresLocal;
+
+        KeepReadingField(Cursor method) {
+            this.method = method;
+        }
+
+        /**
+         * Whether the name already belongs to a variable in or around the method, which the parameter would clash
+         * with or hide.
+         */
+        boolean isNameTaken() {
+            return hasConflict || nestedClassReadsLocal && !nestedClassDeclaresLocal;
+        }
+
+        @Override
+        public J visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
+            if (parameterName.equals(variable.getSimpleName())) {
+                if (nestedClasses().isEmpty()) {
+                    hasConflict = true;
+                } else {
+                    nestedClassDeclaresLocal = true;
+                }
+            }
+            return super.visitVariable(variable, ctx);
+        }
+
+        @Override
+        public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+            JavaType.Variable variable = identifier.getFieldType();
+            if (variable == null || !parameterName.equals(identifier.getSimpleName()) || !isReadByName(identifier)) {
+                return identifier;
+            }
+            List<JavaType> nestedClasses = nestedClasses();
+            if (!(variable.getOwner() instanceof JavaType.FullyQualified)) {
+                if (nestedClasses.isEmpty()) {
+                    hasConflict = true;
+                } else {
+                    nestedClassReadsLocal = true;
+                }
+                return identifier;
+            }
+            for (JavaType nestedClass : nestedClasses) {
+                if (TypeUtils.isAssignableTo(variable.getOwner(), nestedClass)) {
+                    return identifier;
+                }
+            }
+            Expression qualifier = ChangeFieldName.qualifier(variable, getCursor());
+            if (qualifier == null) {
+                hasConflict = true;
+                return identifier;
+            }
+            if (variable.hasFlags(Flag.Static)) {
+                staticOwners.add((JavaType.FullyQualified) variable.getOwner());
+            }
+            return new J.FieldAccess(randomId(), identifier.getPrefix(), Markers.EMPTY, qualifier,
+                    JLeftPadded.build(identifier.withPrefix(Space.EMPTY)), identifier.getType());
+        }
+
+        private boolean isReadByName(J.Identifier identifier) {
+            Object parent = getCursor().getParentTreeCursor().getValue();
+            return !(parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getName() == identifier ||
+                     parent instanceof J.VariableDeclarations.NamedVariable &&
+                     ((J.VariableDeclarations.NamedVariable) parent).getName() == identifier ||
+                     // A case label names an enum constant without its class
+                     parent instanceof J.Case && identifier.getFieldType() != null &&
+                     identifier.getFieldType().hasFlags(Flag.Enum));
+        }
+
+        /**
+         * The types of the classes between the cursor and the method.
+         */
+        private List<JavaType> nestedClasses() {
+            List<JavaType> types = new ArrayList<>();
+            for (Cursor c = getCursor(); c != null && c != method; c = c.getParent()) {
+                if (c.getValue() instanceof J.ClassDeclaration) {
+                    types.add(c.<J.ClassDeclaration>getValue().getType());
+                } else if (c.getValue() instanceof J.NewClass && c.<J.NewClass>getValue().getBody() != null) {
+                    types.add(c.<J.NewClass>getValue().getType());
+                }
+            }
+            return types;
         }
     }
 }

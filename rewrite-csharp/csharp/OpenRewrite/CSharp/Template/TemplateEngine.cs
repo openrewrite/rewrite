@@ -721,9 +721,9 @@ internal static class TemplateEngine
             if (capture is Capture<Expression> { IsVariadic: true, Kind: CaptureKind.Expression } variadic)
             {
                 var elements = values.GetList<Expression>(name);
-                // An attribute without arguments drops its parentheses, and one that names an argument, as in
-                // [Test(Name = "x")], has no placeholder to stand for it. The substitution splices both.
-                if (scaffoldKind == ScaffoldKind.Attribute && (elements.Count == 0 || elements.Any(e => e is Assignment or NamedExpression)))
+                // An attribute that names an argument, as in [Test(Name = "x")], has no placeholder to stand for it, so
+                // the substitution splices its arguments.
+                if (scaffoldKind == ScaffoldKind.Attribute && elements.Any(e => e is Assignment or NamedExpression))
                     continue;
 
                 typedCaptures.Remove(name);
@@ -740,6 +740,8 @@ internal static class TemplateEngine
                 }
 
                 var placeholder = Regex.Escape(Placeholder.ToPlaceholder(name));
+                if (scaffoldKind == ScaffoldKind.Attribute && placeholders.Count == 0)
+                    code = Regex.Replace(code, $@"\(\s*{placeholder}\s*\)", "");
                 code = placeholders.Count == 0
                     ? Regex.Replace(code, $@"\s*,\s*{placeholder}|{placeholder}\s*,\s*|{placeholder}", "")
                     : code.Replace(Placeholder.ToPlaceholder(name), string.Join(", ", placeholders), StringComparison.Ordinal);

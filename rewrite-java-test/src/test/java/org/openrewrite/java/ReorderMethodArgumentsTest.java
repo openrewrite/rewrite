@@ -285,6 +285,40 @@ class ReorderMethodArgumentsTest implements RewriteTest {
     }
 
     @Test
+    void reorderArgumentsOfOneTypeOnlyOnce() {
+        rewriteRun(
+          spec -> spec.recipe(new ReorderMethodArguments("a.A foo(String,String)",
+              new String[]{"n", "s"}, new String[]{"s", "n"}, null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                 public void foo(String s, String n) {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.*;
+              public class B {
+                 public void test() {
+                     new A().foo("s", "n");
+                 }
+              }
+              """,
+            """
+              import a.*;
+              public class B {
+                 public void test() {
+                     new A().foo("n", "s");
+                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void reorderArgumentsInConstructors() {
         rewriteRun(
           spec -> spec.recipes(

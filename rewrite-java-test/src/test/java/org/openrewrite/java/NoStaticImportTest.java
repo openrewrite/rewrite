@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.java.Assertions.java;
@@ -46,6 +47,35 @@ class NoStaticImportTest implements RewriteTest {
                   void test() {
                       Object o = Collections.emptyList();
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void methodOfNestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()"))
+            // The recipe changes the unqualified spelling only
+            .recipeQualityValidation(RecipeQualityValidation.builder().matchByTypeNotName(false).build()),
+          java(
+            """
+              import java.util.Comparator;
+              import java.util.Map;
+
+              import static java.util.Map.Entry.comparingByKey;
+
+              class Test {
+                  Comparator<Map.Entry<String, String>> c = comparingByKey();
+              }
+              """,
+            """
+              import java.util.Comparator;
+              import java.util.Map.Entry;
+
+              class Test {
+                  Comparator<Entry<String, String>> c = Entry.comparingByKey();
               }
               """
           )
@@ -287,6 +317,34 @@ class NoStaticImportTest implements RewriteTest {
                                 method0();
                             }
                         }.run();
+                    }
+                }
+                """
+              ));
+        }
+
+        @Test
+        void inheritedInstanceMethodsNotChanged() {
+            rewriteRun(
+              spec -> spec.recipe(NO_STATIC_IMPORT),
+              java("package a; public class Base { protected int count() { return 1; } }"),
+              java("package a; public class Middle extends Base {}"),
+              java(
+                """
+                import a.Middle;
+
+                class Test extends Middle {
+                    int n = count();
+                }
+                """
+              ),
+              java(
+                """
+                import a.Base;
+
+                class Outer extends Base {
+                    class Inner {
+                        int n = count();
                     }
                 }
                 """

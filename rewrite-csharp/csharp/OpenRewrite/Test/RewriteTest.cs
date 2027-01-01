@@ -342,7 +342,7 @@ public abstract class RewriteTest
                     }
                     AfterRecipe(spec, source, result?.After ?? source);
                 }
-                AssertOutputCompiles(recipeSpec, [..run.Finals, ..skipped], setup, projects);
+                AssertOutputCompiles(recipeSpec, [..run.Finals, ..skipped], setup, projects, compilations.Values);
 
                 if (run.Unsettled is var (cycle, changes))
                 {
@@ -401,7 +401,8 @@ public abstract class RewriteTest
             {
                 AfterRecipe(spec, source, source);
             }
-            AssertOutputCompiles(recipeSpec, parsed.Select(p => p.Source).ToList(), setup, projects);
+            AssertOutputCompiles(recipeSpec, parsed.Select(p => p.Source).ToList(), setup, projects,
+                compilations.Values);
         }
     }
 
@@ -414,7 +415,7 @@ public abstract class RewriteTest
     }
 
     private static void AssertOutputCompiles(RecipeSpec recipeSpec, List<SourceFile> finals, CompileSetup? setup,
-        TestProjects projects)
+        TestProjects projects, IEnumerable<CSharpCompilation> inputs)
     {
         var units = finals.OfType<CSharp.CompilationUnit>()
             .Select(unit => (Unit: unit, Text: PrintTree(unit, MarkerPrinter.Sanitized)))
@@ -428,6 +429,46 @@ public abstract class RewriteTest
                 ImmutableHashSet<string>.Empty,
                 $"The recipe's output doesn't compile against {Target(recipeSpec, check).TargetFramework}");
         }
+
+        if (recipeSpec.Validations.CompilableOutput && recipeSpec.OutputCompilations.Count == 0 &&
+            recipeSpec.Recipe != null && setup != null)
+        {
+            var errors = ErrorsOf(projects.Compile(
+                units.Select(u => (projects.Of(u.Unit), setup.Parse(u.Text, u.Unit.SourcePath))), setup).Values);
+            if (errors.Count > 0)
+            {
+                var ofInput = ErrorsOf(inputs).Select(Key).ToHashSet();
+                errors.RemoveAll(e => ofInput.Contains(Key(e)));
+            }
+            FailOn(errors,
+                $"The recipe's output doesn't compile against {recipeSpec.ReferenceAssemblies!.TargetFramework}",
+                "A test whose output needs another framework or package names it with " +
+                "spec.ExpectOutputCompiles(...), and one whose output isn't meant to compile opts out with " +
+                "spec.SetValidations(new Validations { CompilableOutput = false }).");
+        }
+
+        // Without the position, which an edit above the error moves
+        static (string?, string, string) Key(Diagnostic e) => (e.Location.SourceTree?.FilePath, e.Id, e.GetMessage());
+    }
+
+    private static List<Diagnostic> ErrorsOf(IEnumerable<CSharpCompilation> compilations) =>
+        compilations.Distinct().SelectMany(c => c.GetDiagnostics())
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+    private static void FailOn(List<Diagnostic> errors, string headline, string? optOut)
+    {
+        if (errors.Count == 0)
+        {
+            return;
+        }
+        var failing = errors.Select(e => e.Location.SourceTree).OfType<SyntaxTree>().Distinct();
+        Assert.Fail(string.Join("\n", [
+            $"{headline}:",
+            ..errors.Select(e => $"  {e}"),
+            ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}"),
+            ..optOut == null ? Array.Empty<string>() : [optOut]
+        ]));
     }
 
     /// <summary>
@@ -443,7 +484,7 @@ public abstract class RewriteTest
                     : ResolveAssemblies(Target(recipeSpec, check)).AddRange(recipeSpec.References))
                 .AddRange(check.AddReferences),
             check.Options ?? recipeSpec.CompilationOptions,
-            check.ParseOptions ?? recipeSpec.ParseOptions);
+            check.ParseOptions ?? recipeSpec.ParseOptions) { GlobalUsings = check.GlobalUsings };
 
     private static ReferenceAssemblies Target(RecipeSpec recipeSpec, OutputCompilation check) =>
         check.References ?? recipeSpec.ReferenceAssemblies ?? throw new ArgumentException(
@@ -455,21 +496,10 @@ public abstract class RewriteTest
         string? optOut = null)
     {
         var all = compilations.ToList();
-        var reported = all.SelectMany(c => c.GetDiagnostics())
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
+        var reported = ErrorsOf(all);
         var errors = reported.Where(e => !expectedErrors.Contains(e.Id)).ToList();
         var missing = expectedErrors.Where(id => reported.All(e => e.Id != id)).Order().ToList();
-        if (errors.Count > 0)
-        {
-            var failing = errors.Select(e => e.Location.SourceTree).OfType<SyntaxTree>().Distinct();
-            Assert.Fail(string.Join("\n", [
-                $"{headline}:",
-                ..errors.Select(e => $"  {e}"),
-                ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}"),
-                ..optOut == null ? Array.Empty<string>() : [optOut]
-            ]));
-        }
+        FailOn(errors, headline, optOut);
         if (missing.Count > 0)
         {
             Assert.Fail("The sources of the test were expected to fail to compile with " +
@@ -1368,7 +1398,8 @@ public class RecipeSpec
     /// <paramref name="parseOptions"/> when they differ from <see cref="CompilationOptions"/> and
     /// <see cref="ParseOptions"/>, such as to treat warnings as errors or build a console app, and also against
     /// <paramref name="addReferences"/>, as <see cref="AddReferences"/> has the input and the output compile, such as
-    /// the package a recipe migrates to.
+    /// the package a recipe migrates to, and with <paramref name="globalUsings"/>, such as <c>static System.Math</c>,
+    /// when that package adds usings to every project that references it.
     /// <paramref name="inspect"/> gets the compilation of each project, such as to emit and run the output. Call it
     /// once for each way the output has to compile. The first call also says how the output is parsed again for the
     /// checks that the recipe leaves it alone and builds the trees the parser builds, since the next run reads the
@@ -1376,10 +1407,11 @@ public class RecipeSpec
     /// </summary>
     public RecipeSpec ExpectOutputCompiles(ReferenceAssemblies? references = null,
         Action<CSharpCompilation>? inspect = null, CSharpCompilationOptions? options = null,
-        CSharpParseOptions? parseOptions = null, IEnumerable<MetadataReference>? addReferences = null)
+        CSharpParseOptions? parseOptions = null, IEnumerable<MetadataReference>? addReferences = null,
+        IEnumerable<string>? globalUsings = null)
     {
         _outputCompilations.Add(new OutputCompilation(references, inspect, options, parseOptions,
-            [..addReferences ?? []]));
+            [..addReferences ?? []], [..globalUsings ?? []]));
         return this;
     }
 
@@ -1436,7 +1468,8 @@ internal sealed record OutputCompilation(
     Action<CSharpCompilation>? Inspect,
     CSharpCompilationOptions? Options,
     CSharpParseOptions? ParseOptions,
-    ImmutableArray<MetadataReference> AddReferences);
+    ImmutableArray<MetadataReference> AddReferences,
+    ImmutableArray<string> GlobalUsings);
 
 /// <summary>The recipes of <see cref="RecipeSpec.SetRecipes"/>, run one after the other.</summary>
 internal sealed class RecipeSteps(IReadOnlyList<Recipe> steps) : Recipe
