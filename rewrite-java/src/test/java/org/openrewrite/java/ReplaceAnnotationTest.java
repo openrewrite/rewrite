@@ -323,4 +323,75 @@ class ReplaceAnnotationTest implements RewriteTest {
         }
     }
 
+    @Test
+    void replaceAnnotationInAnyPosition() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceAnnotation("@org.jetbrains.annotations.Nullable", "@org.jspecify.annotations.Nullable", null)),
+          java(
+            """
+              import org.jetbrains.annotations.Nullable;
+
+              import java.util.List;
+              import java.util.function.Function;
+
+              class A<@Nullable T> {
+                  private @Nullable String field;
+                  List<@Nullable String> typeArgument;
+                  Function<String, String> lambda = (@Nullable String s) -> s;
+                  Object cast = (@Nullable String) null;
+
+                  public @Nullable String method(String @Nullable [] array) {
+                      return null;
+                  }
+
+                  static <@Nullable S> void typeParameter() {
+                  }
+              }
+              """,
+            """
+              import org.jspecify.annotations.Nullable;
+
+              import java.util.List;
+              import java.util.function.Function;
+
+              class A<@Nullable T> {
+                  private @Nullable String field;
+                  List<@Nullable String> typeArgument;
+                  Function<String, String> lambda = (@Nullable String s) -> s;
+                  Object cast = (@Nullable String) null;
+
+                  public @Nullable String method(String @Nullable [] array) {
+                      return null;
+                  }
+
+                  static <@Nullable S> void typeParameter() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceAnnotationOfEnumConstant() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceAnnotation("@java.lang.Deprecated", "@java.lang.SuppressWarnings(\"deprecation\")", null)),
+          java(
+            """
+              enum E {
+                  @Deprecated
+                  A,
+                  B
+              }
+              """,
+            """
+              enum E {
+                  @SuppressWarnings("deprecation")
+                  A,
+                  B
+              }
+              """
+          )
+        );
+    }
 }

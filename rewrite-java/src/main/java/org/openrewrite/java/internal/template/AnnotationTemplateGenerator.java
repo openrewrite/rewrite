@@ -68,19 +68,22 @@ public class AnnotationTemplateGenerator {
                     StringBuilder before = new StringBuilder();
                     StringBuilder after = new StringBuilder();
 
-                    template(next(cursor), cursor.getValue(), before, after, newSetFromMap(new IdentityHashMap<>()));
-
                     J j = cursor.getValue();
                     J annotationParent = j instanceof J.Annotation && cursor.getParent() != null ? cursor.getParent().firstEnclosing(J.class) : null;
 
                     int level = 1;
-                    while (annotationParent instanceof J.NewArray || annotationParent instanceof J.Assignment || annotationParent instanceof J.Annotation) {
+                    while (annotationParent instanceof J.NewArray || annotationParent instanceof J.Assignment || annotationParent instanceof J.Annotation ||
+                           annotationParent instanceof J.Modifier || annotationParent instanceof J.ClassDeclaration.Kind) {
                         level += 1;
                         if (cursor.getParent(level) == null) {
                             break;
                         }
                         annotationParent = cursor.getParent(level).firstEnclosing(J.class);
                     }
+
+                    boolean onMethodOrClass = annotationParent instanceof J.MethodDeclaration || annotationParent instanceof J.ClassDeclaration;
+                    Cursor start = j instanceof J.Annotation && !onMethodOrClass ? enclosingMember(cursor) : cursor;
+                    template(next(start), start.getValue(), before, after, newSetFromMap(new IdentityHashMap<>()));
 
                     if (j instanceof J.MethodDeclaration || annotationParent instanceof J.MethodDeclaration) {
                         addDummyMethod(after);
@@ -92,9 +95,27 @@ public class AnnotationTemplateGenerator {
                         if (classCursor != null) {
                             addDummyClass(classCursor, after);
                         }
+                    } else if (j instanceof J.Annotation && !(next(start).getValue() instanceof JavaSourceFile)) {
+                        // An annotation on a type, a type parameter or an enum constant
+                        addDummyVariable(after);
                     }
                     return before + "/*" + TEMPLATE_COMMENT + "*/" + template + "\n" + after;
                 });
+    }
+
+    /**
+     * The member, statement or part of a class header around an annotation. In its place, a variable can have
+     * that annotation.
+     */
+    private Cursor enclosingMember(Cursor annotation) {
+        Cursor member = annotation;
+        while (true) {
+            Object parent = next(member).getValue();
+            if (parent instanceof J.Block || parent instanceof J.ClassDeclaration || parent instanceof JavaSourceFile) {
+                return member;
+            }
+            member = next(member);
+        }
     }
 
     protected void addDummyClass(Cursor cursor, StringBuilder after) {
