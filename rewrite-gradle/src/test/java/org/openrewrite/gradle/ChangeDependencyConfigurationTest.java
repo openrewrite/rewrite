@@ -352,30 +352,22 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
     @Test
     void dependenciesBlockInFreestandingScript() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "*", "implementation", "")),
+          spec -> spec.recipe(new ChangeDependencyConfiguration("com.google.code.findbugs", "*", "implementation", "")),
           buildGradle(
             """
               repositories {
-                  mavenLocal()
                   mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
               }
               dependencies {
-                  runtimeOnly 'org.openrewrite:rewrite-gradle:latest.release'
+                  runtimeOnly 'com.google.code.findbugs:jsr305:latest.release'
               }
               """,
             """
               repositories {
-                  mavenLocal()
                   mavenCentral()
-                  maven {
-                     url = uri("https://central.sonatype.com/repository/maven-snapshots")
-                  }
               }
               dependencies {
-                  implementation 'org.openrewrite:rewrite-gradle:latest.release'
+                  implementation 'com.google.code.findbugs:jsr305:latest.release'
               }
               """,
             spec -> spec.path("dependencies.gradle")
