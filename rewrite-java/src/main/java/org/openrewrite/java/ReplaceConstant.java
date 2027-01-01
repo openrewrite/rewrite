@@ -73,7 +73,7 @@ public class ReplaceConstant extends Recipe {
             public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
                 if (isConstant(fieldAccess.getName().getFieldType())) {
                     maybeRemoveImport(owningType);
-                    return replacement(fieldAccess.getName().getFieldType(), fieldAccess.getPrefix());
+                    return replacement(fieldAccess, fieldAccess.getName().getFieldType());
                 }
                 return super.visitFieldAccess(fieldAccess, ctx);
             }
@@ -84,7 +84,7 @@ public class ReplaceConstant extends Recipe {
                 if (isConstant(fieldType) && !isDeclaredName(ident)) {
                     // The subtype it is statically imported through, where that is how the file reaches it
                     maybeRemoveImport(TypeUtils.asFullyQualified(fieldType.getOwner()));
-                    return replacement(fieldType, ident.getPrefix());
+                    return replacement(ident, fieldType);
                 }
                 return super.visitIdentifier(ident, ctx);
             }
@@ -99,9 +99,14 @@ public class ReplaceConstant extends Recipe {
                        ((J.VariableDeclarations.NamedVariable) parent).getName() == ident;
             }
 
-            private J replacement(JavaType.Variable constant, Space prefix) {
+            private J replacement(Expression reference, JavaType.Variable constant) {
+                Space prefix = reference.getPrefix();
                 if (literal == null) {
                     literal = buildLiteral(constant.getType());
+                }
+                if (!(literal instanceof J.Literal) && isKotlin()) {
+                    // Kotlin has no cast of a primitive value
+                    return reference;
                 }
                 Expression replacement = literal;
                 // `a-MAX` would become `a--5`
@@ -109,6 +114,11 @@ public class ReplaceConstant extends Recipe {
                     replacement = new J.Parentheses<>(Tree.randomId(), Space.EMPTY, Markers.EMPTY, JRightPadded.build(replacement.withPrefix(Space.EMPTY)));
                 }
                 return replacement.withPrefix(prefix);
+            }
+
+            private boolean isKotlin() {
+                return "org.openrewrite.kotlin.tree.K$CompilationUnit".equals(
+                        getCursor().firstEnclosingOrThrow(JavaSourceFile.class).getClass().getName());
             }
 
             private boolean isNegative(J.Literal literal) {
