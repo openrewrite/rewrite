@@ -34,6 +34,26 @@ class OrderImportsTest implements RewriteTest {
         spec.recipe(new OrderImports());
     }
 
+    @Test
+    void orderImportsThatAreUsed() {
+        rewriteRun(
+          kotlin(
+            """
+              import java.util.Locale
+              import java.util.ArrayList
+
+              fun order(list: ArrayList<Locale>?): ArrayList<Locale>? = list
+              """,
+            """
+              import java.util.ArrayList
+              import java.util.Locale
+
+              fun order(list: ArrayList<Locale>?): ArrayList<Locale>? = list
+              """
+          )
+        );
+    }
+
     @DocumentExample
     @Test
     void orderImports() {
