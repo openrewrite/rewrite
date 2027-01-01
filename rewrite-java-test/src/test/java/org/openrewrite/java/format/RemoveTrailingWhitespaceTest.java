@@ -21,6 +21,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
+import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.java.Assertions.java;
 
@@ -52,6 +53,28 @@ class RemoveTrailingWhitespaceTest implements RewriteTest {
               }
               """,
             SourceSpec::noTrim
+          )
+        );
+    }
+
+    @Test
+    void keepAnnotationOnArrayDimension() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @Retention(RetentionPolicy.RUNTIME)
+              @interface A {
+              }
+
+              class Test {
+                  int[] a = new int @A
+                      [2];
+              }
+              """
           )
         );
     }

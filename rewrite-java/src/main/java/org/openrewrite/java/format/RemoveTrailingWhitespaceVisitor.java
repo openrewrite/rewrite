@@ -57,8 +57,9 @@ public class RemoveTrailingWhitespaceVisitor<P> extends JavaIsoVisitor<P> {
         String whitespace = s.getWhitespace();
         int lastNewline = whitespace.lastIndexOf('\n');
         // Skip import prefixes, leave those up to OrderImports which better understands that domain.
-        // A backslash is a line continuation in languages like Python, and must stay at the end of its line.
-        if (lastNewline > 0 && loc != Space.Location.IMPORT_PREFIX && whitespace.indexOf('\\') < 0) {
+        // A parser puts code that it has no tree element for into the whitespace, such as the annotation in `new int @A [2]`.
+        // That code must stay, and so must a backslash, which is a line continuation in languages like Python.
+        if (lastNewline > 0 && loc != Space.Location.IMPORT_PREFIX && !holdsCode(whitespace)) {
             StringBuilder ws = new StringBuilder();
             for (int i = 0; i < whitespace.length(); i++) {
                 char c = whitespace.charAt(i);
@@ -71,6 +72,16 @@ public class RemoveTrailingWhitespaceVisitor<P> extends JavaIsoVisitor<P> {
             s = s.withWhitespace(ws.toString());
         }
         return s;
+    }
+
+    private static boolean holdsCode(String whitespace) {
+        for (int i = 0; i < whitespace.length(); i++) {
+            char c = whitespace.charAt(i);
+            if (c != ',' && !Character.isWhitespace(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
