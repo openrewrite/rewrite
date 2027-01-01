@@ -175,7 +175,9 @@ public class AddLiteralMethodArgument extends Recipe {
          * is, since a literal can be given with its escapes.
          */
         private String escape(String text, char quote) {
-            boolean templates = !(getCursor().firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit);
+            JavaSourceFile sourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
+            String language = sourceFile == null ? "" : sourceFile.getClass().getName();
+            boolean templates = language.startsWith("org.openrewrite.kotlin.") || language.startsWith("org.openrewrite.groovy.");
             StringBuilder escaped = new StringBuilder();
             for (int i = 0; i < text.length(); i++) {
                 char c = text.charAt(i);
