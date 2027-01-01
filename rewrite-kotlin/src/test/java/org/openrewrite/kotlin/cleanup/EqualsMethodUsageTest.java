@@ -233,4 +233,111 @@ class EqualsMethodUsageTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void parenthesizeWhereTheComparisonBindsLooser() {
+        rewriteRun(
+          kotlin(
+            """
+              fun a(o: Any, p: Any) = "a" + o.equals(p)
+              fun b(o: Any, p: Any) = "a" + !o.equals(p)
+              fun c(o: Any, p: Any) = o.equals(p).not()
+              fun d(o: Any, p: Any, q: Boolean) = q == o.equals(p)
+              fun e(o: Any, p: Any) = o.equals(p) to 1
+              fun f(o: Any, p: Any, q: Boolean) = o.equals(p) && q
+              """,
+            """
+              fun a(o: Any, p: Any) = "a" + (o == p)
+              fun b(o: Any, p: Any) = "a" + (o != p)
+              fun c(o: Any, p: Any) = (o == p).not()
+              fun d(o: Any, p: Any, q: Boolean) = q == (o == p)
+              fun e(o: Any, p: Any) = (o == p) to 1
+              fun f(o: Any, p: Any, q: Boolean) = o == p && q
+              """
+          )
+        );
+    }
+
+    @Test
+    void parenthesizeArgument() {
+        rewriteRun(
+          kotlin(
+            """
+              fun a(o: Boolean, p: Boolean, q: Boolean) = o.equals(p && q)
+              fun b(o: Boolean, p: Any, q: Any) = o.equals(p == q)
+              fun c(o: Any, p: Boolean) = o.equals(if (p) o else 1) && p
+              fun d(o: Any, p: Any?) = o.equals(p ?: throw Exception()) || o.equals(1)
+              """,
+            """
+              fun a(o: Boolean, p: Boolean, q: Boolean) = o == (p && q)
+              fun b(o: Boolean, p: Any, q: Any) = o == (p == q)
+              fun c(o: Any, p: Boolean) = o == (if (p) o else 1) && p
+              fun d(o: Any, p: Any?) = o == (p ?: throw Exception()) || o == 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedCalls() {
+        rewriteRun(
+          kotlin(
+            """
+              fun a(o: Any, p: Any, q: Any) = !o.equals(p.equals(q))
+              fun b(o: Any, p: Any, q: Any) = o.equals(p).equals(q)
+              """,
+            """
+              fun a(o: Any, p: Any, q: Any) = o != (p == q)
+              fun b(o: Any, p: Any, q: Any) = (o == p) == q
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepWhereTheOperatorDiffersOrIsRejected() {
+        rewriteRun(
+          kotlin(
+            """
+              class A {
+                  fun equals(o: String): Boolean = true
+              }
+              class B {
+                  override fun equals(other: Any?) = super.equals(other)
+                  override fun hashCode() = 1
+              }
+              fun overload(o: A) = o.equals("x")
+              fun doubles(o: Double, p: Double) = o.equals(p)
+              fun floats(o: Float, p: Float?) = !o.equals(p)
+              fun numbers(o: Int, p: Long) = o.equals(p)
+              fun unrelated(o: String, p: Int) = o.equals(p)
+              fun named(o: Any, p: Any) = o.equals(other = p)
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepWhereAnOperandIsNarrowedToAFloatingPointNumber() {
+        rewriteRun(
+          kotlin(
+            """
+              fun a(o: Any, p: Any) = o is Double && p is Double && o.equals(p)
+              fun b(o: Any, p: Any) = when (o) {
+                  is Float -> o.equals(p as Float)
+                  else -> false
+              }
+              fun c(o: Any, p: String) = o.equals(p)
+              """,
+            """
+              fun a(o: Any, p: Any) = o is Double && p is Double && o.equals(p)
+              fun b(o: Any, p: Any) = when (o) {
+                  is Float -> o.equals(p as Float)
+                  else -> false
+              }
+              fun c(o: Any, p: String) = o == p
+              """
+          )
+        );
+    }
 }
