@@ -29,6 +29,8 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Javadoc;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @ToString
@@ -95,6 +97,13 @@ public class UseStaticImport extends Recipe {
 
                 if (m.getSelect() != null && canDrop(m.getSelect())) {
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+                    // One file can import a method of a name from one type only, so the first type to have it keeps it
+                    Map<String, String> importedFrom = getCursor().dropParentUntil(JavaSourceFile.class::isInstance)
+                            .computeMessageIfAbsent("importedFrom", key -> new HashMap<>());
+                    if (!receiverType.getFullyQualifiedName().equals(
+                            importedFrom.computeIfAbsent(m.getSimpleName(), key -> receiverType.getFullyQualifiedName()))) {
+                        return m;
+                    }
                     maybeRemoveImport(receiverType);
                     maybeAddImport(receiverType.getFullyQualifiedName(), m.getSimpleName(), false);
                     return m.withSelect(null).withName(m.getName().withPrefix(m.getSelect().getPrefix()));

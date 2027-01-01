@@ -391,6 +391,44 @@ class UseStaticImportTest implements RewriteTest {
 
     @Issue("https://github.com/openrewrite/rewrite/pull/5816")
     @Test
+    void importAMethodNameFromOneTypeOnly() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("*..* isDigit(..)")),
+          java(
+            """
+              package rules;
+              public class Rules {
+                  public static boolean isDigit(char c) {
+                      return c >= '0' && c <= '9';
+                  }
+              }
+              """,
+            spec -> spec.path("rules/Rules.java")
+          ),
+          java(
+            """
+              import rules.Rules;
+
+              class Test {
+                  boolean test(char c) {
+                      return Rules.isDigit(c) || Character.isDigit(c) || Rules.isDigit('1');
+                  }
+              }
+              """,
+            """
+              import static rules.Rules.isDigit;
+
+              class Test {
+                  boolean test(char c) {
+                      return isDigit(c) || Character.isDigit(c) || isDigit('1');
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void methodOverloads() {
         rewriteRun(
           spec -> spec.parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
