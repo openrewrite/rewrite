@@ -1286,13 +1286,7 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
                     // Braced form: ${VAR}
                     int endBrace = text.indexOf('}', i + 2);
                     if (endBrace > i + 2) {
-                        String varContent = text.substring(i + 2, endBrace);
-                        // Handle ${VAR:-default} and similar forms
-                        String varName = varContent;
-                        int colonIdx = varContent.indexOf(':');
-                        if (colonIdx >= 0) {
-                            varName = varContent.substring(0, colonIdx);
-                        }
+                        String varName = text.substring(i + 2, endBrace);
                         contents.add(new Docker.EnvironmentVariable(randomId(), Space.EMPTY, Markers.EMPTY, varName, true));
                         i = endBrace + 1;
                         continue;
