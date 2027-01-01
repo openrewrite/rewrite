@@ -53,9 +53,16 @@ public ref struct TemplateStringHandler
     }
 
     /// <summary>
-    /// Intercepts <see cref="Raw"/> holes: splices the code directly into the template string.
+    /// Intercepts <see cref="Raw"/> holes: splices the code directly into the template string. A type is a capture
+    /// that has its value already.
     /// </summary>
-    public void AppendFormatted(Raw raw) => _builder.Append(raw.Value);
+    public void AppendFormatted(Raw raw)
+    {
+        if (raw.TypeTree != null)
+            AppendFormatted(new Capture<NameTree>($"_type_{_captures.Count}", kind: CaptureKind.Type, javaType: raw.JavaType, written: raw.TypeTree));
+        else
+            _builder.Append(raw.Value);
+    }
 
     /// <summary>
     /// Fallback for any other interpolated value (string, int, etc.).

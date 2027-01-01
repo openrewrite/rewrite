@@ -87,12 +87,20 @@ public sealed class Capture<T> : ICapture where T : J
     public Func<T, CaptureConstraintContext, bool>? Constraint { get; }
     public VariadicOptions<T>? Variadic { get; }
 
+    /// <summary>The declared type of an expression, or the type that <see cref="Written"/> spells.</summary>
+    internal JavaType? JavaType { get; }
+
+    /// <summary>The value of a <see cref="Raw.Type"/>, which a template has from the start.</summary>
+    internal T? Written { get; }
+
     internal Capture(string name,
         string? type = null,
         IReadOnlyList<string>? typeParameters = null,
         CaptureKind kind = CaptureKind.Expression,
         Func<T, CaptureConstraintContext, bool>? constraint = null,
-        VariadicOptions<T>? variadic = null)
+        VariadicOptions<T>? variadic = null,
+        JavaType? javaType = null,
+        T? written = default)
     {
         if (constraint != null && variadic != null)
             throw new ArgumentException(
@@ -105,6 +113,8 @@ public sealed class Capture<T> : ICapture where T : J
         Kind = kind;
         Constraint = constraint;
         Variadic = variadic;
+        JavaType = javaType;
+        Written = written;
     }
 
     /// <summary>
@@ -121,14 +131,14 @@ public sealed class Capture<T> : ICapture where T : J
         // attribution, verify the candidate's semantic type is assignable to it.
         // If the candidate has no type info (expr.Type == null), skip the check —
         // type attribution may be unavailable when reference assemblies aren't provided.
-        if (Type != null && candidate is Expression { Type: not null } expr)
+        if ((Type != null || JavaType != null) && candidate is Expression { Type: not null } expr)
         {
             // Prefer the Roslyn-resolved type from the pattern scaffold when available.
             // This handles generics (IDictionary<TKey, TValue> with GenericTypeVariable entries)
             // and primitives (int resolves to System.Int32) correctly without string parsing.
-            var matched = context.PatternType != null
-                ? TypeUtils.IsAssignableTo(expr.Type, context.PatternType)
-                : TypeUtils.IsAssignableTo(expr.Type, ResolveCSharpAlias(Type));
+            var matched = (JavaType ?? context.PatternType) is { } declared
+                ? TypeUtils.IsAssignableTo(expr.Type, declared)
+                : TypeUtils.IsAssignableTo(expr.Type, ResolveCSharpAlias(Type!));
             if (!matched) return false;
         }
 
@@ -218,6 +228,16 @@ public static class Capture
             type: type, typeParameters: typeParameters,
             kind: CaptureKind.Expression, constraint: constraint,
             variadic: variadic);
+
+    /// <summary>
+    /// Create a capture for an expression-position node that is declared with a type the recipe has. A member of a class
+    /// of the file needs the overload that takes the name of the type.
+    /// </summary>
+    public static Capture<Expression> Expression(JavaType type, string? name = null,
+        Func<Expression, CaptureConstraintContext, bool>? constraint = null,
+        VariadicOptions<Expression>? variadic = null)
+        => new(name ?? $"_capture_{Interlocked.Increment(ref _counter)}",
+            kind: CaptureKind.Expression, constraint: constraint, variadic: variadic, javaType: type);
 
     /// <summary>
     /// Create a capture for a type-position node (e.g., base type, generic argument, variable type).

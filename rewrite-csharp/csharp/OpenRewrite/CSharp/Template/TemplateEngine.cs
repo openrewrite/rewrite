@@ -693,6 +693,14 @@ internal static class TemplateEngine
         return visitor.VisitNonNull(tree, 0);
     }
 
+    /// <summary>Parse the template without captured values, but with the types it was given.</summary>
+    internal static J ParseWithTypes(string code, IReadOnlyDictionary<string, object> captures,
+        IReadOnlyList<string> usings, IReadOnlyList<string> context,
+        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind? scaffoldKind) =>
+        captures.Values.Any(c => c is Capture<NameTree> { JavaType: not null } or Capture<Expression> { JavaType: not null })
+            ? ParseForValues(code, captures, usings, context, dependencies, scaffoldKind, new MatchResult([]), tree => tree)
+            : Parse(code, captures, usings, context, dependencies, scaffoldKind);
+
     /// <summary>
     /// Parse the template for the captured values and substitute them, so that Roslyn binds what the result calls and
     /// the types of its operators. The placeholder of an expression is declared with the type of its value, and that of a
@@ -703,7 +711,7 @@ internal static class TemplateEngine
     /// </summary>
     internal static J ParseForValues(string code, IReadOnlyDictionary<string, object> captures,
         IReadOnlyList<string> usings, IReadOnlyList<string> context,
-        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind scaffoldKind, MatchResult values,
+        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind? scaffoldKind, MatchResult values,
         Func<J, J> resolveNames)
     {
         var typedCaptures = new Dictionary<string, object>(captures, StringComparer.Ordinal);
@@ -715,8 +723,23 @@ internal static class TemplateEngine
         var standIns = new HashSet<string>(StringComparer.Ordinal);
         var types = new ScaffoldTypes(dependencies);
 
-        foreach (var (name, capture) in captures)
+        var written = new Dictionary<string, object>(StringComparer.Ordinal);
+
+        foreach (var (name, untyped) in captures)
         {
+            var capture = untyped;
+            if (capture is Capture<NameTree> { Written: { } typeTree } raw)
+            {
+                written[name] = typeTree;
+                if (types.NameOf(raw.JavaType) is { } rawName)
+                    aliases.Add($"using {Placeholder.ToPlaceholder(name)} = {rawName};");
+                continue;
+            }
+            if (capture is Capture<Expression> { JavaType: { } declaredType } withType)
+            {
+                capture = typedCaptures[name] = new Capture<Expression>(name, types.NameOf(declaredType),
+                    constraint: withType.Constraint, variadic: withType.Variadic);
+            }
             if (!values.Has(name))
                 continue;
 
@@ -781,6 +804,8 @@ internal static class TemplateEngine
             Parse(code, typedCaptures, [..usings, ..aliases], [..context, ..types.Declarations], dependencies, scaffoldKind));
         if (standIns.Count > 0)
             tree = new StandInRemover(standIns).VisitNonNull(tree, 0);
+        if (written.Count > 0)
+            tree = ApplySubstitutions(tree, new MatchResult(written));
         return ApplySubstitutions(resolveNames(tree), values.WithCaptures(typedValues), ownPrefix, typed);
 
         // The type of the value decides over the declared one, since the overload is chosen by what is printed

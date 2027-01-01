@@ -132,9 +132,9 @@ internal static class TemplateUsings
         }
 
         /// <summary>Whether the template alone doesn't tell the type. For a name that only the file declares, the compiler
-        /// may find an internal type of a reference.</summary>
-        private static bool IsUnresolved(JavaType? type) => type is null or JavaType.Unknown ||
-            TypeUtils.AsClass(type) is { } named && (named.FlagsBitMap & PublicFlag) == 0;
+        /// may find an internal type of a reference. Any other internal type is one the recipe gave the template.</summary>
+        private bool IsUnresolved(JavaType? type) => type is null or JavaType.Unknown ||
+            TypeUtils.AsClass(type) is { } named && (named.FlagsBitMap & PublicFlag) == 0 && site.IsInReferences(named);
 
         /// <summary>Whether a member is accessed on the identifier, where members of the enclosing types win over
         /// types.</summary>
@@ -337,6 +337,9 @@ internal static class TemplateUsings
                    (simpleName == use.Name || simpleName == use.Name + "Attribute") &&
                    Defines(ns, use.Type[(dot + 1)..]);
         });
+
+        internal bool IsInReferences(JavaType.Class type) =>
+            DependencyWorkspace.DefinesType(type.FullyQualifiedName.Replace('$', '+'), _dependencies);
 
         private bool Defines(string ns, string typeName) =>
             DependencyWorkspace.DefinesType(ns + "." + typeName, _dependencies);
