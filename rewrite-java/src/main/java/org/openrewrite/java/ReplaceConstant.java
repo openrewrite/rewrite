@@ -20,7 +20,6 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesType;
-import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
@@ -71,7 +70,7 @@ public class ReplaceConstant extends Recipe {
             @Override
             public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
                 if (isConstant(fieldAccess.getName().getFieldType()) && isEvaluated(fieldAccess.getTarget())) {
-                    return fieldAccess.withTarget((Expression) visitNonNull(fieldAccess.getTarget(), ctx));
+                    return fieldAccess.withTarget(visitAndCast(fieldAccess.getTarget(), ctx));
                 }
                 if (isConstant(fieldAccess.getName().getFieldType())) {
                     maybeRemoveImport(owningType);
@@ -98,7 +97,7 @@ public class ReplaceConstant extends Recipe {
             /**
              * Java evaluates what is before the dot, unless it is only a name, and a literal would drop what that does.
              */
-            private boolean isEvaluated(Expression target) {
+            private boolean isEvaluated(J target) {
                 return !(target instanceof J.Identifier ||
                          target instanceof J.FieldAccess && ((J.FieldAccess) target).getName().getFieldType() == null);
             }
