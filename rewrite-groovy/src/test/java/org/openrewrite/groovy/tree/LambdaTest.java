@@ -15,15 +15,16 @@
  */
 package org.openrewrite.groovy.tree;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.Issue;
 import org.openrewrite.groovy.GroovyIsoVisitor;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
-
-import java.util.ArrayList;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.groovy.Assertions.groovy;
@@ -234,6 +235,29 @@ class LambdaTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "Object... x",
+      "... x",
+      "final int ... x",
+      "final x",
+      "def x, def y",
+      "@Deprecated x",
+      "@Deprecated final int x = 1",
+      "final @Deprecated x",
+      "final @Deprecated int x"
+    })
+    void parameterKeepsWhatComesBeforeItsName(String parameters) {
+        rewriteRun(
+          groovy(
+            """
+              def closure = { %1$s -> 1 }
+              def lambda = (%1$s) -> 1
+              """.formatted(parameters)
           )
         );
     }

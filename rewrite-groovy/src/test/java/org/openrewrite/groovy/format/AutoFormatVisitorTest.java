@@ -187,4 +187,18 @@ class AutoFormatVisitorTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsVarargsOfAClosure() {
+        rewriteRun(
+          groovy(
+            """
+              def count = { Object ... values -> values.length }
+              """,
+            """
+              def count = { Object... values -> values.length }
+              """
+          )
+        );
+    }
 }

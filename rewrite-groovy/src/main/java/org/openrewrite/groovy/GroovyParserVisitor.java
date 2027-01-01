@@ -2278,7 +2278,15 @@ public class GroovyParserVisitor {
                         Parameter p = parameters[i];
                         JavaType type = typeMapping.type(staticType(p));
                         Space varDeclPrefix = whitespace();
-                        TypeTree paramType = p.isDynamicTyped() ? null : visitTypeTree(p.getType());
+                        ModifierResults paramModifiers = visitModifiersAndAnnotations(p, classVisitor);
+                        TypeTree paramType = null;
+                        if (!p.isDynamicTyped()) {
+                            paramType = paramModifiers.annotate(visitTypeTree(p.getType()));
+                        } else if (!paramModifiers.getTrailingAnnotations().isEmpty()) {
+                            // Annotations after the modifiers of an untyped parameter annotate its implicit type
+                            paramType = paramModifiers.annotate(new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), "", type, null));
+                        }
+                        Space varargs = sourceStartsWith("...") ? sourceBefore("...") : null;
                         JavaType.Variable paramVariableType = declareLocalVariable(p, staticType(p));
                         JRightPadded<J.VariableDeclarations.NamedVariable> paramName = JRightPadded.build(
                                 new J.VariableDeclarations.NamedVariable(randomId(), sourceBefore(p.getName()), Markers.EMPTY,
@@ -2294,8 +2302,8 @@ public class GroovyParserVisitor {
                                             Markers.EMPTY)));
                         }
                         J expr = new J.VariableDeclarations(randomId(), varDeclPrefix, Markers.EMPTY,
-                                emptyList(), emptyList(), paramType,
-                                null,
+                                paramModifiers.getLeadingAnnotations(), paramModifiers.getModifiers(), paramType,
+                                varargs,
                                 singletonList(paramName));
                         JRightPadded<J> param = JRightPadded.build(expr);
                         if (i != parameters.length - 1) {
