@@ -17,9 +17,11 @@ package org.openrewrite.groovy.format;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
+import org.openrewrite.groovy.marker.MultiVariable;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeTree;
@@ -35,6 +37,12 @@ public class MinimumViableSpacingVisitor<P> extends org.openrewrite.java.format.
 
     @Override
     public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, P p) {
+        if (multiVariable.getMarkers().findFirst(MultiVariable.class).isPresent()) {
+            // The `b` of `def a, b` follows a comma, which needs no space after it
+            return multiVariable.getPadding().withVariables(ListUtils.map(multiVariable.getPadding().getVariables(),
+                    variable -> visitRightPadded(variable, JRightPadded.Location.NAMED_VARIABLE, p)));
+        }
+
         J.VariableDeclarations v = super.visitVariableDeclarations(multiVariable, p);
 
         // Groovy's `def`/`var` and destructuring declarations carry an empty (name-less) type expression.

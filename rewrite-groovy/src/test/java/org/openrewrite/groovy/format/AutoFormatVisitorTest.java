@@ -187,4 +187,36 @@ class AutoFormatVisitorTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsVariablesOfOneDeclarationTogether() {
+        rewriteRun(
+          groovy(
+            """
+              class A {
+              int a, b = 1
+              private c, d
+
+              def m() {
+              def x, y
+              int i = 1, j = 2
+              [x, y, i, j]
+              }
+              }
+              """,
+            """
+              class A {
+                  int a, b = 1
+                  private c, d
+
+                  def m() {
+                      def x, y
+                      int i = 1, j = 2
+                      [x, y, i, j]
+                  }
+              }
+              """
+          )
+        );
+    }
 }

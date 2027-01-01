@@ -16,9 +16,15 @@
 package org.openrewrite.java.format;
 
 import lombok.Getter;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
+import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.java.JavaVisitor;
+import org.openrewrite.java.service.AutoFormatService;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 
 /**
  * Ensures that whitespace is on the outermost AST element possible.
@@ -32,6 +38,14 @@ public class NormalizeFormat extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new NormalizeFormatVisitor<>();
+        return new JavaVisitor<ExecutionContext>() {
+            @Override
+            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof JavaSourceFile) {
+                    return ((JavaSourceFile) tree).service(AutoFormatService.class).<ExecutionContext>normalizeFormatVisitor(null).visit(tree, ctx);
+                }
+                return (J) tree;
+            }
+        };
     }
 }
