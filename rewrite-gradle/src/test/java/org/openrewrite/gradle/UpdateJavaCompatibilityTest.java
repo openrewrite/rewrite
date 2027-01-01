@@ -18,6 +18,7 @@ package org.openrewrite.gradle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
@@ -1040,6 +1041,69 @@ class UpdateJavaCompatibilityTest implements RewriteTest {
                   compileOptions {
                       sourceCompatibility JavaVersion.VERSION_1_8
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "sourceCompatibility %s\ntargetCompatibility %s",
+      "java {\n    sourceCompatibility %s\n    targetCompatibility %s\n}",
+      "compileJava {\n    sourceCompatibility %s\n    targetCompatibility %s\n}",
+      "tasks.withType(JavaCompile).configureEach {\n    sourceCompatibility %s\n    targetCompatibility %s\n}"
+    })
+    void callsWithoutEqualsSign(String script) {
+        String plugins = "plugins {\n    id 'java'\n}\n";
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, null, null, null, null)),
+          buildGradle(
+            plugins + script.formatted("JavaVersion.VERSION_17", "'17'"),
+            plugins + script.formatted("JavaVersion.VERSION_21", "'21'")
+          )
+        );
+    }
+
+    @Test
+    void callsWithoutEqualsSignThatStay() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, null, null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              java {
+                  sourceCompatibility JavaVersion.VERSION_25
+                  targetCompatibility rootProject.ext.javaVersion
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void sourceOnlyCallWithoutEqualsSign() {
+        rewriteRun(
+          spec -> spec.recipe(new UpdateJavaCompatibility(21, UpdateJavaCompatibility.CompatibilityType.source, null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              java {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              java {
+                  sourceCompatibility JavaVersion.VERSION_21
+                  targetCompatibility JavaVersion.VERSION_17
               }
               """
           )

@@ -167,8 +167,10 @@ public class UpdateJavaCompatibility extends Recipe {
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                boolean matchedSourceCompatibility = SOURCE_COMPATIBILITY_DSL.matches(m) || ANDROID_SOURCE_COMPATIBILITY.matches(m);
-                boolean matchedTargetCompatibility = TARGET_COMPATIBILITY_DSL.matches(m) || ANDROID_TARGET_COMPATIBILITY.matches(m);
+                boolean matchedSourceCompatibility = SOURCE_COMPATIBILITY_DSL.matches(m) || ANDROID_SOURCE_COMPATIBILITY.matches(m) ||
+                        isLiteralCompatibilityCall(getCursor(), m, "sourceCompatibility");
+                boolean matchedTargetCompatibility = TARGET_COMPATIBILITY_DSL.matches(m) || ANDROID_TARGET_COMPATIBILITY.matches(m) ||
+                        isLiteralCompatibilityCall(getCursor(), m, "targetCompatibility");
                 if (matchedSourceCompatibility || SOURCE_COMPATIBILITY_METHOD.matches(m)) {
                     sourceCompatibilityFound = true;
                 }
@@ -531,6 +533,21 @@ public class UpdateJavaCompatibility extends Recipe {
             return new J.Literal(randomId(), prefix, markers, newJavaVersionDouble, String.valueOf(newJavaVersionDouble), emptyList(), JavaType.Primitive.Double);
         }
         return new J.Literal(randomId(), prefix, markers, version, String.valueOf(version), emptyList(), JavaType.Primitive.Int);
+    }
+
+    // Groovy DSL scripts can leave out the `=`, as in `sourceCompatibility JavaVersion.VERSION_17`. No method is declared
+    // for that form, so the call has no type to match on. Android's `compileOptions` does declare one.
+    private static boolean isLiteralCompatibilityCall(Cursor cursor, J.MethodInvocation m, String name) {
+        if (!name.equals(m.getSimpleName()) || m.getSelect() != null || m.getArguments().size() != 1) {
+            return false;
+        }
+        J.MethodInvocation block = cursor.getParentOrThrow().firstEnclosing(J.MethodInvocation.class);
+        if (block != null && "compileOptions".equals(block.getSimpleName())) {
+            return false;
+        }
+        Expression argument = m.getArguments().get(0);
+        return argument instanceof J.Literal ||
+                argument instanceof J.FieldAccess && isJavaVersionConstant((J.FieldAccess) argument);
     }
 
     private static boolean isMethodInvocation(J expression, String clazz, String method) {
