@@ -1485,6 +1485,31 @@ class SpacesTest implements RewriteTest {
         @Nested
         class otherAfterColonBeforeDeclarationType {
             @Test
+            void otherAfterColonBeforeDeclarationTypeFalseAnnotatedType() {
+                rewriteRun(
+                  spaces(style -> style.withOther(style.getOther().withAfterColonBeforeDeclarationType(false))),
+                  kotlin(
+                    """
+                      @Target(AnnotationTarget.TYPE)
+                      annotation class Ann
+                      class Test(val a: @Ann String) {
+                          val b: @Ann String = a
+                          fun m(c: Int, d: @Ann Int): @Ann Int = c + d
+                      }
+                      """,
+                    """
+                      @Target(AnnotationTarget.TYPE)
+                      annotation class Ann
+                      class Test(val a: @Ann String) {
+                          val b: @Ann String = a
+                          fun m(c:Int, d: @Ann Int): @Ann Int = c + d
+                      }
+                      """
+                  )
+                );
+            }
+
+            @Test
             void otherAfterColonBeforeDeclarationTypeTrueVariableDeclaration() {
                 rewriteRun(
                   spaces(style -> style.withOther(style.getOther().withAfterColonBeforeDeclarationType(true))),

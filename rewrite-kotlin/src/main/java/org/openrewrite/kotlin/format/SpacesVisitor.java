@@ -65,6 +65,10 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
         if (spaceBefore && notSingleSpace(j.getPrefix().getWhitespace())) {
             return j.withPrefix(j.getPrefix().withWhitespace(" "));
         } else if (!spaceBefore && onlySpacesAndNotEmpty(j.getPrefix().getWhitespace())) {
+            if (j instanceof J.Identifier && !((J.Identifier) j).getAnnotations().isEmpty()) {
+                // In `@A String`, the annotations come before the prefix
+                return j;
+            }
             return j.withPrefix(j.getPrefix().withWhitespace(""));
         } else {
             return j;
