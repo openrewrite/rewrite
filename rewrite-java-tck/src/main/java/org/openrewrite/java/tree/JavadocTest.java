@@ -2387,6 +2387,13 @@ class JavadocTest implements RewriteTest {
               	 * {@return 42}
               	 */
               	int foo();
+
+              	/**
+              	 * {@return the {@code answer}} More text.
+              	 *
+              	 * @since 2.4
+              	 */
+              	int bar();
               }
               """
           )

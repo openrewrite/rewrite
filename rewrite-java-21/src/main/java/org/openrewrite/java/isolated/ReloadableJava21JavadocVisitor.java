@@ -906,7 +906,11 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             before = sourceBefore("@return");
         }
         body.addAll(before);
-        return new Javadoc.Return(randomId(), markers, convertMultiline(node.getDescription()));
+        List<Javadoc> description = convertMultiline(node.getDescription());
+        if (node.isInline()) {
+            description = ListUtils.concatAll(description, endBrace());
+        }
+        return new Javadoc.Return(randomId(), markers, description);
     }
 
     @Override
