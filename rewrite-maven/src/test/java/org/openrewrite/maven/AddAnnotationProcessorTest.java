@@ -3179,5 +3179,234 @@ class AddAnnotationProcessorTest implements RewriteTest {
               )
             );
         }
+
+        @Test
+        @Issue("https://github.com/openrewrite/rewrite/issues/7850")
+        void addsToChildWhenPreconditionExcludesItsParent() {
+            // The parent only manages the dependency, so `ModuleHasDependency` does not mark it
+            rewriteRun(
+              spec -> spec.recipeFromYaml(
+                """
+                  type: specs.openrewrite.org/v1beta/recipe
+                  name: org.openrewrite.maven.AddAnnotationProcessorForDeclaredDependency
+                  displayName: Add an annotation processor for a declared dependency
+                  description: Test.
+                  preconditions:
+                    - org.openrewrite.maven.search.ModuleHasDependency:
+                        groupIdPattern: org.projectlombok
+                        artifactIdPattern: lombok-mapstruct-binding
+                  recipeList:
+                    - org.openrewrite.maven.AddAnnotationProcessor:
+                        groupId: org.projectlombok
+                        artifactId: lombok-mapstruct-binding
+                        version: 0.2.0
+                  """,
+                "org.openrewrite.maven.AddAnnotationProcessorForDeclaredDependency"
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>my-app</artifactId>
+                      <version>1</version>
+                      <packaging>pom</packaging>
+                      <modules>
+                          <module>with-processor</module>
+                          <module>without-processor</module>
+                      </modules>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.projectlombok</groupId>
+                                  <artifactId>lombok-mapstruct-binding</artifactId>
+                                  <version>0.2.0</version>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                  </project>
+                  """,
+                spec -> project(spec, "my-app")
+              ),
+              mavenProject("with-processor",
+                pomXml(
+                  """
+                    <project>
+                        <modelVersion>4.0.0</modelVersion>
+                        <parent>
+                            <groupId>com.mycompany.app</groupId>
+                            <artifactId>my-app</artifactId>
+                            <version>1</version>
+                        </parent>
+                        <artifactId>with-processor</artifactId>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok-mapstruct-binding</artifactId>
+                            </dependency>
+                        </dependencies>
+                    </project>
+                    """,
+                  """
+                    <project>
+                        <modelVersion>4.0.0</modelVersion>
+                        <parent>
+                            <groupId>com.mycompany.app</groupId>
+                            <artifactId>my-app</artifactId>
+                            <version>1</version>
+                        </parent>
+                        <artifactId>with-processor</artifactId>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok-mapstruct-binding</artifactId>
+                            </dependency>
+                        </dependencies>
+                        <build>
+                            <plugins>
+                                <plugin>
+                                    <groupId>org.apache.maven.plugins</groupId>
+                                    <artifactId>maven-compiler-plugin</artifactId>
+                                    <configuration>
+                                        <annotationProcessorPaths>
+                                            <path>
+                                                <groupId>org.projectlombok</groupId>
+                                                <artifactId>lombok-mapstruct-binding</artifactId>
+                                                <version>0.2.0</version>
+                                            </path>
+                                        </annotationProcessorPaths>
+                                    </configuration>
+                                </plugin>
+                            </plugins>
+                        </build>
+                    </project>
+                    """
+                )
+              ),
+              mavenProject("without-processor",
+                pomXml(
+                  """
+                    <project>
+                        <modelVersion>4.0.0</modelVersion>
+                        <parent>
+                            <groupId>com.mycompany.app</groupId>
+                            <artifactId>my-app</artifactId>
+                            <version>1</version>
+                        </parent>
+                        <artifactId>without-processor</artifactId>
+                    </project>
+                    """
+                )
+              )
+            );
+        }
+
+        @Test
+        void addsToParentOnlyWhenChildIsVisitedFirst() {
+            rewriteRun(
+              mavenProject("with-processor",
+                pomXml(
+                  """
+                    <project>
+                        <modelVersion>4.0.0</modelVersion>
+                        <parent>
+                            <groupId>com.mycompany.app</groupId>
+                            <artifactId>my-app</artifactId>
+                            <version>1</version>
+                        </parent>
+                        <artifactId>with-processor</artifactId>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok-mapstruct-binding</artifactId>
+                            </dependency>
+                        </dependencies>
+                    </project>
+                    """
+                )
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>my-app</artifactId>
+                      <version>1</version>
+                      <packaging>pom</packaging>
+                      <modules>
+                          <module>with-processor</module>
+                          <module>without-processor</module>
+                      </modules>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.projectlombok</groupId>
+                                  <artifactId>lombok-mapstruct-binding</artifactId>
+                                  <version>0.2.0</version>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>my-app</artifactId>
+                      <version>1</version>
+                      <packaging>pom</packaging>
+                      <modules>
+                          <module>with-processor</module>
+                          <module>without-processor</module>
+                      </modules>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.projectlombok</groupId>
+                                  <artifactId>lombok-mapstruct-binding</artifactId>
+                                  <version>0.2.0</version>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                      <build>
+                          <pluginManagement>
+                              <plugins>
+                                  <plugin>
+                                      <groupId>org.apache.maven.plugins</groupId>
+                                      <artifactId>maven-compiler-plugin</artifactId>
+                                      <configuration>
+                                          <annotationProcessorPaths>
+                                              <path>
+                                                  <groupId>org.projectlombok</groupId>
+                                                  <artifactId>lombok-mapstruct-binding</artifactId>
+                                                  <version>0.2.0</version>
+                                              </path>
+                                          </annotationProcessorPaths>
+                                      </configuration>
+                                  </plugin>
+                              </plugins>
+                          </pluginManagement>
+                      </build>
+                  </project>
+                  """,
+                spec -> project(spec, "my-app")
+              ),
+              mavenProject("without-processor",
+                pomXml(
+                  """
+                    <project>
+                        <modelVersion>4.0.0</modelVersion>
+                        <parent>
+                            <groupId>com.mycompany.app</groupId>
+                            <artifactId>my-app</artifactId>
+                            <version>1</version>
+                        </parent>
+                        <artifactId>without-processor</artifactId>
+                    </project>
+                    """
+                )
+              )
+            );
+        }
     }
 }

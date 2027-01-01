@@ -49,7 +49,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * The behavior differs based on project structure:
  * <ul>
  *   <li><b>Single module:</b> Adds to build/plugins</li>
- *   <li><b>Multi-module with parent in reactor:</b> Adds to the nearest parent's build/pluginManagement/plugins</li>
+ *   <li><b>Multi-module with parent in reactor:</b> Adds to the nearest parent's build/pluginManagement/plugins,
+ *   or to the module's own build/plugins when a precondition excludes that parent</li>
  *   <li><b>Orphan module (no parent in reactor):</b> Adds to build/plugins</li>
  * </ul>
  */
@@ -103,6 +104,17 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
         Set<Path> packagingPomPaths = new HashSet<>();
         Set<Path> alreadyConfiguredInEffectivePomPaths = new HashSet<>();
 
+        Set<Path> scannedPaths = new HashSet<>();
+
+        /**
+         * Modules that come after their parent in the source set. Sources are visited in the
+         * order they are scanned, so by the time one of these is visited, a parent that is not
+         * in {@link #visitedPaths} was excluded by a precondition.
+         */
+        Set<Path> scannedAfterParentPaths = new HashSet<>();
+        Set<Path> visitedPaths = new HashSet<>();
+
+        Map<Path, Path> moduleToParentPomPath = new HashMap<>();
         Set<Path> parentPomPaths = new HashSet<>();
         Set<Path> orphanPomPaths = new HashSet<>();
 
@@ -119,6 +131,7 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                     // A `pom` module compiles nothing, so it does not claim its own parent.
                     // Otherwise every ancestor of a module gets configured, not just the nearest.
                     parentPomPaths.add(parent);
+                    moduleToParentPomPath.put(child, parent);
                 }
             }
 
@@ -138,6 +151,11 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
             }
 
             orphanPomPaths.addAll(orphans);
+        }
+
+        private boolean isParentExcluded(Path module) {
+            Path parent = moduleToParentPomPath.get(module);
+            return parent != null && scannedAfterParentPaths.contains(module) && !visitedPaths.contains(parent);
         }
 
         private Set<Path> computeReactorLinkedPaths() {
@@ -184,6 +202,7 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                 }
 
                 if (sourcePath != null) {
+                    acc.scannedPaths.add(sourcePath);
                     if (mrr.parentPomIsProjectPom()) {
                         // Parent's GAV matches a project pom, but this is a tentative
                         // signal only — verified at resolution time by checking that
@@ -195,6 +214,9 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                                 parent.getPom().getRequested().getSourcePath();
                         if (parentPath != null) {
                             acc.tentativeChildToParent.put(sourcePath, parentPath);
+                            if (acc.scannedPaths.contains(parentPath)) {
+                                acc.scannedAfterParentPaths.add(sourcePath);
+                            }
                         } else {
                             acc.noReactorParentPaths.add(sourcePath);
                         }
@@ -269,8 +291,10 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                     return tree;
                 }
 
+                acc.visitedPaths.add(sourcePath);
+
                 boolean isParent = acc.parentPomPaths.contains(sourcePath);
-                if (!isParent && !acc.orphanPomPaths.contains(sourcePath)) {
+                if (!isParent && !acc.orphanPomPaths.contains(sourcePath) && !acc.isParentExcluded(sourcePath)) {
                     return tree;
                 }
                 if (acc.alreadyConfiguredInEffectivePomPaths.contains(sourcePath)) {
