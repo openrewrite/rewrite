@@ -469,6 +469,14 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
         }
 
         @Override
+        public J visitPrimitive(J.Primitive primitive, PrintOutputCapture<P> p) {
+            beforeSyntax(primitive, Space.Location.PRIMITIVE_PREFIX, p);
+            p.append(primitive.getType().getKeyword());
+            afterSyntax(primitive, p);
+            return primitive;
+        }
+
+        @Override
         public J visitParameterizedType(J.ParameterizedType type, PrintOutputCapture<P> p) {
             beforeSyntax(type, Space.Location.IDENTIFIER_PREFIX, p);
             visit(type.getClazz(), p);

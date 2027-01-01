@@ -29,6 +29,7 @@ import org.openrewrite.java.MinimumJava11;
 import org.openrewrite.java.MinimumJava25;
 import org.openrewrite.java.OrderImports;
 import org.openrewrite.java.format.AutoFormat;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
@@ -4125,6 +4126,25 @@ class JavadocTest implements RewriteTest {
         );
     }
 
+    @Test
+    void annotatedTypeInReference() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+
+              /**
+               * {@link List<@Deprecated String>}
+               *
+               * @see List<@Deprecated String>
+               */
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
     @MinimumJava25
     @Test
     void changeTypeInMarkdownLinks() {
@@ -4293,13 +4313,102 @@ class JavadocTest implements RewriteTest {
 
     @MinimumJava25
     @Test
+    void changeTypeInMarkdownLinkToArrayAndInsideLabel() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List\\[\\]] and [the [List] type][String].
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [Collection\\[\\]] and [the [Collection] type][String].
+              class Test {
+                  Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownLinkDefinitionTakesPrecedenceOverType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List] and [java.util.List].
+              ///
+              /// [list]: https://example.com/list "Lists"
+              ///
+              /// [java.util.List]:
+              /// ~~~
+              /// code
+              /// ~~~
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [List] and [java.util.Collection].
+              ///
+              /// [list]: https://example.com/list "Lists"
+              ///
+              /// [java.util.Collection]:
+              /// ~~~
+              /// code
+              /// ~~~
+              class Test {
+                  Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void changeTypeToPrimitiveInMarkdownLinks() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.lang.Integer", "int", null))
+            // The parser makes a J.Identifier of a primitive type in a reference, and text of `[int]`.
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserShapedTrees(false).build()),
+          java(
+            """
+              /// See [Integer] and [String#valueOf(Integer)].
+              class Test {
+              }
+              """,
+            """
+              /// See [int] and [String#valueOf(int)].
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
     void markdownBracketsThatAreNotReferences() {
         rewriteRun(
           java(
             """
               /// [Note] that a[0], [x], [#1], [#missing], [text][Missing], [], [String and
               ///
-              /// String], [String](https://example.com), \\[String], `[String]` and {@code [String]} are text.
+              /// String], [String](https://example.com), \\[String], `[String]` and {@code [String]} are text,
+              /// as are [@Deprecated String], [java.util.List<@Deprecated String>] and [String##a\\[0\\]].
               class Test {
               }
               """,
