@@ -316,8 +316,12 @@ internal static class TypeAttribution
         };
 
         private string RawType() => source.Last.Parent is GenericNameSyntax generic && Bound(generic) is { } symbol
-            ? symbol is INamedTypeSymbol type ? Name(type.OriginalDefinition) : TypeOf(symbol)
+            ? NamedType(symbol) is { } type ? Name(type.OriginalDefinition) : TypeOf(symbol)
             : Unresolved;
+
+        /// <summary>The type a name stands for, which the name of an attribute binds to a constructor of.</summary>
+        private static INamedTypeSymbol? NamedType(ISymbol? symbol) =>
+            symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor ? constructor.ContainingType : symbol as INamedTypeSymbol;
 
         /// <summary>In <c>int[][]</c> the node of <c>int[]</c> has no syntax of its own.</summary>
         private string InnerArray(ArrayType node)
@@ -557,7 +561,7 @@ internal static class TypeAttribution
                 // the name of a call has the type of the method it calls, as in Java
                 return Method(Call(source.First));
             }
-            if (reference is GenericNameSyntax && symbol is INamedTypeSymbol generic)
+            if (reference is GenericNameSyntax && NamedType(symbol) is { } generic)
             {
                 return Name(generic.OriginalDefinition);
             }
