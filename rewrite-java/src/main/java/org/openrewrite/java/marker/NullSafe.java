@@ -40,7 +40,7 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @EqualsAndHashCode
 @Getter
 @With
-public class NullSafe implements Marker, RpcCodec<NullSafe> {
+public class NullSafe implements MemberAccessOperator, RpcCodec<NullSafe> {
     private final UUID id;
 
     /**

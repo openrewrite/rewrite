@@ -17,12 +17,12 @@ package org.openrewrite.groovy.marker;
 
 import lombok.Value;
 import lombok.With;
-import org.openrewrite.marker.Marker;
+import org.openrewrite.java.marker.MemberAccessOperator;
 
 import java.util.UUID;
 
 @Value
 @With
-public class NullSafe implements Marker {
+public class NullSafe implements MemberAccessOperator {
     UUID id;
 }

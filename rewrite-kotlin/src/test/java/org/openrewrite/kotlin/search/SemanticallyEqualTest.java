@@ -116,6 +116,41 @@ class SemanticallyEqualTest {
         assertThat(equal).isFalse();
     }
 
+    @Test
+    void safeCallIsNotEqualToCall() {
+        List<J.Try.Catch> catches = catches("""
+          fun f(a: java.io.File) {
+              try {
+                  println(a)
+              } catch (e: IllegalStateException) {
+                  a.delete()
+              } catch (e: Exception) {
+                  a?.delete()
+              }
+          }
+          """);
+
+        assertThat(SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody())).isFalse();
+        assertThat(SemanticallyEqual.areEqual(catches.get(1).getBody(), catches.get(0).getBody())).isFalse();
+    }
+
+    @Test
+    void safeCallsAreEqual() {
+        List<J.Try.Catch> catches = catches("""
+          fun f(a: java.io.File?) {
+              try {
+                  println(a)
+              } catch (e: IllegalStateException) {
+                  a?.delete()
+              } catch (e: Exception) {
+                  a?.delete()
+              }
+          }
+          """);
+
+        assertThat(SemanticallyEqual.areEqual(catches.get(0).getBody(), catches.get(1).getBody())).isTrue();
+    }
+
     private static List<J.Try.Catch> catches(String source) {
         K.CompilationUnit cu = KotlinParser.builder().build()
           .parse(new InMemoryExecutionContext(), source)

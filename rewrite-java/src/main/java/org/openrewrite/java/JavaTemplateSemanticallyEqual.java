@@ -268,7 +268,8 @@ class JavaTemplateSemanticallyEqual extends SemanticallyEqual {
             JavaType.Method actualMethod = actual.getMethodType();
 
             // Check method name matches
-            if (!template.getSimpleName().equals(actual.getSimpleName())) {
+            if (!template.getSimpleName().equals(actual.getSimpleName()) ||
+                !isSameMemberAccess(template, template.getName(), actual, actual.getName())) {
                 return false;
             }
 
