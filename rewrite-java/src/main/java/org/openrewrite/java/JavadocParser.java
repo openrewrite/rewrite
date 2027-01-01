@@ -280,7 +280,7 @@ public class JavadocParser {
                     break;
                 case '[': {
                     int start = pos;
-                    Javadoc link = markdown ? markdownLink() : null;
+                    Javadoc link = markdown ? markdownLink(inline) : null;
                     if (link == null) {
                         pos = start + 1;
                     } else {
@@ -1021,18 +1021,19 @@ public class JavadocParser {
     /**
      * @return The link that starts here, or {@code null} when the brackets do not refer to a known type or member.
      */
-    private @Nullable Javadoc markdownLink() {
+    private @Nullable Javadoc markdownLink(boolean inline) {
         int start = pos + 1;
-        int end = closingBracket();
+        int end = closingBracket(inline);
         if (end <= start || text.startsWith("(", end + 1)) {
             return null;
         }
         List<Javadoc> label = new ArrayList<>();
-        if (text.startsWith("[", end + 1)) {
+        // The empty brackets of `[List][]` stay behind as text, so the reference is printed only once.
+        if (text.startsWith("[", end + 1) && !text.startsWith("[]", end + 1)) {
             emit(label, start, end);
             pos = end + 1;
             start = pos + 1;
-            end = closingBracket();
+            end = closingBracket(inline);
         }
         J reference = end < 0 ? null : markdownReference(text.substring(start, end));
         if (reference == null) {
@@ -1045,22 +1046,31 @@ public class JavadocParser {
 
     /**
      * @return The position of the bracket that closes the one at the current position, or -1 when the paragraph ends
-     * first or a tag starts, which has no place in the label of a link.
+     * first, a code block or tag starts, or the enclosing inline tag ends. None of these has a place in a label.
      */
-    private int closingBracket() {
+    private int closingBracket(boolean inline) {
         int depth = 0;
+        int braces = 0;
         while (pos < text.length()) {
             char c = text.charAt(pos);
             if (c == '`') {
                 codeSpan();
                 continue;
             } else if (c == '\\') {
-                pos++;
+                if (pos + 1 < text.length() && text.charAt(pos + 1) != '\n') {
+                    pos++;
+                }
             } else if (c == '[') {
                 depth++;
             } else if (c == ']' && --depth == 0) {
                 return pos;
-            } else if (isInlineTag(pos) || isBlockTag(pos) || c == '\n' && isBlankLine(pos + 1)) {
+            } else if (isInlineTag(pos) || isBlockTag(pos) ||
+                       c == '\n' && (isBlankLine(pos + 1) ||
+                                     fenceLength(skipHorizontalWhitespace(text, pos + 1)) > 0)) {
+                return -1;
+            } else if (c == '{') {
+                braces++;
+            } else if (c == '}' && inline && --braces < 0) {
                 return -1;
             }
             pos++;
@@ -1078,7 +1088,8 @@ public class JavadocParser {
         Expression qualifier;
         if (tree instanceof J.MethodInvocation) {
             J.MethodInvocation method = (J.MethodInvocation) tree;
-            if (method.getMethodType() != null) {
+            // Text does not look like `[#name(Type)]`, and the member can be one of an outer class.
+            if (method.getMethodType() != null || reference.startsWith("#")) {
                 return tree;
             }
             qualifier = method.getSelect();

@@ -4186,6 +4186,113 @@ class JavadocTest implements RewriteTest {
 
     @MinimumJava25
     @Test
+    void changeTypeInCollapsedAndOwnMemberMarkdownLinks() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List][] and [#copy(List)].
+              class Test {
+                  void copy(List<String> a) {
+                  }
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [Collection][] and [#copy(Collection)].
+              class Test {
+                  void copy(Collection<String> a) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void autoFormatIndentsMarkdownLabel() {
+        rewriteRun(
+          spec -> spec.recipe(new AutoFormat(null)),
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                /// See [the list
+                /// of things][List].
+                List<String> field;
+              }
+              """,
+            """
+              import java.util.List;
+
+              class Test {
+                  /// See [the list
+                  /// of things][List].
+                  List<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownLabelEndsWithItsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// {@summary From [0} to n][List].
+              ///
+              /// A [label\\
+              ///
+              /// split][List] and [one
+              /// ~~~
+              /// x][List]
+              /// ~~~
+              ///
+              /// @see List
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// {@summary From [0} to n][Collection].
+              ///
+              /// A [label\\
+              ///
+              /// split][Collection] and [one
+              /// ~~~
+              /// x][List]
+              /// ~~~
+              ///
+              /// @see Collection
+              class Test {
+                  Collection<String> field;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).noneMatch(Javadoc.Erroneous.class::isInstance);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Link.class::isInstance)
+                  .hasSize(2)
+                  .allSatisfy(link -> assertThat(((Javadoc.Link) link).getLabel()).isEmpty());
+            })
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
     void markdownBracketsThatAreNotReferences() {
         rewriteRun(
           java(
