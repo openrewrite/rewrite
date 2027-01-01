@@ -48,7 +48,7 @@ import org.openrewrite.java.tree.JavaType
 import org.openrewrite.kotlin.KotlinTypeMapping
 import java.util.IdentityHashMap
 
-class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFile) {
+class PsiElementAssociations(val typeMapping: KotlinTypeMapping?, val file: FirFile?) {
 
     private val elementMap: MutableMap<PsiElement, MutableList<FirInfo>> = HashMap()
     private val typeMap: MutableMap<PsiElement, ConeTypeProjection> = HashMap()
@@ -56,6 +56,8 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
 
     @OptIn(SymbolInternals::class)
     fun initialize() {
+        val firFile = file ?: return
+        val mapping = typeMapping ?: return
         var depth = 0
         object : FirDefaultVisitor<Unit, MutableMap<PsiElement, MutableList<FirInfo>>>() {
             override fun visitElement(element: FirElement, data: MutableMap<PsiElement, MutableList<FirInfo>>) {
@@ -136,7 +138,7 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
             private fun mapParents(firClassId: ClassId, psiType: KtUserType?,
                                    data: MutableMap<PsiElement, MutableList<FirInfo>>) {
                 if (firClassId.outerClassId != null && psiType?.qualifier != null) {
-                    val fir = firClassId.outerClassId?.toSymbol(typeMapping.firSession)?.fir
+                    val fir = firClassId.outerClassId?.toSymbol(mapping.firSession)?.fir
                     if (fir is FirClass && fir.nameOrSpecialName.asString() == psiType.qualifier!!.text &&
                         psiType.qualifier!!.referenceExpression != null) {
                         data.computeIfAbsent(psiType.qualifier!!.referenceExpression!!) { ArrayList() } += FirInfo(fir, 0)
@@ -146,14 +148,15 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
                     }
                 }
             }
-        }.visitFile(file, elementMap)
+        }.visitFile(firFile, elementMap)
     }
 
     fun type(psiElement: PsiElement?, owner: FirElement?): JavaType? {
+        val mapping = typeMapping ?: return null
         val parent = PsiTreeUtil.findFirstParent(psiElement) { it is KtTypeReference }
         if (psiElement != null && !elementMap.containsKey(psiElement) &&
             typeMap.isNotEmpty() && parent is KtTypeReference && typeMap.containsKey(parent)) {
-            return typeMapping.type(typeMap[parent], owner)
+            return mapping.type(typeMap[parent], owner)
         }
         val fir = primary(psiElement)
         if (fir is FirVariable && psiElement is KtSimpleNameExpression &&
@@ -168,14 +171,14 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
                 return null
             }
             if (symbol is FirRegularClassSymbol) {
-                return typeMapping.type(matchClassId(psiElement, symbol.classId), owner)
+                return mapping.type(matchClassId(psiElement, symbol.classId), owner)
             }
         }
         val local = referencedLocalVariable(fir)
         if (local != null) {
-            return typeMapping.type(local, localVariableOwner(local))
+            return mapping.type(local, localVariableOwner(local))
         }
-        return if (fir != null) typeMapping.type(fir, owner) else null
+        return if (fir != null) mapping.type(fir, owner) else null
     }
 
     private fun isPackage(psi: PsiElement, qualifier: PsiElement, classId: ClassId): Boolean {
@@ -244,10 +247,11 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
         fir(psiElement) { it.source is KtRealPsiSourceElement }
 
     fun methodDeclarationType(psi: PsiElement): JavaType.Method? {
+        val mapping = typeMapping ?: return null
         return when (val fir = primary(psi)) {
-            is FirEnumEntry -> typeMapping.methodDeclarationType(fir)
-            is FirFunction -> typeMapping.methodDeclarationType(fir, null)
-            is FirAnonymousFunctionExpression -> typeMapping.methodDeclarationType(fir.anonymousFunction, null)
+            is FirEnumEntry -> mapping.methodDeclarationType(fir)
+            is FirFunction -> mapping.methodDeclarationType(fir, null)
+            is FirAnonymousFunctionExpression -> mapping.methodDeclarationType(fir.anonymousFunction, null)
             else -> {
                 null
             }
@@ -256,11 +260,12 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
 
     @OptIn(SymbolInternals::class)
     fun methodInvocationType(psi: PsiElement): JavaType.Method? {
+        val mapping = typeMapping ?: return null
         return when (psi) {
             is KtDestructuringDeclarationEntry -> {
                 val fir = fir(psi) { it is FirComponentCall }
                 when (fir) {
-                    is FirFunctionCall -> typeMapping.methodInvocationType(fir)
+                    is FirFunctionCall -> mapping.methodInvocationType(fir)
                     else -> {
                         null
                     }
@@ -271,9 +276,9 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
                     is FirResolvedNamedReference -> {
                         // In `a[i] = v` or `a[i] += v`, the primary FIR of `a[i]` is the `set` or `get`
                         // reference, not its call.
-                        callsByCallee[fir]?.let { return typeMapping.methodInvocationType(it) }
+                        callsByCallee[fir]?.let { return mapping.methodInvocationType(it) }
                         when (val sym = fir.resolvedSymbol) {
-                            is FirFunctionSymbol<*> -> typeMapping.methodDeclarationType(sym.fir, null)
+                            is FirFunctionSymbol<*> -> mapping.methodDeclarationType(sym.fir, null)
                             else -> {
                                 null
                             }
@@ -281,12 +286,12 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
                     }
 
                     is FirFunctionCall -> {
-                        typeMapping.methodInvocationType(fir)
+                        mapping.methodInvocationType(fir)
                     }
 
                     is FirSafeCallExpression -> {
                         when (val selector = fir.selector) {
-                            is FirFunctionCall -> typeMapping.methodInvocationType(selector)
+                            is FirFunctionCall -> mapping.methodInvocationType(selector)
                             else -> {
                                 null
                             }
@@ -303,22 +308,24 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
 
     @OptIn(SymbolInternals::class)
     private fun resolvedAwayCallType(psi: KtCallExpression): JavaType.Method? {
+        val mapping = typeMapping ?: return null
         // Since Kotlin 2.3 `suspend { }` resolves to a suspending lambda, leaving no FIR for the call itself
         val name = (psi.calleeExpression as? KtNameReferenceExpression)?.getReferencedName()
         if (elementMap.containsKey(psi) || name != "suspend" ||
             psi.valueArgumentList != null || psi.lambdaArguments.size != 1) {
             return null
         }
-        val symbol = typeMapping.firSession.symbolProvider
+        val symbol = mapping.firSession.symbolProvider
             .getTopLevelFunctionSymbols(StandardNames.BUILT_INS_PACKAGE_FQ_NAME, Name.identifier(name))
             .firstOrNull() ?: return null
-        return typeMapping.methodDeclarationType(symbol.fir, null)
+        return mapping.methodDeclarationType(symbol.fir, null)
     }
 
     fun primitiveType(psi: PsiElement): JavaType.Primitive {
+        val mapping = typeMapping ?: return JavaType.Primitive.None
         return when (val fir = primary(psi)) {
             is FirLiteralExpression -> {
-                typeMapping.primitive(fir)
+                mapping.primitive(fir)
             }
             else -> JavaType.Primitive.None
         }
@@ -326,11 +333,12 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
 
     @OptIn(SymbolInternals::class)
     fun variableType(psi: PsiElement, parent: FirElement?): JavaType.Variable? {
+        val mapping = typeMapping ?: return null
         return when (val fir = primary(psi)) {
-            is FirVariable -> typeMapping.variableType(fir, parent)
+            is FirVariable -> mapping.variableType(fir, parent)
             is FirResolvedNamedReference -> {
                 when (val sym = fir.resolvedSymbol) {
-                    is FirVariableSymbol<*> -> typeMapping.variableType(sym.fir, null)
+                    is FirVariableSymbol<*> -> mapping.variableType(sym.fir, null)
                     else -> null
                 }
             }

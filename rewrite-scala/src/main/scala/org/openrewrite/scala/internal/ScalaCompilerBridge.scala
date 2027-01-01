@@ -96,11 +96,11 @@ class ScalaCompilerBridge(compilers: ScalaCompilerCache) {
    */
   // Any failure leaves the compiler unfit for reuse, a fatal one included, and the catch rethrows it.
   @nowarn("id=E235")
-  def compileAll(sources: JList[SourceEntry], classpath: JList[String], outputDir: String = null): JMap[String, ScalaParseResult] = {
-    val cpString = ScalaCompilerBridge.buildClasspath(classpath)
+  def compileAll(sources: JList[SourceEntry], classpath: JList[String], outputDir: String = null, typeAttribution: Boolean = true): JMap[String, ScalaParseResult] = {
+    val cpString = ScalaCompilerBridge.buildClasspath(if (typeAttribution) classpath else null)
     val comp = if (compilers == null) new ScalaCompiler(cpString, reuse = false) else compilers.acquire(cpString)
     compiler = comp
-    try compileAll(comp, sources, cpString, outputDir)
+    try compileAll(comp, sources, cpString, outputDir, typeAttribution)
     catch {
       case t: Throwable =>
         comp.reusable = false
@@ -118,7 +118,7 @@ class ScalaCompilerBridge(compilers: ScalaCompilerCache) {
     if (comp != null && compilers != null) compilers.release(comp)
   }
 
-  private def compileAll(comp: ScalaCompiler, sources: JList[SourceEntry], cpString: String, outputDir: String): JMap[String, ScalaParseResult] = {
+  private def compileAll(comp: ScalaCompiler, sources: JList[SourceEntry], cpString: String, outputDir: String, typeAttribution: Boolean): JMap[String, ScalaParseResult] = {
     val results = new HashMap[String, ScalaParseResult]()
 
     // Buffer diagnostics in-memory so they don't leak to stderr via Dotty's default ConsoleReporter.
@@ -162,17 +162,19 @@ class ScalaCompilerBridge(compilers: ScalaCompilerCache) {
 
         results.put(entry.path, buildResult(parsed, new ArrayList[ScalaWarning]()))
 
-        // Track unit for batch type-checking. The *raw* parsed tree (pre-unwrap)
-        // is what the typer needs — it's the form the parser actually produced.
-        // The typer records types on the untyped trees it is given, so it gets
-        // trees of its own rather than the ones the LST is built from.
-        val unit = parseForTyping(entry)
-        val index = UntypedNodeIndex(unit.untpdTree)
-        indexes.put(unit, index)
-        recorder.track(index)
-        units.add(unit)
-        sourceEntries.add(entry)
-        parsedTrees.put(entry.path, parsed.rawTree)
+        if (typeAttribution) {
+          // Track unit for batch type-checking. The *raw* parsed tree (pre-unwrap)
+          // is what the typer needs — it's the form the parser actually produced.
+          // The typer records types on the untyped trees it is given, so it gets
+          // trees of its own rather than the ones the LST is built from.
+          val unit = parseForTyping(entry)
+          val index = UntypedNodeIndex(unit.untpdTree)
+          indexes.put(unit, index)
+          recorder.track(index)
+          units.add(unit)
+          sourceEntries.add(entry)
+          parsedTrees.put(entry.path, parsed.rawTree)
+        }
       } catch {
         // Dotty's recursive descent parser runs out of stack on deeply nested source.
         case NonFatal(_) | _: StackOverflowError =>
@@ -183,8 +185,9 @@ class ScalaCompilerBridge(compilers: ScalaCompilerCache) {
       }
     }
 
-    // Phase 2: Attempt batch type-checking (only if we managed to create a Run).
-    runOpt.foreach { firstRun =>
+    // Phase 2: Attempt batch type-checking (only if requested and we managed to create a Run).
+    if (typeAttribution) {
+      runOpt.foreach { firstRun =>
       try {
         comp.enters(units)(using firstRun.runContext)
         val firstTyping = Typing(firstRun, sourceEntries, units, typerTrees, recorder, indexes)
@@ -227,6 +230,7 @@ class ScalaCompilerBridge(compilers: ScalaCompilerCache) {
           comp.reusable = false
       } finally {
         recorder.clear()
+      }
       }
     }
 

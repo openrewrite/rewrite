@@ -18,8 +18,10 @@ package org.openrewrite.java;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
@@ -43,22 +45,108 @@ class JavaParserTypeAttributionTest implements RewriteTest {
     }
 
     @Test
-    void declarationsAreTypedButExpressionsAreNot() {
+    void neitherDeclarationsNorExpressionsAreTyped() {
         rewriteRun(
           java(
             """
               class A {
                   String s = "a".trim();
+                  A() {}
               }
               """,
             spec -> spec.beforeRecipe(cu -> {
                 J.ClassDeclaration a = cu.getClasses().get(0);
                 J.VariableDeclarations s = (J.VariableDeclarations) a.getBody().getStatements().get(0);
-                assertThat(a.getType()).isNotNull();
+                assertThat(a.getType()).isEqualTo(JavaType.Unknown.getInstance());
                 assertThat(((J.MethodInvocation) s.getVariables().get(0).getInitializer()).getMethodType()).isNull();
             })
           )
         );
+    }
+
+    @MinimumJava17
+    @Test
+    void topLevelRecordWithAnnotationsAndCompactConstructor() {
+        rewriteRun(
+          java(
+            """
+              import java.lang.annotation.Retention;
+              import java.lang.annotation.RetentionPolicy;
+
+              @Retention(RetentionPolicy.RUNTIME)
+              @interface Tag {}
+
+              record Person(@Tag String name, int age) {
+                  Person {
+                      var n = name;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void enumWithConstantsAndConstructors() {
+        rewriteRun(
+          java(
+            """
+              enum Color {
+                  RED(1),
+                  GREEN(2) {
+                      @Override
+                      int code() {
+                          return 20;
+                      }
+                  };
+
+                  private final int code;
+
+                  Color(int code) {
+                      this.code = code;
+                  }
+
+                  int code() {
+                      return code;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void javadocReferencesWithoutSymbolEntry() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * See {@link java.util.List#of(Object)} and {@link MissingType#missing(int)}.
+               *
+               * @see MissingType
+               */
+              class A {
+                  void m() {}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void duplicateClassNamesCanBeParsedTogetherWithoutReset() {
+        List<SourceFile> parsed = JavaParser.fromJavaVersion().typeAttribution(false).build()
+          .parseInputs(
+            java.util.Arrays.asList(
+              Parser.Input.fromString(java.nio.file.Paths.get("before/A.java"), "package p; class A { int x = 1; }"),
+              Parser.Input.fromString(java.nio.file.Paths.get("after/A.java"), "package p; class A { int x = 2; }")
+            ),
+            null,
+            new InMemoryExecutionContext()
+          )
+          .collect(toList());
+
+        assertThat(parsed).hasSize(2).allSatisfy(sf -> assertThat(sf).isInstanceOf(J.CompilationUnit.class));
     }
 
     @Test

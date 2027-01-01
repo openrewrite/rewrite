@@ -51,6 +51,7 @@ public class ScalaParser implements Parser {
     private final @Nullable Collection<Path> classpath;
 
     private final boolean logCompilationWarningsAndErrors;
+    private final boolean typeAttribution;
     private final JavaTypeCache typeCache;
     private final JavaTypeFactory typeFactory;
     private final @Nullable ScalaCompilerCache compilers;
@@ -93,10 +94,11 @@ public class ScalaParser implements Parser {
 
         // Initialize the Scala compiler context
         ScalaCompilerContext compilerContext = new ScalaCompilerContext(
-            classpath,
+            typeAttribution ? classpath : Collections.emptyList(),
             logCompilationWarningsAndErrors,
             ctx,
-            compilers
+            compilers,
+            typeAttribution
         );
 
         // Collect all inputs eagerly for batch compilation
@@ -234,6 +236,7 @@ public class ScalaParser implements Parser {
         private JavaTypeFactory typeFactory;
 
         private boolean logCompilationWarningsAndErrors = false;
+        private boolean typeAttribution = true;
         private final List<NamedStyles> styles = new ArrayList<>();
 
         private @Nullable ScalaCompilerCache compilers;
@@ -252,6 +255,7 @@ public class ScalaParser implements Parser {
             this.typeCacheConfigured = base.typeCacheConfigured;
             this.typeFactory = base.typeFactory;
             this.logCompilationWarningsAndErrors = base.logCompilationWarningsAndErrors;
+            this.typeAttribution = base.typeAttribution;
             this.styles.addAll(base.styles);
             this.compilers = base.compilers;
             this.scalaVersion = base.scalaVersion;
@@ -278,6 +282,15 @@ public class ScalaParser implements Parser {
 
         public Builder logCompilationWarningsAndErrors(boolean logCompilationWarningsAndErrors) {
             this.logCompilationWarningsAndErrors = logCompilationWarningsAndErrors;
+            return this;
+        }
+
+        /**
+         * When false, Scala stops right after syntax parsing and skips Dotty's typer phase,
+         * leaving declarations and expressions untyped.
+         */
+        public Builder typeAttribution(boolean typeAttribution) {
+            this.typeAttribution = typeAttribution;
             return this;
         }
 
@@ -375,7 +388,7 @@ public class ScalaParser implements Parser {
             if (factory == null) {
                 factory = new DefaultJavaTypeFactory(typeCache);
             }
-            return new ScalaParser(cp, logCompilationWarningsAndErrors, typeCache, factory, compilers, scalaVersion, sourceDialect);
+            return new ScalaParser(cp, logCompilationWarningsAndErrors, typeAttribution, typeCache, factory, compilers, scalaVersion, sourceDialect);
         }
 
         @Override

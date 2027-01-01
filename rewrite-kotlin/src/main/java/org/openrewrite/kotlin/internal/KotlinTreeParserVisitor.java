@@ -270,9 +270,9 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     @Override
     public J visitCallableReferenceExpression(KtCallableReferenceExpression expression, ExecutionContext data) {
         FirElement exprFir = psiElementAssociations.primary(expression);
-        if (!(exprFir instanceof FirCallableReferenceAccess)) {
+        if (exprFir != null && !(exprFir instanceof FirCallableReferenceAccess)) {
             throw new UnsupportedOperationException(java.lang.String.format("Unsupported callable reference: fir class: %s, fir: %s, psi class: %s.",
-                    exprFir == null ? "null" : exprFir.getClass().getName(),
+                    exprFir.getClass().getName(),
                     PsiTreePrinter.print(exprFir),
                     expression.getClass().getName()));
         }
@@ -3473,7 +3473,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
             JContainer<Expression> args = mapTypeArguments(type.getTypeArgumentList(), data);
 
             JavaType javaType = type(type);
-            if (javaType instanceof JavaType.Unknown) {
+            if (javaType == null || javaType instanceof JavaType.Unknown) {
                 javaType = new JavaType.Parameterized(null, JavaType.Unknown.getInstance(), null);
             } else if (!(javaType instanceof JavaType.Parameterized)) {
                 throw new UnsupportedOperationException("java type is not a Parameterized: " + type.getText());

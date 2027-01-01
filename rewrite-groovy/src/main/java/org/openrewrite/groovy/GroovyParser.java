@@ -69,6 +69,7 @@ public class GroovyParser implements Parser {
     private final Collection<Path> classpath;
 
     private final boolean logCompilationWarningsAndErrors;
+    private final boolean typeAttribution;
     private final JavaTypeCache typeCache;
     private final JavaTypeFactory typeFactory;
     private final List<Consumer<CompilerConfiguration>> compilerCustomizers;
@@ -107,7 +108,7 @@ public class GroovyParser implements Parser {
         CompilerConfiguration configuration = new CompilerConfiguration();
         configuration.setTolerance(Integer.MAX_VALUE);
         configuration.setWarningLevel(WarningMessage.NONE);
-        configuration.setClasspathList(classpath == null ? emptyList() : classpath.stream()
+        configuration.setClasspathList(!typeAttribution || classpath == null ? emptyList() : classpath.stream()
                 .flatMap(cp -> {
                     try {
                         return Stream.of(cp.toFile().toString());
@@ -158,21 +159,25 @@ public class GroovyParser implements Parser {
                         if (errorCollector.hasErrors()) {
                             throw new MultipleCompilationErrorsException(errorCollector);
                         }
-                        compUnit.compile(Phases.CANONICALIZATION);
+                        if (typeAttribution) {
+                            compUnit.compile(Phases.CANONICALIZATION);
+                        }
                         ModuleNode ast = unit.getAST();
 
-                        for (ClassNode aClass : ast.getClasses()) {
-                            try {
-                                StaticTypeCheckingVisitor staticTypeCheckingVisitor = new StaticTypeCheckingVisitor(unit, aClass);
-                                staticTypeCheckingVisitor.setCompilationUnit(compUnit);
-                                staticTypeCheckingVisitor.addTypeCheckingExtension(new StaticImportTypeCheckingExtension(staticTypeCheckingVisitor));
-                                for (Function<StaticTypeCheckingVisitor, TypeCheckingExtension> extension : typeCheckingExtensions) {
-                                    staticTypeCheckingVisitor.addTypeCheckingExtension(extension.apply(staticTypeCheckingVisitor));
+                        if (typeAttribution) {
+                            for (ClassNode aClass : ast.getClasses()) {
+                                try {
+                                    StaticTypeCheckingVisitor staticTypeCheckingVisitor = new StaticTypeCheckingVisitor(unit, aClass);
+                                    staticTypeCheckingVisitor.setCompilationUnit(compUnit);
+                                    staticTypeCheckingVisitor.addTypeCheckingExtension(new StaticImportTypeCheckingExtension(staticTypeCheckingVisitor));
+                                    for (Function<StaticTypeCheckingVisitor, TypeCheckingExtension> extension : typeCheckingExtensions) {
+                                        staticTypeCheckingVisitor.addTypeCheckingExtension(extension.apply(staticTypeCheckingVisitor));
+                                    }
+                                    staticTypeCheckingVisitor.visitClass(aClass);
+                                } catch (NoClassDefFoundError | NullPointerException ignored) {
+                                    // Static type checking is best-effort; skip enrichment when Groovy fails internally
+                                    // (e.g., NPE in inferDiamondType when diamond is used with an unresolved imported class).
                                 }
-                                staticTypeCheckingVisitor.visitClass(aClass);
-                            } catch (NoClassDefFoundError | NullPointerException ignored) {
-                                // Static type checking is best-effort; skip enrichment when Groovy fails internally
-                                // (e.g., NPE in inferDiamondType when diamond is used with an unresolved imported class).
                             }
                         }
 
@@ -311,6 +316,7 @@ public class GroovyParser implements Parser {
         private JavaTypeFactory typeFactory;
 
         private boolean logCompilationWarningsAndErrors = false;
+        private boolean typeAttribution = true;
         private List<NamedStyles> styles = new ArrayList<>();
         private List<Consumer<CompilerConfiguration>> compilerCustomizers = new ArrayList<>();
         private List<Function<StaticTypeCheckingVisitor, TypeCheckingExtension>> typeCheckingExtensions = new ArrayList<>();
@@ -327,6 +333,7 @@ public class GroovyParser implements Parser {
             this.typeCacheConfigured = base.typeCacheConfigured;
             this.typeFactory = base.typeFactory;
             this.logCompilationWarningsAndErrors = base.logCompilationWarningsAndErrors;
+            this.typeAttribution = base.typeAttribution;
             this.styles.addAll(base.styles);
             this.compilerCustomizers.addAll(base.compilerCustomizers);
             this.typeCheckingExtensions.addAll(base.typeCheckingExtensions);
@@ -334,6 +341,15 @@ public class GroovyParser implements Parser {
 
         public Builder logCompilationWarningsAndErrors(boolean logCompilationWarningsAndErrors) {
             this.logCompilationWarningsAndErrors = logCompilationWarningsAndErrors;
+            return this;
+        }
+
+        /**
+         * When false, Groovy stops right after {@link Phases#CONVERSION} (syntax parsing),
+         * skipping {@link Phases#CANONICALIZATION} and {@link StaticTypeCheckingVisitor}.
+         */
+        public Builder typeAttribution(boolean typeAttribution) {
+            this.typeAttribution = typeAttribution;
             return this;
         }
 
@@ -431,7 +447,7 @@ public class GroovyParser implements Parser {
             if (factory == null) {
                 factory = new DefaultJavaTypeFactory(typeCache);
             }
-            return new GroovyParser(cp, logCompilationWarningsAndErrors, typeCache, factory, compilerCustomizers, typeCheckingExtensions);
+            return new GroovyParser(cp, logCompilationWarningsAndErrors, typeAttribution, typeCache, factory, compilerCustomizers, typeCheckingExtensions);
         }
 
         @Override
