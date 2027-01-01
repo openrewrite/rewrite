@@ -672,4 +672,21 @@ public class AddImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void quoteKeyword() {
+        rewriteRun(
+          spec -> spec.recipe(importMemberRecipe("java.lang.System", "in")),
+          kotlin(
+            """
+              class A
+              """,
+            """
+              import java.lang.System.`in`
+
+              class A
+              """
+          )
+        );
+    }
 }

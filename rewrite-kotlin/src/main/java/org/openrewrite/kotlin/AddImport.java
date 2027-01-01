@@ -33,6 +33,7 @@ import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.Style;
 
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Collections.emptyList;
@@ -71,6 +72,12 @@ public class AddImport<P> extends KotlinIsoVisitor<P> {
             "kotlin.math",
             "java.lang"
     )));
+
+    /**
+     * The words that Kotlin reserves everywhere, so a name such as `when` needs backticks.
+     */
+    private static final Pattern KEYWORD = Pattern.compile("(?<![^.$])(as|break|class|continue|do|else|false|for|fun|if|in|" +
+            "interface|is|null|object|package|return|super|this|throw|true|try|typealias|typeof|val|var|when|while)(?![^.$])");
 
     @Nullable
     private final String packageName;
@@ -155,8 +162,8 @@ public class AddImport<P> extends KotlinIsoVisitor<P> {
                     Space.EMPTY,
                     Markers.EMPTY,
                     new JLeftPadded<>(Space.EMPTY, member != null, Markers.EMPTY),
-                    TypeTree.build(fullyQualifiedName +
-                                   (member == null ? "" : "." + member), '`').withPrefix(Space.SINGLE_SPACE),
+                    TypeTree.build(quoteKeywords(fullyQualifiedName +
+                                   (member == null ? "" : "." + member)), '`').withPrefix(Space.SINGLE_SPACE),
                     alias != null ? new JLeftPadded<>(
                             Space.SINGLE_SPACE,
                             new J.Identifier(
@@ -281,6 +288,10 @@ public class AddImport<P> extends KotlinIsoVisitor<P> {
      * @return true if the import is referenced by the class either explicitly or through a method reference.
      */
     //Note that using anyMatch when a stream is empty ends up returning true, which is not the behavior needed here!
+    private static String quoteKeywords(String name) {
+        return KEYWORD.matcher(name).replaceAll("`$1`");
+    }
+
     private boolean hasReference(JavaSourceFile compilationUnit) {
         if (member == null) {
             //Non-static imports, we just look for field accesses.
