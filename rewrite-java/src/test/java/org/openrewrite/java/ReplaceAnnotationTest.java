@@ -103,6 +103,102 @@ class ReplaceAnnotationTest implements RewriteTest {
 
     @Issue("https://github.com/openrewrite/rewrite/issues/4441")
     @Test
+    void removeWhereNewAnnotationIsAlreadyPresent() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceAnnotation("@org.jetbrains.annotations.NotNull", "@lombok.NonNull", null)),
+          java(
+            """
+              import lombok.NonNull;
+              import org.jetbrains.annotations.NotNull;
+
+              class A {
+                  @NotNull
+                  @NonNull
+                  String both;
+
+                  @NonNull
+                  @NotNull
+                  String bothInOtherOrder;
+
+                  @NotNull
+                  String one;
+
+                  void method(@NotNull @NonNull String parameter) {
+                  }
+              }
+              """,
+            """
+              import lombok.NonNull;
+
+              class A {
+                  @NonNull
+                  String both;
+
+                  @NonNull
+                  String bothInOtherOrder;
+
+                  @NonNull
+                  String one;
+
+                  void method(@NonNull String parameter) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addRepeatableAnnotationWherePresent() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceAnnotation("@java.lang.Deprecated", "@org.junit.jupiter.api.Tag(\"new\")", null)),
+          java(
+            """
+              import org.junit.jupiter.api.Tag;
+
+              @Deprecated
+              @Tag("old")
+              class A {
+              }
+              """,
+            """
+              import org.junit.jupiter.api.Tag;
+
+              @Tag("new")
+              @Tag("old")
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceWithSameTypeAndOtherArgument() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceAnnotation("@org.jetbrains.annotations.NotNull(\"Test\")", "@org.jetbrains.annotations.NotNull(\"Null not permitted\")", null)),
+          java(
+            """
+              import org.jetbrains.annotations.NotNull;
+
+              class A {
+                  @NotNull("Test")
+                  String field;
+              }
+              """,
+            """
+              import org.jetbrains.annotations.NotNull;
+
+              class A {
+                  @NotNull("Null not permitted")
+                  String field;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void methodWithAnnotatedParameter() {
         rewriteRun(
           spec -> spec.recipe(new ReplaceAnnotation("@org.jetbrains.annotations.NotNull", "@lombok.NonNull", null)),
