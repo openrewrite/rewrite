@@ -26,9 +26,13 @@ import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.tree.GroupArtifact;
 
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import static java.util.Objects.requireNonNull;
 
 /**
  * A dependency's version written as a variable with text around it, like {@code "g:a:${v}-alpha"}.
@@ -36,6 +40,7 @@ import java.util.regex.Pattern;
 @Value
 public class AffixedVersion {
     private static final Pattern AFFIXED = Pattern.compile("([^$]*)\\$\\{([^}]+)}([^$]*)");
+    private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}]+)}");
 
     /**
      * The dependency, when string notation names it without variables.
@@ -66,49 +71,46 @@ public class AffixedVersion {
     }
 
     /**
-     * @return whether the declaration's version is a variable, with or without text around it.
+     * @return whether the declaration's version holds a variable, on its own or with other variables or text around it.
      */
     public static boolean usesVariable(J.MethodInvocation declaration, Cursor cursor) {
-        return of(declaration, cursor) != null || wholeVariable(declaration, cursor) != null;
+        String version = versionText(notation(declaration), cursor);
+        return version != null && VARIABLE.matcher(version).find();
+    }
+
+    /**
+     * @return the variables that each make up only a part of the declaration's version, like both of those in
+     * {@code "g:a:${major}.${minor}"}. Giving one of them a whole version would break the declaration.
+     */
+    public static Set<String> partialVariables(J.MethodInvocation declaration, Cursor cursor) {
+        String version = versionText(notation(declaration), cursor);
+        if (version == null) {
+            return Collections.emptySet();
+        }
+        Set<String> variables = new LinkedHashSet<>();
+        Matcher variable = VARIABLE.matcher(version);
+        while (variable.find()) {
+            String name = ExtraProperty.Matcher.referenceName(variable.group(1));
+            if (name != null && !variable.group().equals(version)) {
+                variables.add(name);
+            }
+        }
+        return variables;
     }
 
     private static @Nullable AffixedVersion parse(J.MethodInvocation declaration, boolean requireName, Cursor cursor) {
-        List<Expression> arguments = declaration.getArguments();
-        if (arguments.isEmpty()) {
-            return null;
-        }
-        Expression first = arguments.get(0);
-        if (first instanceof J.MethodInvocation &&
-            ("platform".equals(((J.MethodInvocation) first).getSimpleName()) ||
-             "enforcedPlatform".equals(((J.MethodInvocation) first).getSimpleName()))) {
-            return parse((J.MethodInvocation) first, requireName, cursor);
-        }
-        String version = null;
-        GroupArtifact groupArtifact = null;
-        if (first instanceof G.GString || first instanceof K.StringTemplate) {
-            String notation = text(first, cursor);
-            String[] parts = notation == null ? new String[0] : notation.split(":");
-            if (parts.length > 2) {
-                groupArtifact = parts[0].contains("$") || parts[1].contains("$") ? null : new GroupArtifact(parts[0], parts[1]);
-                if (requireName && groupArtifact == null) {
-                    return null;
-                }
-                int extension = parts[2].indexOf('@');
-                version = extension < 0 ? parts[2] : parts[2].substring(0, extension);
-            }
-        } else {
-            for (Expression entry : first instanceof G.MapLiteral ?
-                    Collections.<Expression>unmodifiableList(((G.MapLiteral) first).getElements()) : arguments) {
-                if (entry instanceof G.MapEntry && J.Literal.isLiteralValue(((G.MapEntry) entry).getKey(), "version")) {
-                    version = text(((G.MapEntry) entry).getValue(), cursor);
-                } else if (entry instanceof J.Assignment && ((J.Assignment) entry).getVariable() instanceof J.Identifier &&
-                           "version".equals(((J.Identifier) ((J.Assignment) entry).getVariable()).getSimpleName())) {
-                    version = text(((J.Assignment) entry).getAssignment(), cursor);
-                }
-            }
-        }
+        List<Expression> arguments = notation(declaration);
+        String version = versionText(arguments, cursor);
         if (version == null) {
             return null;
+        }
+        GroupArtifact groupArtifact = null;
+        if (isTemplate(arguments.get(0))) {
+            String[] parts = requireNonNull(text(arguments.get(0), cursor)).split(":");
+            groupArtifact = parts[0].contains("$") || parts[1].contains("$") ? null : new GroupArtifact(parts[0], parts[1]);
+            if (requireName && groupArtifact == null) {
+                return null;
+            }
         }
         Matcher affixed = AFFIXED.matcher(version);
         if (!affixed.matches()) {
@@ -116,6 +118,51 @@ public class AffixedVersion {
         }
         String variable = ExtraProperty.Matcher.referenceName(affixed.group(2));
         return variable == null ? null : new AffixedVersion(groupArtifact, affixed.group(1), variable, affixed.group(3));
+    }
+
+    /**
+     * The arguments that hold the dependency, which for a platform are those of the call inside {@code platform()}.
+     */
+    private static List<Expression> notation(J.MethodInvocation declaration) {
+        List<Expression> arguments = declaration.getArguments();
+        if (!arguments.isEmpty() && arguments.get(0) instanceof J.MethodInvocation) {
+            J.MethodInvocation first = (J.MethodInvocation) arguments.get(0);
+            if ("platform".equals(first.getSimpleName()) || "enforcedPlatform".equals(first.getSimpleName())) {
+                return notation(first);
+            }
+        }
+        return arguments;
+    }
+
+    private static boolean isTemplate(Expression argument) {
+        return argument instanceof G.GString || argument instanceof K.StringTemplate;
+    }
+
+    private static @Nullable String versionText(List<Expression> arguments, Cursor cursor) {
+        if (arguments.isEmpty()) {
+            return null;
+        }
+        Expression first = arguments.get(0);
+        if (isTemplate(first)) {
+            String notation = text(first, cursor);
+            String[] parts = notation == null ? new String[0] : notation.split(":");
+            if (parts.length < 3) {
+                return null;
+            }
+            int extension = parts[2].indexOf('@');
+            return extension < 0 ? parts[2] : parts[2].substring(0, extension);
+        }
+        String version = null;
+        for (Expression entry : first instanceof G.MapLiteral ?
+                Collections.<Expression>unmodifiableList(((G.MapLiteral) first).getElements()) : arguments) {
+            if (entry instanceof G.MapEntry && J.Literal.isLiteralValue(((G.MapEntry) entry).getKey(), "version")) {
+                version = text(((G.MapEntry) entry).getValue(), cursor);
+            } else if (entry instanceof J.Assignment && ((J.Assignment) entry).getVariable() instanceof J.Identifier &&
+                       "version".equals(((J.Identifier) ((J.Assignment) entry).getVariable()).getSimpleName())) {
+                version = text(((J.Assignment) entry).getAssignment(), cursor);
+            }
+        }
+        return version;
     }
 
     /**

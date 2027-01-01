@@ -832,7 +832,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 // Handle GString in map notation
                 G.GString gString = (G.GString) versionExp;
                 List<J> strings = gString.getStrings();
-                if (!strings.isEmpty() && strings.get(0) instanceof G.GString.Value) {
+                if (strings.size() == 1 && strings.get(0) instanceof G.GString.Value) {
                     G.GString.Value versionGStringValue = (G.GString.Value) strings.get(0);
                     Object tree = versionGStringValue.getTree();
                     if (tree instanceof J.Identifier) {
@@ -857,7 +857,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 // Handle Kotlin StringTemplate in map notation
                 K.StringTemplate template = (K.StringTemplate) versionExp;
                 List<J> strings = template.getStrings();
-                if (!strings.isEmpty() && strings.get(0) instanceof K.StringTemplate.Expression) {
+                if (strings.size() == 1 && strings.get(0) instanceof K.StringTemplate.Expression) {
                     K.StringTemplate.Expression versionTemplateExpr = (K.StringTemplate.Expression) strings.get(0);
                     Object tree = versionTemplateExpr.getTree();
                     if (tree instanceof J.Identifier) {

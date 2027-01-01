@@ -206,6 +206,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
     public static class Accumulator {
         Map<String, Object> versionVariableUpdates = new HashMap<>();
         Map<String, Set<GroupArtifact>> versionVariableUsages = new HashMap<>();
+
+        /**
+         * Variables that are only a part of some dependency's version, so none can be given a whole version.
+         */
+        Set<String> partialVersionVariables = new HashSet<>();
         Set<GroupArtifact> failedResolutions = new HashSet<>();
 
         /**
@@ -306,6 +311,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
 
                 GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(dep -> {
+                    acc.partialVersionVariables.addAll(AffixedVersion.partialVariables(dep.getTree(), dep.getCursor()));
                     String varName = dep.getVersionVariable();
                     if (varName == null) {
                         return;
@@ -513,6 +519,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     if (scanResult instanceof String) {
                         return dep.withDeclaredVersion((String) scanResult).getTree();
                     }
+                    return m;
+                }
+                if (!AffixedVersion.partialVariables(dep.getTree(), dep.getCursor()).isEmpty()) {
+                    // Which version this is isn't known, so replacing it could be a downgrade
                     return m;
                 }
                 if (StringUtils.isBlank(declaredVersion) && !Boolean.TRUE.equals(overrideManagedVersion)) {
@@ -980,6 +990,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
     private boolean canSafelyUpdateVariable(String varName, DependencyMatcher depMatcher,
                                             @Nullable DependencyMatcher alsoAllowed, Accumulator acc) {
+        if (acc.partialVersionVariables.contains(ExtraProperty.Matcher.referenceName(varName))) {
+            return false;
+        }
         Set<GroupArtifact> usages = acc.versionVariableUsages.get(varName);
         if (usages == null) {
             return true;

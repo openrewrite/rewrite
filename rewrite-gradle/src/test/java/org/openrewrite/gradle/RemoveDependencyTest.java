@@ -1051,4 +1051,39 @@ class RemoveDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeOneOfSeveralPlatforms() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("org.junit", "junit-bom", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api platform('org.junit:junit-bom:5.9.0'), platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+              }
+              """
+          )
+        );
+    }
 }

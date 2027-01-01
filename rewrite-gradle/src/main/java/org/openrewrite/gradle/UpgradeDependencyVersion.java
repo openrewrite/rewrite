@@ -177,6 +177,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<String, Set<Declaration>> affixedDeclarations = new HashMap<>();
 
         /**
+         * Variables that a version combines with others, like {@code ${major}.${minor}}, so none can move on its own.
+         */
+        Set<String> combinedVariables = new HashSet<>();
+
+        /**
          * The values each version variable is given in {@code gradle.properties} files and scripts.
          */
         Map<String, Set<String>> variableValues = new HashMap<>();
@@ -612,7 +617,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private void recordDeclaration(GradleDependency dependency) {
                 AffixedVersion affixed = AffixedVersion.of(dependency.getTree(), dependency.getCursor());
                 String variable = versionVariable(dependency);
-                String version = variable == null && affixed == null ? dependency.getDeclaredVersion() : null;
+                String version = variable == null && affixed == null && !combinesVariables(dependency) ? dependency.getDeclaredVersion() : null;
                 if (dependency.getGroupId() == null || dependency.getArtifactId() == null ||
                         dependency.getConfigurationName() == null || variable == null && version == null && affixed == null) {
                     return;
@@ -655,6 +660,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             private void trackVariableUsage(GradleDependency gradleDependency) {
+                if (combinesVariables(gradleDependency)) {
+                    acc.combinedVariables.addAll(AffixedVersion.partialVariables(gradleDependency.getTree(), gradleDependency.getCursor()));
+                }
                 String versionVariableName = versionVariable(gradleDependency);
                 if (versionVariableName == null) {
                     return;
@@ -813,7 +821,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (project != null && SpringBomProperty.isPluginApplied(project) &&
                         gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform() &&
                         versionVariable(gradleDependency) == null &&
-                        AffixedVersion.of(gradleDependency.getTree(), gradleDependency.getCursor()) == null) {
+                        !AffixedVersion.usesVariable(gradleDependency.getTree(), gradleDependency.getCursor())) {
                     String projectKey = getGradleProjectKey(project);
                     acc.bomCandidates.add(new BomCandidate(projectKey, ga, configName, gradleDependency.getVersion()));
                     acc.bomCandidateProjects.computeIfAbsent(projectKey, k -> SpringBomProperty.Project.of(project));
@@ -907,6 +915,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 .build());
         return StringUtils.isBlank(library.getDeclaredGroupId()) || StringUtils.isBlank(library.getDeclaredArtifactId()) ||
                library.getDeclaredVersion() == null && AffixedVersion.of(call, cursor) == null ? null : library;
+    }
+
+    private static boolean combinesVariables(GradleDependency dependency) {
+        return AffixedVersion.of(dependency.getTree(), dependency.getCursor()) == null &&
+               !AffixedVersion.partialVariables(dependency.getTree(), dependency.getCursor()).isEmpty();
     }
 
     private static @Nullable String versionVariable(GradleDependency dependency) {
@@ -1907,7 +1920,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Nullable String currentVersion,
             ExecutionContext ctx) {
         Map<GroupArtifact, Set<String>> usages = acc.variableNames.get(varName);
-        if (usages == null || usages.isEmpty() || acc.catalogVersionsOfPlugins.contains(varName)) {
+        if (usages == null || usages.isEmpty() || acc.catalogVersionsOfPlugins.contains(varName) ||
+            acc.combinedVariables.contains(varName)) {
             return null;
         }
         if (acc.catalogVersionLibraries.containsKey(varName)) {
@@ -2325,7 +2339,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .orElse(null);
             if (multiDependency != null) {
                 m = multiDependency.map(dep -> {
-                    if (!scope.includes(dep)) {
+                    if (!scope.includes(dep) || combinesVariables(dep)) {
                         return dep.getTree();
                     }
                     GroupArtifact ga = new GroupArtifact(dep.getGroupId(), dep.getArtifactId());

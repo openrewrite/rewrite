@@ -659,4 +659,32 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "'org.openrewrite:rewrite-core:' + v, 'org.openrewrite:rewrite-java:' + v",
+      "platform(\"org.openrewrite:rewrite-core:$v\"), platform(\"org.openrewrite:rewrite-java:$v\")"
+    })
+    void leaveCallThatAlsoDeclaresAnotherDependencyWithoutLiteral(String notation) {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def v = 'latest.release'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api %s
+              }
+              """.formatted(notation)
+          )
+        );
+    }
 }
