@@ -878,7 +878,11 @@ public class ReloadableJava17JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             before = sourceBefore("@return");
         }
         body.addAll(before);
-        return new Javadoc.Return(randomId(), markers, convertMultiline(node.getDescription()));
+        List<Javadoc> description = convertMultiline(node.getDescription());
+        if (node.isInline()) {
+            description = ListUtils.concatAll(description, endBrace());
+        }
+        return new Javadoc.Return(randomId(), markers, description);
     }
 
     @Override
@@ -1200,21 +1204,17 @@ public class ReloadableJava17JavadocVisitor extends DocTreeScanner<Tree, List<Ja
     }
 
     private List<Javadoc> endBrace() {
-        if (cursor < source.length()) {
-            int tempCursor = cursor;
+        // Trailing whitespace without a brace stays unread, because reading it consumes its line breaks.
+        if (cursor < source.length() && !source.substring(cursor).isBlank()) {
             List<Javadoc> end = whitespaceBefore();
-            if (cursor < source.length()) {
-                boolean containsEndLine = end.stream().anyMatch(p -> p instanceof Javadoc.LineBreak);
-                if (source.charAt(cursor) == '}') {
-                    end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, "}"));
-                    cursor++;
-                } else if (containsEndLine) {
-                    end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, ""));
-                }
-                return end;
-            } else {
-                cursor = tempCursor;
+            boolean containsEndLine = end.stream().anyMatch(p -> p instanceof Javadoc.LineBreak);
+            if (source.charAt(cursor) == '}') {
+                end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, "}"));
+                cursor++;
+            } else if (containsEndLine) {
+                end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, ""));
             }
+            return end;
         }
         return emptyList();
     }

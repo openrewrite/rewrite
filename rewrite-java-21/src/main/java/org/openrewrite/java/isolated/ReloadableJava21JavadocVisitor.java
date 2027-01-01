@@ -906,7 +906,11 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
             before = sourceBefore("@return");
         }
         body.addAll(before);
-        return new Javadoc.Return(randomId(), markers, convertMultiline(node.getDescription()));
+        List<Javadoc> description = convertMultiline(node.getDescription());
+        if (node.isInline()) {
+            description = ListUtils.concatAll(description, endBrace());
+        }
+        return new Javadoc.Return(randomId(), markers, description);
     }
 
     @Override
@@ -1267,16 +1271,11 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
     }
 
     private List<Javadoc> endBrace() {
-        if (cursor < source.length()) {
-            int tempCursor = cursor;
+        // Whitespace without a brace stays unread, because reading it consumes its line breaks.
+        if (cursor < source.length() && source.substring(cursor).stripLeading().startsWith("}")) {
             List<Javadoc> end = whitespaceBefore();
-            if (cursor < source.length() && source.charAt(cursor) == '}') {
-                end = ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, "}"));
-                cursor++;
-                return end;
-            } else {
-                cursor = tempCursor;
-            }
+            cursor++;
+            return ListUtils.concat(end, new Javadoc.Text(randomId(), Markers.EMPTY, "}"));
         }
         return emptyList();
     }

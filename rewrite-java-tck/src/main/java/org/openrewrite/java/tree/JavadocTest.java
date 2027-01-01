@@ -2387,6 +2387,13 @@ class JavadocTest implements RewriteTest {
               	 * {@return 42}
               	 */
               	int foo();
+
+              	/**
+              	 * {@return the {@code answer}} More text.
+              	 *
+              	 * @since 2.4
+              	 */
+              	int bar();
               }
               """
           )
@@ -3930,6 +3937,23 @@ class JavadocTest implements RewriteTest {
                */
               class Test {
                   Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void inlineReturnWithoutClosingBrace() {
+        rewriteRun(
+          java(
+            """
+              interface Test {
+                  /**
+                   * {@return the answer
+                   *
+                   */
+                  int foo();
               }
               """
           )
