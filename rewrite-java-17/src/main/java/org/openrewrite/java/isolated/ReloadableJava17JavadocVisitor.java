@@ -38,6 +38,7 @@ import org.openrewrite.marker.Markers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -133,7 +134,7 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
 
         if (ref.paramTypes != null) {
             // This attributes the parameter types, which `parameters` then maps.
-            JavaType.Method methodRefType = methodReferenceType(ref, qualifierType);
+            JavaType.Method methodRefType = memberType(ref, qualifierType, this::methodReferenceType);
             return new J.MethodInvocation(
                     randomId(),
                     Space.EMPTY,
@@ -147,7 +148,7 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
         }
 
         // No parentheses -> try field first (per Javadoc spec), fall back to method
-        JavaType.Variable fieldRefType = fieldReferenceType(ref, qualifierType);
+        JavaType.Variable fieldRefType = memberType(ref, qualifierType, this::fieldReferenceType);
         if (qualifier == null) {
             return name.withType(qualifierType).withFieldType(fieldRefType);
         }
@@ -159,7 +160,7 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
                 JContainer.empty(),
                 JLeftPadded.build(name),
                 null,
-                fieldRefType == null ? methodReferenceType(ref, qualifierType) : null,
+                fieldRefType == null ? memberType(ref, qualifierType, this::methodReferenceType) : null,
                 fieldRefType
         );
     }
@@ -258,8 +259,23 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
         );
     }
 
+    /**
+     * A reference without a class can also name a member of an outer class.
+     */
+    private <T> @Nullable T memberType(ReferenceParser.Reference ref, @Nullable JavaType type, BiFunction<ReferenceParser.Reference, JavaType, @Nullable T> lookup) {
+        T member = lookup.apply(ref, type);
+        JavaType.FullyQualified outer = ref.qualExpr == null ? TypeUtils.asFullyQualified(type) : null;
+        while (member == null && outer != null) {
+            outer = outer.getOwningClass();
+            member = lookup.apply(ref, outer);
+        }
+        return member;
+    }
+
     private JavaType.@Nullable Method methodReferenceType(ReferenceParser.Reference ref, @Nullable JavaType type) {
-        if (type instanceof JavaType.Class) {
+        if (type instanceof JavaType.Parameterized) {
+            return methodReferenceType(ref, ((JavaType.Parameterized) type).getType());
+        } else if (type instanceof JavaType.Class) {
             JavaType.Class classType = (JavaType.Class) type;
 
             JavaType.@Nullable Method method = methodReferenceType(ref, classType.getMethods());
@@ -270,7 +286,7 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
 
             if (method == null) {
                 for (JavaType.FullyQualified interface_ : classType.getInterfaces()) {
-                    method = methodReferenceType(ref, interface_.getMethods());
+                    method = methodReferenceType(ref, interface_);
                     if (method != null) return method;
                 }
             }
@@ -381,6 +397,9 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
     }
 
     private JavaType.@Nullable Variable fieldReferenceType(ReferenceParser.Reference ref, @Nullable JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return fieldReferenceType(ref, ((JavaType.Parameterized) type).getType());
+        }
         JavaType.Class classType = TypeUtils.asClass(type);
         if (classType == null) {
             return null;
@@ -397,10 +416,9 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
 
         if (refType == null) {
             for (JavaType.FullyQualified interface_ : classType.getInterfaces()) {
-                for (JavaType.Variable member : interface_.getMembers()) {
-                    if (member.getName().equals(ref.member.toString())) {
-                        return member;
-                    }
+                refType = fieldReferenceType(ref, interface_);
+                if (refType != null) {
+                    return refType;
                 }
             }
         }
