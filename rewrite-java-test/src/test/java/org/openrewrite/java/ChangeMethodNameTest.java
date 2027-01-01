@@ -1297,4 +1297,109 @@ class ChangeMethodNameTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepSuperCallWhereTheOverrideKeepsItsName() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("lib.Resource end()", "close", null, null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package lib;
+                public class Resource implements AutoCloseable {
+                    public void end() {
+                    }
+                    public void close() {
+                        end();
+                    }
+                }
+                """
+            )),
+          java(
+            """
+              import lib.Resource;
+
+              class Logged extends Resource {
+                  @Override
+                  public void end() {
+                      System.out.println("end");
+                      super.end();
+                  }
+
+                  void finish() {
+                      super.end();
+                  }
+
+                  static class Later extends Resource {
+                      @Override
+                      public void end() {
+                          Runnable r = () -> super.end();
+                          r.run();
+                      }
+                  }
+              }
+              """,
+            """
+              import lib.Resource;
+
+              class Logged extends Resource {
+                  @Override
+                  public void end() {
+                      System.out.println("end");
+                      super.end();
+                  }
+
+                  void finish() {
+                      super.close();
+                  }
+
+                  static class Later extends Resource {
+                      @Override
+                      public void end() {
+                          Runnable r = () -> super.end();
+                          r.run();
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void renameSuperCallOfOverrideThatIsRenamed() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("lib.Resource end()", "close", true, null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package lib;
+                public class Resource {
+                    public void end() {
+                    }
+                }
+                """
+            )),
+          java(
+            """
+              import lib.Resource;
+
+              class Logged extends Resource {
+                  @Override
+                  public void end() {
+                      super.end();
+                  }
+              }
+              """,
+            """
+              import lib.Resource;
+
+              class Logged extends Resource {
+                  @Override
+                  public void close() {
+                      super.close();
+                  }
+              }
+              """
+          )
+        );
+    }
 }

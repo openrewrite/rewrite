@@ -125,12 +125,7 @@ public class ChangeMethodName extends Recipe {
             @Override
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                 J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
-
-                J.NewClass newClass = getCursor().firstEnclosing(J.NewClass.class);
-                J.ClassDeclaration classDecl = getCursor().firstEnclosing(J.ClassDeclaration.class);
-                boolean methodMatches = newClass != null && methodMatcher.matches(method, newClass) ||
-                                        classDecl != null && methodMatcher.matches(method, classDecl);
-                if (methodMatches && !declaresSiblingWithNewName(method)) {
+                if (isRenamed(method, getCursor())) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
                         type = type.withName(newMethodName);
@@ -141,12 +136,20 @@ public class ChangeMethodName extends Recipe {
                 return m;
             }
 
+            private boolean isRenamed(J.MethodDeclaration method, Cursor cursor) {
+                J.NewClass newClass = cursor.firstEnclosing(J.NewClass.class);
+                J.ClassDeclaration classDecl = cursor.firstEnclosing(J.ClassDeclaration.class);
+                boolean methodMatches = newClass != null && methodMatcher.matches(method, newClass) ||
+                                        classDecl != null && methodMatcher.matches(method, classDecl);
+                return methodMatches && !declaresSiblingWithNewName(method, cursor);
+            }
+
             /**
              * A declaration should not be renamed when the enclosing type already declares a method
              * with the new name and the same parameter types, as that would produce a duplicate method.
              */
-            private boolean declaresSiblingWithNewName(J.MethodDeclaration method) {
-                J.Block body = getCursor().firstEnclosing(J.Block.class);
+            private boolean declaresSiblingWithNewName(J.MethodDeclaration method, Cursor cursor) {
+                J.Block body = cursor.firstEnclosing(J.Block.class);
                 if (body == null) {
                     return false;
                 }
@@ -174,7 +177,8 @@ public class ChangeMethodName extends Recipe {
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (methodMatcher.matches(method) && !method.getSimpleName().equals(newMethodName)) {
+                if (methodMatcher.matches(method) && !method.getSimpleName().equals(newMethodName) &&
+                    !isSuperCallOfOverride(method)) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
                         type = renamed(m, type);
@@ -183,6 +187,29 @@ public class ChangeMethodName extends Recipe {
                             .withMethodType(type);
                 }
                 return m;
+            }
+
+            /**
+             * Whether the call is the {@code super.end()} of a method that overrides {@code end()} and keeps that name.
+             * Where the new method calls the old one, as {@code Inflater.close()} does, {@code super.close()} would call
+             * this override again, forever.
+             */
+            private boolean isSuperCallOfOverride(J.MethodInvocation call) {
+                if (!(call.getSelect() instanceof J.Identifier) ||
+                    !"super".equals(((J.Identifier) call.getSelect()).getSimpleName()) || call.getMethodType() == null) {
+                    return false;
+                }
+                Cursor cursor = getCursor().dropParentUntil(tree -> tree instanceof J.MethodDeclaration ||
+                        tree instanceof J.ClassDeclaration ||
+                        tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null ||
+                        tree == Cursor.ROOT_VALUE);
+                if (!(cursor.getValue() instanceof J.MethodDeclaration)) {
+                    return false;
+                }
+                J.MethodDeclaration override = cursor.getValue();
+                return override.getSimpleName().equals(call.getSimpleName()) && override.getMethodType() != null &&
+                       CalledMethod.sameTypes(override.getMethodType().getParameterTypes(), call.getMethodType().getParameterTypes()) &&
+                       !isRenamed(override, cursor);
             }
 
             /**
