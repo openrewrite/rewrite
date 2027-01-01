@@ -30,6 +30,7 @@ import org.openrewrite.gradle.trait.GradleDependencies;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
+import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
@@ -39,6 +40,7 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
@@ -94,6 +96,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                "`enforcedPlatform` or the `io.spring.dependency-management` plugin. Also removes repeated declarations of the " +
                "same dependency, and dependency constraints older than the version that is resolved anyway, unless they " +
                "configure more than a `because`. Direct dependencies that also arrive transitively are kept.";
+
+    private static final List<String> COORDINATES = Arrays.asList("group", "name", "version");
 
     private static final List<String> DEPENDENCY_MANAGEMENT_METHODS = Arrays.asList(
             "api",
@@ -227,9 +231,14 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                         .artifactId(artifactPattern)
                                                         .get(getCursor())
                                                         .ifPresent(it -> {
+                                                            if (canSelectAnotherArtifact(m1.getArguments())) {
+                                                                // What follows can select another artifact, which `requested` lacks
+                                                                return;
+                                                            }
                                                             Dependency requested = it.getResolvedDependency().getRequested();
+                                                            Dependency written = writtenDependency(m1.getArguments().get(0), requested);
                                                             declared.add(new DeclaredDependency(it.getConfigurationName(), requested.getGav().asGroupArtifact(),
-                                                                    requested.getVersion(), requested.getClassifier(), requested.getType(), it.isPlatform(), m1));
+                                                                    requested.getVersion(), written.getClassifier(), written.getType(), it.isPlatform(), m1));
                                                         });
                                                 return m1;
                                             }
@@ -299,6 +308,43 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         return null;
                                     }
                                     return r;
+                                }
+
+                                private boolean canSelectAnotherArtifact(List<? extends Expression> arguments) {
+                                    Expression notation = arguments.get(0);
+                                    if (continuesAfterVariable(notation) ||
+                                        notation instanceof G.MapLiteral && canSelectAnotherArtifact(((G.MapLiteral) notation).getElements())) {
+                                        return true;
+                                    }
+                                    for (Expression argument : arguments) {
+                                        if (argument instanceof G.MapEntry || argument instanceof J.Assignment) {
+                                            if (!isCoordinate(argument)) {
+                                                return true;
+                                            }
+                                        } else if (argument != notation && !onlyGivesReason(argument)) {
+                                            return true;
+                                        }
+                                    }
+                                    return false;
+                                }
+
+                                // Two declarations of the same module resolve to one model entry, which has the classifier of only one of them
+                                private Dependency writtenDependency(Expression notation, Dependency requested) {
+                                    Dependency written = notation instanceof J.Literal && ((J.Literal) notation).getValue() instanceof String ?
+                                            DependencyNotation.parse((String) ((J.Literal) notation).getValue()) : null;
+                                    return written == null ? requested : written;
+                                }
+
+                                private boolean isCoordinate(Expression namedArgument) {
+                                    Expression name = namedArgument instanceof G.MapEntry ? ((G.MapEntry) namedArgument).getKey() :
+                                            ((J.Assignment) namedArgument).getVariable();
+                                    return COORDINATES.contains(name instanceof J.Literal ? ((J.Literal) name).getValue() :
+                                            name instanceof J.Identifier ? ((J.Identifier) name).getSimpleName() : null);
+                                }
+
+                                private boolean continuesAfterVariable(Expression notation) {
+                                    return notation instanceof G.GString ? ((G.GString) notation).getStrings().size() > 2 :
+                                            notation instanceof K.StringTemplate && ((K.StringTemplate) notation).getStrings().size() > 2;
                                 }
 
                                 /**

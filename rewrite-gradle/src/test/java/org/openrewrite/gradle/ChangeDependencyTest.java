@@ -51,6 +51,85 @@ class ChangeDependencyTest implements RewriteTest {
     }
 
     @Test
+    void changeVersionThatIsNotDefinedInAnEditableFile() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(sources -> sources.replaceAll(source ->
+              source.getSourcePath().equals(Path.of("build.gradle")) ?
+                source.withMarkers(source.getMarkers().removeByType(GradleProject.class)) : source))
+            .recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          settingsGradle("include 'app'"),
+          buildGradle("ext.langVersion = '2.6'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation "commons-lang:commons-lang:${rootProject.langVersion}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation "org.apache.commons:commons-lang3:3.12.0"
+              }
+              """,
+            spec -> spec.path("app/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void upgradeExistingDependencyWhoseVersionIsNotDefinedInAnEditableFile() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(sources -> sources.replaceAll(source ->
+              source.getSourcePath().equals(Path.of("build.gradle")) ?
+                source.withMarkers(source.getMarkers().removeByType(GradleProject.class)) : source))
+            .recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          settingsGradle("include 'app'"),
+          buildGradle("ext.lang3Version = '3.8'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'commons-lang:commons-lang:2.6'
+                  implementation "org.apache.commons:commons-lang3:${rootProject.lang3Version}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation "org.apache.commons:commons-lang3:3.12.0"
+              }
+              """,
+            spec -> spec.path("app/build.gradle")
+          )
+        );
+    }
+
+    @Test
     void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependency("org.springframework.cloud", "spring-cloud-starter-aws-secrets-manager-config",
