@@ -23,15 +23,17 @@ import static org.openrewrite.java.Assertions.java;
 
 /**
  * Source sets such as jhipster/prettier-java's test fixtures hold module declarations in files
- * not named module-info.java. javac then leaves the module of every compilation unit in the batch
- * unset, and the parser must not depend on it.
+ * not named module-info.java. The other sources in the batch must still parse with types.
  */
 class ModuleDeclarationOutsideModuleInfoTest implements RewriteTest {
 
     @Test
     void classBesideModuleDeclarationsOutsideModuleInfo() {
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.none()),
+          spec -> spec
+            .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+            // the parser does not model module declarations, and keeps their source as whitespace
+            .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
           java(
             """
               module a {
@@ -50,7 +52,13 @@ class ModuleDeclarationOutsideModuleInfoTest implements RewriteTest {
           ),
           java(
             """
+              import org.junit.jupiter.api.Test;
+
               class A {
+                  @Test
+                  void test() {
+                  }
+
                   int yieldValue(int i) {
                       return switch (i) {
                           case 1 -> 1;
