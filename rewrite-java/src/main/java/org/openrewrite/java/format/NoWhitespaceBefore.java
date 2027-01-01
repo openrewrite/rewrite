@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.style.*;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
@@ -46,6 +47,11 @@ public class NoWhitespaceBefore extends Recipe {
     private static class NoWhitespaceBeforeVisitor extends JavaIsoVisitor<ExecutionContext> {
         List<NamedStyles> styles;
         NoWhitespaceBeforeStyle noWhitespaceBeforeStyle;
+
+        @Override
+        protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
+            return new KeepJavadocReferencesVisitor<>(this);
+        }
 
         @Override
         public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {

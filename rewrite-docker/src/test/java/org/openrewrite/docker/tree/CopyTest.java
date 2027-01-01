@@ -378,4 +378,20 @@ class CopyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void pathsWithCharacterClasses() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              COPY [s]erver/a lib.so.[0-9][0-9] ${DIR}[b] ./
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var copy = (Docker.Copy) doc.getStages().getFirst().getInstructions().getLast();
+                assertThat(copy.getShellForm().getSources()).hasSize(3);
+            })
+          )
+        );
+    }
 }

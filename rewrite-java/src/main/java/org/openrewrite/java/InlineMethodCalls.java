@@ -144,6 +144,10 @@ public class InlineMethodCalls extends Recipe {
                 if (parameterNamesDiffer(methodType.getParameterNames())) {
                     return null;
                 }
+                if (methodCall instanceof J.MethodInvocation &&
+                        !canReplaceConstructorCall(((J.MethodInvocation) methodCall).getSimpleName())) {
+                    return null;
+                }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
                 if (templateString == null ||
                         !evaluatesOnce(templateString, methodCall, methodType, arguments, spreadVarargs)) {
@@ -382,6 +386,13 @@ public class InlineMethodCalls extends Recipe {
                     }
                 }
                 return applied;
+            }
+
+            /// A constructor starts with a call to another constructor. `this(...)` in the replacement stands for one of the
+            /// same class, so it can not replace a subclass's `super(...)`, and nothing else can replace either call.
+            private boolean canReplaceConstructorCall(String name) {
+                return !"super".equals(name) &&
+                       (!"this".equals(name) || CONSTRUCTOR_DELEGATION.matcher(replacement).find());
             }
 
             private boolean isConstructorToConstructor(MethodCall original) {

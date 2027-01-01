@@ -570,14 +570,18 @@ public class TabsAndIndentsVisitor<P> extends HclIsoVisitor<P> {
                 text.append(' ');
             }
         } else {
-            int len;
-            if (style.getUseTabCharacter()) {
-                len = text.length() + (shift / tabIndent);
-            } else {
-                len = text.length() + shift;
+            // A tab is several columns wide, and the line break before the indent has to stay
+            int remaining = -shift;
+            while (remaining > 0 && text.length() > 0) {
+                char last = text.charAt(text.length() - 1);
+                if (last != ' ' && last != '\t') {
+                    break;
+                }
+                text.setLength(text.length() - 1);
+                remaining -= last == '\t' ? style.getTabSize() : 1;
             }
-            if (len >= 0) {
-                text.delete(len, text.length());
+            for (; remaining < 0; remaining++) {
+                text.append(' ');
             }
         }
     }

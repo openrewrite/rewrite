@@ -155,6 +155,15 @@ class CommentTest implements RewriteTest {
         );
     }
 
+    @Test
+    void singleLineCommentEndsAtCarriageReturn() {
+        rewriteRun(
+          java(
+            "class Test { // one\r int a // two\r = 1; }"
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/pull/5090")
     @Test
     void multiLineCommentWithUrl() {

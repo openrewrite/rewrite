@@ -412,7 +412,7 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
         for (Token token : tokens) {
             boolean glued = previous != null &&
                             previous.getStopIndex() + 1 == token.getStartIndex() &&
-                            (previous.getType() == DockerLexer.EQUALS || token.getType() == DockerLexer.EQUALS);
+                            (isPathPunctuation(previous) || isPathPunctuation(token));
             if (!glued) {
                 if (previous != null) {
                     arguments.add(new Docker.Argument(randomId(), argPrefix, Markers.EMPTY, contents));
@@ -434,6 +434,18 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
             sources.set(0, sources.get(0).withPrefix(Space.EMPTY));
         }
         return new Docker.CopyShellForm(randomId(), shellFormPrefix, Markers.EMPTY, sources, destination);
+    }
+
+    private static boolean isPathPunctuation(Token token) {
+        switch (token.getType()) {
+            case DockerLexer.EQUALS:
+            case DockerLexer.LBRACKET:
+            case DockerLexer.RBRACKET:
+            case DockerLexer.COMMA:
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**
@@ -1274,13 +1286,7 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
                     // Braced form: ${VAR}
                     int endBrace = text.indexOf('}', i + 2);
                     if (endBrace > i + 2) {
-                        String varContent = text.substring(i + 2, endBrace);
-                        // Handle ${VAR:-default} and similar forms
-                        String varName = varContent;
-                        int colonIdx = varContent.indexOf(':');
-                        if (colonIdx >= 0) {
-                            varName = varContent.substring(0, colonIdx);
-                        }
+                        String varName = text.substring(i + 2, endBrace);
                         contents.add(new Docker.EnvironmentVariable(randomId(), Space.EMPTY, Markers.EMPTY, varName, true));
                         i = endBrace + 1;
                         continue;
@@ -1447,35 +1453,28 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
                         heredocStartCount++;
                         seenFirstHeredocStart = true;
                     }
-                    // Add whitespace prefix if any
-                    Space tokenPrefix = prefix(tn.getSymbol());
-                    preambleBuilder.append(tokenPrefix.getWhitespace());
-                    preambleBuilder.append(tn.getText());
-                    skip(tn.getSymbol());
+                    appendSource(preambleBuilder, tn.getSymbol());
                 } else if (child instanceof DockerParser.PreambleElementContext) {
                     DockerParser.PreambleElementContext elemCtx = (DockerParser.PreambleElementContext) child;
                     Token token = elemCtx.getStart();
-                    Space tokenPrefix = prefix(token);
 
                     // For single heredoc COPY/ADD, extract destination from first element after HEREDOC_START
                     // The destination is NOT included in the preamble - it's stored separately
                     if (extractDestination && seenFirstHeredocStart && heredocStartCount == 1 && destination == null) {
                         // This is the destination path for COPY/ADD
-                        destination = createArgumentFromPreambleElement(elemCtx, tokenPrefix);
+                        destination = createArgumentFromPreambleElement(elemCtx, prefix(token));
                         skip(token);
                     } else {
                         // Add to preamble (not a destination)
-                        preambleBuilder.append(tokenPrefix.getWhitespace());
-                        preambleBuilder.append(token.getText());
-                        skip(token);
+                        appendSource(preambleBuilder, token);
                     }
                 }
             }
 
             String preamble = preambleBuilder.toString();
 
-            // Skip the NEWLINE after the preamble
-            if (c.NEWLINE() != null) {
+            // The printer writes a lone "\n" here; anything else before the line end goes into the first body's prefix
+            if (c.NEWLINE() != null && source.startsWith("\n", cursor)) {
                 skip(c.NEWLINE().getSymbol());
             }
 
@@ -1526,7 +1525,7 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
         skip(ctx.heredocEnd().UNQUOTED_TEXT().getSymbol());
 
         // The opening marker is "<<" + closing (we reconstruct it for the model)
-        String opening = "<<" + closing;
+        String opening = "<<" + closing.trim();
 
         return new Docker.HeredocBody(randomId(), prefix, Markers.EMPTY, opening, contentLines, closing);
     }
@@ -1633,6 +1632,15 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
         if (token != null) {
             advanceCursor(token.getStopIndex() + 1);
         }
+    }
+
+    /**
+     * Consume the source up to the end of the token, with the whitespace, comments and line continuations before it.
+     */
+    private void appendSource(StringBuilder text, Token token) {
+        int start = cursor;
+        skip(token);
+        text.append(source, start, cursor);
     }
 
     private <C extends ParserRuleContext, T> T convert(C ctx, BiFunction<C, Space, T> conversion) {

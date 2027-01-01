@@ -406,6 +406,212 @@ class ChangeMethodNameTest implements RewriteTest {
     }
 
     @Test
+    void keepStaticImportForAnotherOverload() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("q.B of(int)", "ofInt", null, null)),
+          java(
+            """
+              package q;
+              public class B {
+                  public static void of(int i) {}
+                  public static void of(String s) {}
+              }
+              """,
+            """
+              package q;
+              public class B {
+                  public static void ofInt(int i) {}
+                  public static void of(String s) {}
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import static q.B.of;
+
+              class A {
+                  void test() {
+                      of(1);
+                      of("");
+                  }
+              }
+              """,
+            """
+              package p;
+
+              import static q.B.of;
+              import static q.B.ofInt;
+
+              class A {
+                  void test() {
+                      ofInt(1);
+                      of("");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepStaticImportForAField() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("q.B of(int)", "ofInt", null, null)),
+          java(
+            """
+              package q;
+              public class B {
+                  public static void of(int i) {}
+                  public static int of;
+              }
+              """,
+            """
+              package q;
+              public class B {
+                  public static void ofInt(int i) {}
+                  public static int of;
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import static q.B.of;
+
+              class A {
+                  void test() {
+                      of(1);
+                      of++;
+                  }
+              }
+              """,
+            """
+              package p;
+
+              import static q.B.of;
+              import static q.B.ofInt;
+
+              class A {
+                  void test() {
+                      ofInt(1);
+                      of++;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepStaticImportForANestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("q.B of(int)", "ofInt", null, null))
+            // the check doesn't count `new of()` as a use of the static import
+            .recipeQualityValidation(RecipeQualityValidation.builder().removeUnusedImports(false).build()),
+          java(
+            """
+              package q;
+              public class B {
+                  public static void of(int i) {}
+                  public static class of {}
+              }
+              """,
+            """
+              package q;
+              public class B {
+                  public static void ofInt(int i) {}
+                  public static class of {}
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import static q.B.of;
+
+              class A {
+                  void test() {
+                      of(1);
+                      new of();
+                  }
+              }
+              """,
+            """
+              package p;
+
+              import static q.B.of;
+              import static q.B.ofInt;
+
+              class A {
+                  void test() {
+                      ofInt(1);
+                      new of();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeStaticImportThroughASubclass() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("q.B of(int)", "ofInt", true, null)),
+          java(
+            """
+              package q;
+              public class B {
+                  public static void of(int i) {}
+                  public static void of(String s) {}
+              }
+              """,
+            """
+              package q;
+              public class B {
+                  public static void ofInt(int i) {}
+                  public static void of(String s) {}
+              }
+              """
+          ),
+          java(
+            """
+              package q;
+              public class C extends B {
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import static q.C.of;
+
+              class A {
+                  void test() {
+                      of(1);
+                  }
+              }
+              """,
+            """
+              package p;
+
+              import static q.C.ofInt;
+
+              class A {
+                  void test() {
+                      ofInt(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void fullyQualifiedStaticMemberReference() {
         rewriteRun(
           spec -> spec.recipe(new ChangeMethodName("com.abc.B static1(String)", "static2", null, null)),

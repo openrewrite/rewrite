@@ -52,6 +52,13 @@ describe("RPC queues", () => {
         expect(batch[1].value).toEqual([0, -1, -1, 2]);
     });
 
+    test("null in a list is sent as an absent value", async () => {
+        const states = async (after: any[], before: any[]) => (await sendList(after, before)).slice(2, -1).map(d => d.state);
+
+        expect(await states(["a", null], [])).toEqual([RpcObjectState.ADD, RpcObjectState.DELETE]);
+        expect(await states(["a", null], ["a"])).toEqual([RpcObjectState.NO_CHANGE, RpcObjectState.DELETE]);
+    });
+
     test("null is sent as an absent value, never as an ADD that carries nothing", async () => {
         const send = (after: any, before: any) =>
             new RpcSendQueue(new ReferenceMap(), Json.Kind.Document, false).generate(after, before);

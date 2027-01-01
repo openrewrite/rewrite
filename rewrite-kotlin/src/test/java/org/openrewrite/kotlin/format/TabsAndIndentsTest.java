@@ -21,6 +21,7 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Tree;
+import org.openrewrite.java.format.TabsAndIndents;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.kotlin.KotlinIsoVisitor;
 import org.openrewrite.kotlin.KotlinParser;
@@ -2432,5 +2433,45 @@ class TabsAndIndentsTest implements RewriteTest {
             class Foo
             """
           ));
+    }
+
+    @Test
+    void unindentTabsWhenIndentingWithSpaces() {
+        rewriteRun(
+          kotlin(
+            """
+              class Test {
+                  fun method(b: Boolean): Int {
+              \t\t\tprintln(b) // comment
+              \t\t\t\treturn 1
+                  }
+              }
+              """,
+            """
+              class Test {
+                  fun method(b: Boolean): Int {
+              \t\tprintln(b) // comment
+              \t\treturn 1
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void recipeKeepsLineBreakAfterAnnotatedAssignment() {
+        rewriteRun(
+          spec -> spec.recipe(new TabsAndIndents()),
+          kotlin(
+            """
+              fun test() {
+                  var a: Boolean
+                  @Suppress
+                  a = true
+              }
+              """
+          )
+        );
     }
 }

@@ -148,4 +148,85 @@ class ReplaceMethodInvocationWithConstantTest implements RewriteTest {
             );
         }
     }
+
+    @Test
+    void keepCallsWhereAConstantCannotStand() {
+        rewriteRun(
+          recipeSpec -> recipeSpec.recipe(REPLACE_WITH_INTEGER),
+          java(
+            """
+              import java.util.function.Consumer;
+              import java.util.function.IntSupplier;
+
+              class Test {
+                  int getValue() {
+                      return 42;
+                  }
+
+                  void test(int i) {
+                      getValue();
+                      if (getValue() > i) getValue();
+                      else getValue();
+                      for (getValue(); getValue() > i; getValue()) getValue();
+                      while (getValue() > i) getValue();
+                      switch (i) {
+                          case 1:
+                              getValue();
+                      }
+                      int rule = switch (i) {
+                          case 1 -> getValue();
+                          default -> 2;
+                      };
+                      int group = switch (i) {
+                          case 1:
+                              getValue();
+                          default:
+                              yield getValue();
+                      };
+                      Runnable statement = () -> getValue();
+                      Consumer<String> consumer = s -> getValue();
+                      IntSupplier value = () -> getValue();
+                      IntSupplier reference = this::getValue;
+                  }
+              }
+              """,
+            """
+              import java.util.function.Consumer;
+              import java.util.function.IntSupplier;
+
+              class Test {
+                  int getValue() {
+                      return 42;
+                  }
+
+                  void test(int i) {
+                      getValue();
+                      if (4711 > i) getValue();
+                      else getValue();
+                      for (getValue(); 4711 > i; getValue()) getValue();
+                      while (4711 > i) getValue();
+                      switch (i) {
+                          case 1:
+                              getValue();
+                      }
+                      int rule = switch (i) {
+                          case 1 -> 4711;
+                          default -> 2;
+                      };
+                      int group = switch (i) {
+                          case 1:
+                              getValue();
+                          default:
+                              yield 4711;
+                      };
+                      Runnable statement = () -> getValue();
+                      Consumer<String> consumer = s -> getValue();
+                      IntSupplier value = () -> 4711;
+                      IntSupplier reference = this::getValue;
+                  }
+              }
+              """
+          )
+        );
+    }
 }

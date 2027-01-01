@@ -21,6 +21,8 @@ import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
+import org.openrewrite.gradle.internal.CatalogFileNames;
+import org.openrewrite.gradle.internal.VersionRead;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.toml.TomlIsoVisitor;
 import org.openrewrite.toml.tree.Toml;
@@ -46,7 +48,8 @@ class TomlVersionCatalog implements VersionCatalog {
      * A cheaper test than {@link Matcher}, for narrowing which documents a visitor accepts.
      */
     static boolean isVersionCatalog(SourceFile sourceFile) {
-        return sourceFile instanceof Toml.Document && sourceFile.getSourcePath().toString().endsWith(".versions.toml");
+        return sourceFile instanceof Toml.Document &&
+               (VersionRead.isDefaultCatalog(sourceFile.getSourcePath()) || CatalogFileNames.isCatalog(sourceFile.getSourcePath()));
     }
 
     @Override
