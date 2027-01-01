@@ -454,7 +454,8 @@ public class TemplateApplyTests : RewriteTest
             spec => spec.SetRecipe(Replace<NewClass>(
                 $"new List({arg})",
                 CSharpTemplate.Expression($"new ArrayList({arg})")))
-                .ExpectInputCompiles(expectedErrors: ["CS0246"]),
+                .ExpectInputCompiles(expectedErrors: ["CS0246"])
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { var x = new List(10); } }",
                 "class C { void M() { var x = new ArrayList(10); } }"
@@ -486,7 +487,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<MethodInvocation>(
                 $"Console.{method}({args})",
-                CSharpTemplate.Expression($"Trace.{method}({args})"))),
+                CSharpTemplate.Expression($"Trace.{method}({args})")))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Trace.Write(42); } }"
@@ -665,7 +667,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(ReplaceAnnotation(
                 $"Fact({args})",
-                $"Test({args})")),
+                $"Test({args})"))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C { [Fact(DisplayName = "test")] void M() {} }
@@ -685,7 +688,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(ReplaceAnnotation(
                 $"Fact({args})",
-                $"Test({args})")),
+                $"Test({args})"))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C { [Fact] void M() {} }
@@ -706,7 +710,8 @@ public class TemplateApplyTests : RewriteTest
             CSharpPattern.Attribute($"Fact({args})"),
             CSharpTemplate.Attribute($"Test({args})"));
         RewriteRun(
-            spec => spec.SetRecipe(new RewriteVisitorRecipe(visitor)),
+            spec => spec.SetRecipe(new RewriteVisitorRecipe(visitor))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C
