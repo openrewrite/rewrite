@@ -64,11 +64,13 @@ class SpacesVisitorTest implements RewriteTest {
               def a = ~/a+/
               def b = -1
               b = ~b
+              b = ~"$a"
               """,
             """
               def a = ~/a+/
               def b =-1
               b = ~b
+              b = ~"$a"
               """
           )
         );

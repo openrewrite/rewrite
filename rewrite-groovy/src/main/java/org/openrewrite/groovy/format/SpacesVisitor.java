@@ -20,6 +20,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.groovy.marker.AsStyleTypeCast;
 import org.openrewrite.groovy.marker.InStyleForEachLoop;
 import org.openrewrite.groovy.marker.LambdaStyle;
+import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.style.*;
@@ -96,6 +97,9 @@ public class SpacesVisitor<P> extends org.openrewrite.java.format.SpacesVisitor<
         if (assigned instanceof J.Literal) {
             String source = ((J.Literal) assigned).getValueSource();
             return source != null && source.startsWith("~");
+        }
+        if (assigned instanceof G.GString) {
+            return ((G.GString) assigned).getDelimiter().startsWith("~");
         }
         return assigned instanceof J.Unary && ((J.Unary) assigned).getOperator() == J.Unary.Type.Complement;
     }
