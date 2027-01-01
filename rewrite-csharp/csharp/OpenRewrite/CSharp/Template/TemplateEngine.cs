@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using OpenRewrite.Core;
 using OpenRewrite.CSharp.Format;
 using OpenRewrite.Java;
@@ -791,7 +793,7 @@ internal static class TemplateEngine
             var type = isDeclared && types.NeedsStandIn(valueType) ? null : types.NameOf(valueType);
             if (type != null)
                 typed.Add(name);
-            return new(name, type ?? declared.Type, declared.TypeParameters);
+            return new(name, type ?? types.DeclaredNameOf(declared, valueType), declared.TypeParameters);
         }
 
         string? LambdaStandIn(Expression value, string name)
@@ -965,7 +967,9 @@ internal static class TemplateEngine
     private sealed class ScaffoldTypes(IReadOnlyDictionary<string, string> dependencies)
     {
         private const string StandInPrefix = "__Own";
+        // The supertypes of a generic type can go on without end, as in Node<T> : IEnumerable<Node<Node<T>>>
         private const int MaxStandIns = 32;
+        private const int MaxSupertypes = 256;
 
         private readonly List<JavaType> _standIns = [];
         private readonly List<string> _declarations = [];
@@ -1084,11 +1088,72 @@ internal static class TemplateEngine
                 JavaType.FullyQualified.FullyQualifiedKind.Record => "record",
                 _ => "class"
             };
-            var supertypes = keyword == "enum" ? [] : new JavaType?[] { keyword is "class" or "record" ? cls.Supertype : null }
-                .Concat(cls.Interfaces ?? []);
-            if (type is JavaType.Parameterized { TypeParameters: { } arguments })
-                supertypes = supertypes.Select(t => WithArguments(t, cls.TypeParameters ?? [], arguments));
-            return NameOfStandIn(type, keyword, cls, supertypes);
+            return NameOfStandIn(type, keyword, cls, keyword == "enum" ? [] : Supertypes(type, withClass: keyword is "class" or "record"));
+        }
+
+        private static IEnumerable<JavaType?> Supertypes(JavaType? type, bool withClass = true)
+        {
+            if (type is JavaType.GenericTypeVariable variable)
+                return variable.Bounds ?? [];
+            if ((type is JavaType.Parameterized parameterized ? parameterized.Type : type) is not JavaType.Class cls)
+                return [];
+            var supertypes = new JavaType?[] { withClass ? cls.Supertype : null }.Concat(cls.Interfaces ?? []);
+            return type is JavaType.Parameterized { TypeParameters: { } arguments }
+                ? supertypes.Select(t => WithArguments(t, cls.TypeParameters ?? [], arguments))
+                : supertypes;
+        }
+
+        /// <summary>
+        /// The declared type of a capture with the type arguments that <paramref name="type"/>, the type of its value,
+        /// has for its type parameters: <c>Box&lt;int></c> for a <c>Box&lt;E></c> that captures a <c>Box&lt;int></c>.
+        /// </summary>
+        internal string? DeclaredNameOf(Capture<Expression> declared, JavaType? type)
+        {
+            if (declared.Type == null || declared.TypeParameters is not { Count: > 0 } parameters)
+                return declared.Type;
+            var names = parameters.Select(p => p.Split(':')[0].Trim()).ToHashSet();
+            var bound = new Dictionary<string, string>();
+            var syntax = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseTypeName(declared.Type);
+            Bind(syntax, type);
+            return syntax.ReplaceNodes(
+                syntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Where(n => bound.ContainsKey(n.Identifier.Text)),
+                (name, _) => Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseTypeName(bound[name.Identifier.Text])).ToString();
+
+            void Bind(TypeSyntax part, JavaType? actual)
+            {
+                switch (part)
+                {
+                    case IdentifierNameSyntax { Identifier.Text: var name } when names.Contains(name) && NameOf(actual) is { } spelled:
+                        bound.TryAdd(name, spelled);
+                        break;
+                    case ArrayTypeSyntax { RankSpecifiers.Count: 1 } array when actual is JavaType.Array { ElemType: var element }:
+                        Bind(array.ElementType, element);
+                        break;
+                    case QualifiedNameSyntax qualified:
+                        Bind(qualified.Right, actual);
+                        break;
+                    case GenericNameSyntax generic when ArgumentsOf(actual, generic) is { } arguments:
+                        foreach (var (argument, actualArgument) in generic.TypeArgumentList.Arguments.Zip(arguments))
+                            Bind(argument, actualArgument);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>The type arguments <paramref name="type"/> or the nearest of its supertypes has for a generic type.</summary>
+        private static IList<JavaType>? ArgumentsOf(JavaType? type, GenericNameSyntax generic)
+        {
+            var simpleName = generic.Identifier.Text + "`" + generic.Arity;
+            var queue = new Queue<JavaType?>([type]);
+            for (var visited = 0; visited < MaxSupertypes && queue.TryDequeue(out var next); visited++)
+            {
+                if (next is JavaType.Parameterized { Type: { } definition, TypeParameters: { } arguments } &&
+                    arguments.Count == generic.Arity && TypeUtils.GetFullyQualifiedName(definition)?.Split('.', '$')[^1] == simpleName)
+                    return arguments;
+                foreach (var supertype in Supertypes(next))
+                    queue.Enqueue(supertype);
+            }
+            return null;
         }
 
         private string NameOfStandIn(JavaType type, string keyword, JavaType.Class? cls, IEnumerable<JavaType?>? supertypes)
@@ -1107,7 +1172,6 @@ internal static class TemplateEngine
             _standIns.Add(type);
             _declarations.Add("");
             var name = StandInPrefix + index;
-            // The supertypes of a generic type can go on without end, as in Node<T> : IEnumerable<Node<Node<T>>>
             var spelled = index > MaxStandIns ? [] : (supertypes ?? []).Select(NameOf).OfType<string>().Where(n => n != "global::System.Object").ToList();
             var equality = keyword is "class" or "struct" && cls?.Methods?.Any(m => m.Name == "op_Equality") == true
                 ? $"public static bool operator ==({name} a, {name} b) => true; public static bool operator !=({name} a, {name} b) => true; "

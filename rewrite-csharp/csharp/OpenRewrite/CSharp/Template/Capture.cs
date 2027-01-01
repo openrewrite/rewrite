@@ -207,6 +207,8 @@ public static class Capture
     /// as generic type parameters on the scaffold class, allowing the capture to match
     /// any instantiation of the generic type. Each entry is either a bare name (unbounded)
     /// or <c>"Name : Bound1, Bound2"</c> (with constraints), following C# where-clause syntax.
+    /// A template that calls a member of a class of the file on the captured value needs its type here, and the
+    /// declaration of the class in the <c>context</c> of the template.
     /// </summary>
     public static Capture<Expression> Expression(string? name = null, string? type = null,
         IReadOnlyList<string>? typeParameters = null,
