@@ -23,6 +23,7 @@ namespace OpenRewrite.CSharp.Template;
 /// Makes the type names a template writes resolve in the file it is applied to. A type whose namespace the file doesn't
 /// import gets a using. One whose short name means something else there, or whose using would make another name of the
 /// file ambiguous, is written as <c>global::Namespace.Type</c>.
+/// A name that only the file declares gets the type it has there.
 /// </summary>
 internal static class TemplateUsings
 {
@@ -69,6 +70,8 @@ internal static class TemplateUsings
 
     private sealed class Resolver(Site site, Action<string, bool> addUsing) : CSharpVisitor<int>
     {
+        private const long PublicFlag = 1;
+
         internal bool Qualified { get; private set; }
 
         public override J VisitInterpolation(Interpolation hole, int p)
@@ -97,8 +100,15 @@ internal static class TemplateUsings
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
-            if (identifier.FieldType != null || !IsUnqualifiedReference(identifier) ||
-                TypeNamed(identifier) is not { } type || NamespaceOf(type) is not { } ns)
+            if (identifier.FieldType != null || !IsUnqualifiedReference(identifier))
+            {
+                return identifier;
+            }
+            if (IsUnresolved(identifier.Type))
+            {
+                return IsAttributeName(identifier) ? identifier : site.WithTypeInFile(identifier);
+            }
+            if (TypeNamed(identifier) is not { } type || NamespaceOf(type) is not { } ns)
             {
                 return identifier;
             }
@@ -120,6 +130,11 @@ internal static class TemplateUsings
             Qualified = true;
             return Qualify(identifier, ns);
         }
+
+        /// <summary>Whether the template alone doesn't tell the type. For a name that only the file declares, the compiler
+        /// may find an internal type of a reference.</summary>
+        private static bool IsUnresolved(JavaType? type) => type is null or JavaType.Unknown ||
+            TypeUtils.AsClass(type) is { } named && (named.FlagsBitMap & PublicFlag) == 0;
 
         /// <summary>Whether a member is accessed on the identifier, where members of the enclosing types win over
         /// types.</summary>
@@ -269,6 +284,42 @@ internal static class TemplateUsings
             return false;
         });
 
+        /// <summary>
+        /// The identifier with the type of the member or type it names in the file. It stays as it is if the name may
+        /// have another meaning at the cursor.
+        /// </summary>
+        internal Identifier WithTypeInFile(Identifier identifier)
+        {
+            var name = identifier.SimpleName;
+            if (_names.Locals.Contains(name))
+            {
+                return identifier;
+            }
+            var type = _names.TypeNamed(name);
+            foreach (var enclosing in _enclosingTypes)
+            {
+                for (var current = ClassOf(enclosing); current != null; current = ClassOf(current.Supertype))
+                {
+                    var fields = current.Members?.Where(member => member.Name == name).ToList() ?? [];
+                    var methods = current.Methods?.Where(method => method.Name == name).ToList() ?? [];
+                    if (fields.Count + methods.Count == 0)
+                    {
+                        continue;
+                    }
+                    // A generic base declares its members with its type parameters
+                    if (type != null || fields.Count + methods.Count > 1 ||
+                        current.FullyQualifiedName.Contains('`') && current != ClassOf(enclosing))
+                    {
+                        return identifier;
+                    }
+                    return fields is [var field]
+                        ? identifier.WithFieldType(field).WithType(field.Type)
+                        : identifier.WithType(methods[0]);
+                }
+            }
+            return type == null ? identifier : identifier.WithType(type);
+        }
+
         private static JavaType.Class? ClassOf(JavaType? type) =>
             type is JavaType.Parameterized parameterized ? ClassOf(parameterized.Type) : type as JavaType.Class;
 
@@ -302,7 +353,14 @@ internal static class TemplateUsings
         // Only one #if branch has types, so the others may declare a type that it doesn't show
         private readonly HashSet<string> _declaredWithType = [], _declaredWithoutType = [];
 
+        // The types that aren't generic, with null for a name of several
+        private readonly Dictionary<string, JavaType?> _types = [];
+
         internal HashSet<(string Name, string Type)> Unqualified { get; } = [];
+
+        internal HashSet<string> Locals { get; } = [];
+
+        internal JavaType? TypeNamed(string name) => IsDeclaredWithoutType(name) ? null : _types.GetValueOrDefault(name);
 
         internal static FileNames Of(CompilationUnit cu) => Cache.GetValue(cu, static cu =>
         {
@@ -332,6 +390,10 @@ internal static class TemplateUsings
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
+            if (identifier.FieldType is JavaType.Variable { Owner: null or JavaType.Method })
+            {
+                Locals.Add(identifier.SimpleName);
+            }
             Add(identifier.SimpleName, identifier.Type,
                 Cursor.ParentTree.Value is FieldAccess parent && ReferenceEquals(parent.Name.Element, identifier));
             return identifier;
@@ -347,6 +409,10 @@ internal static class TemplateUsings
             if (!qualified)
             {
                 Unqualified.Add((name, resolved));
+                if (type is JavaType.Class && resolved[(resolved.LastIndexOfAny(['.', '$']) + 1)..] == name)
+                {
+                    _types[name] = !_types.TryGetValue(name, out var known) || TypeUtils.IsOfClassType(known, resolved) ? type : null;
+                }
             }
         }
     }

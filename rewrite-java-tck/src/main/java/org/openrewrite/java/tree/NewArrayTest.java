@@ -103,4 +103,18 @@ class NewArrayTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void initializerEndingInArrayWithoutElements() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  Object[][] a = {{1, new int[1]}, {2}};
+                  int[][][] b = {{{1}, {}}, {{2}}};
+              }
+              """
+          )
+        );
+    }
 }

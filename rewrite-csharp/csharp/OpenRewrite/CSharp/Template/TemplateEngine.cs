@@ -103,7 +103,7 @@ internal static class TemplateEngine
         }
 
         var tree = ParseCached(RenamePlaceholders(code, canonical), canonicalCaptures,
-            usings, context, dependencies, scaffoldKind);
+            usings.Select(u => RenamePlaceholders(u, canonical)).ToList(), context, dependencies, scaffoldKind);
 
         var spelled = new Dictionary<string, string>(canonical.Count, StringComparer.Ordinal);
         foreach (var kvp in canonical)
@@ -479,7 +479,7 @@ internal static class TemplateEngine
     /// </summary>
     private static J ExtractTemplateNode(CompilationUnit cu, string originalCode, ScaffoldKind? scaffoldKind)
     {
-        var classDecl = FindFirst<ClassDeclaration>(cu.Members);
+        var classDecl = cu.Members.Select(m => m.Element).OfType<ClassDeclaration>().FirstOrDefault(c => c.Name.SimpleName == ScaffoldClassName);
         if (classDecl == null)
             throw new InvalidOperationException("Template scaffold did not produce a class declaration");
 
@@ -684,17 +684,19 @@ internal static class TemplateEngine
         return ApplySubstitutions(tree, values, new HashSet<string>());
     }
 
-    private static J ApplySubstitutions(J tree, MatchResult values, IReadOnlySet<string> ownPrefix)
+    private static J ApplySubstitutions(J tree, MatchResult values, IReadOnlySet<string> ownPrefix, IReadOnlySet<string>? typed = null)
     {
-        var visitor = new SubstitutionVisitor(values, ownPrefix);
+        var visitor = new SubstitutionVisitor(values, ownPrefix, typed);
         visitor.Cursor = new Cursor(null, Cursor.ROOT_VALUE);
         return visitor.VisitNonNull(tree, 0);
     }
 
     /// <summary>
     /// Parse the template for the captured values and substitute them, so that Roslyn binds what the result calls and
-    /// the types of its operators. The placeholder of an expression is declared with the type of its value, a variadic
-    /// capture has one placeholder per element, and the name of a member stands in the code itself.
+    /// the types of its operators. The placeholder of an expression is declared with the type of its value, and that of a
+    /// type is an alias of the captured type. A variadic capture has one placeholder per element. The name of a member
+    /// stands in the code itself. What only binds as code, a lambda or a call that returns nothing, has a
+    /// <see cref="StandInRemover">stand-in</see> for its placeholder.
     /// <paramref name="resolveNames"/> sees the tree before the substitution.
     /// </summary>
     internal static J ParseForValues(string code, IReadOnlyDictionary<string, object> captures,
@@ -705,6 +707,11 @@ internal static class TemplateEngine
         var typedCaptures = new Dictionary<string, object>(captures, StringComparer.Ordinal);
         var typedValues = new Dictionary<string, object>(values.AsDict(), StringComparer.Ordinal);
         var ownPrefix = new HashSet<string>(StringComparer.Ordinal);
+        var aliases = new List<string>();
+        // The placeholders that have the type of their value
+        var typed = new HashSet<string>(StringComparer.Ordinal);
+        var standIns = new HashSet<string>(StringComparer.Ordinal);
+        var types = new ScaffoldTypes(dependencies);
 
         foreach (var (name, capture) in captures)
         {
@@ -729,7 +736,7 @@ internal static class TemplateEngine
                     typedValues[elementName] = elements[i];
                     if (i > 0)
                         ownPrefix.Add(elementName);
-                    placeholders.Add(Placeholder.ToPlaceholder(elementName));
+                    placeholders.Add(LambdaStandIn(elements[i], elementName) ?? Placeholder.ToPlaceholder(elementName));
                 }
 
                 var placeholder = Regex.Escape(Placeholder.ToPlaceholder(name));
@@ -740,7 +747,18 @@ internal static class TemplateEngine
             else if (capture is Capture<Expression> { IsVariadic: false, Kind: CaptureKind.Expression } single &&
                      values.Get<J>(name) is Expression value)
             {
+                var placeholder = Placeholder.ToPlaceholder(name);
                 typedCaptures[name] = TypedAs(value, name, single);
+                if (LambdaStandIn(value, name) is { } lambda)
+                {
+                    code = code.Replace(placeholder, lambda, StringComparison.Ordinal);
+                }
+                else if (TypeUtils.GetType(value) is JavaType.Primitive { Kind: JavaType.PrimitiveKind.Void } &&
+                         Regex.Replace(code, $@"(?<==>\s*){Regex.Escape(placeholder)}", placeholder + "()") is var called && called != code)
+                {
+                    code = called;
+                    CallsItsPlaceholder(name, "global::System.Action");
+                }
             }
             else if (capture is Capture<Identifier> { IsVariadic: false } && values.Get<J>(name) is Identifier member &&
                      !Cs.HasDirective(member.Prefix))
@@ -748,14 +766,150 @@ internal static class TemplateEngine
                 var spelled = new CSharpPrinter<int>().Print(member.WithPrefix(new Space("", member.Prefix.Comments)));
                 code = Regex.Replace(code, $@"(?<=\.\s*){Regex.Escape(Placeholder.ToPlaceholder(name))}", spelled.Replace("$", "$$"));
             }
+            else if (capture is Capture<NameTree> { Kind: CaptureKind.Type } && values.Get<J>(name) is NameTree type &&
+                     types.NameOf(type.Type) is { } typeName)
+            {
+                aliases.Add($"using {Placeholder.ToPlaceholder(name)} = {typeName};");
+            }
         }
 
-        var tree = Parse(code, typedCaptures, usings, context, dependencies, scaffoldKind);
-        return ApplySubstitutions(resolveNames(tree), values.WithCaptures(typedValues), ownPrefix);
+        var tree = types.WithoutStandIns(
+            Parse(code, typedCaptures, [..usings, ..aliases], [..context, ..types.Declarations], dependencies, scaffoldKind));
+        if (standIns.Count > 0)
+            tree = new StandInRemover(standIns).VisitNonNull(tree, 0);
+        return ApplySubstitutions(resolveNames(tree), values.WithCaptures(typedValues), ownPrefix, typed);
 
         // The type of the value decides over the declared one, since the overload is chosen by what is printed
-        Capture<Expression> TypedAs(Expression value, string name, Capture<Expression> declared) =>
-            new(name, SourceTypeName(TypeUtils.GetType(value), dependencies) ?? declared.Type, declared.TypeParameters);
+        Capture<Expression> TypedAs(Expression value, string name, Capture<Expression> declared)
+        {
+            var valueType = TypeUtils.GetType(value);
+            // A stand-in knows less than a declared type, which has members and may be what a migration turns the type into
+            var type = declared.Type != null && types.NeedsStandIn(valueType) ? null : types.NameOf(valueType);
+            if (type != null)
+                typed.Add(name);
+            return new(name, type ?? declared.Type, declared.TypeParameters);
+        }
+
+        string? LambdaStandIn(Expression value, string name)
+        {
+            if (SourceLambda(value, Placeholder.ToPlaceholder(name), types) is not { } lambda)
+                return null;
+            CallsItsPlaceholder(name, lambda.Called);
+            return lambda.Code;
+        }
+
+        void CallsItsPlaceholder(string name, string type)
+        {
+            typedCaptures[name] = new Capture<Expression>(name, type);
+            typed.Add(name);
+            standIns.Add(name);
+        }
+    }
+
+    /// <summary>
+    /// A lambda that binds as <paramref name="value"/> does, such as <c>((__p0) => __plh_x__())</c> for
+    /// <c>i => i > 1</c>, and the type of the delegate it calls, which returns what the body of the value does. Null
+    /// when <paramref name="value"/> isn't a lambda, or one whose parameters or result have no spelling in the scaffold.
+    /// </summary>
+    private static (string Code, string Called)? SourceLambda(Expression value, string placeholder, ScaffoldTypes scaffoldTypes)
+    {
+        var csLambda = value as CsLambda;
+        if ((csLambda?.LambdaExpression ?? value as Lambda) is not { } lambda || csLambda?.ReturnType != null)
+            return null;
+        // An anonymous method without a parameter list converts to a delegate with any parameters
+        if (!lambda.Params.Parenthesized && lambda.Markers.FindFirst<AnonymousMethod>() != null)
+            return null;
+
+        var parameters = new List<string>();
+        foreach (var parameter in lambda.Params.Elements)
+        {
+            switch (parameter.Element)
+            {
+                case Empty:
+                    break;
+                case Identifier:
+                    parameters.Add($"__p{parameters.Count}");
+                    break;
+                case VariableDeclarations { Modifiers.Count: 0, Variables: [{ Element: { Initializer: null } variable }] }
+                    when scaffoldTypes.NameOf(variable.Name.Type) is { } type:
+                    parameters.Add($"{type} __p{parameters.Count}");
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        if (Called() is not { } called)
+            return null;
+        var throws = called.Throws ? "throw " : "";
+        var async = csLambda?.Modifiers.Any(m => m.Type == Modifier.ModifierType.Async) == true ? "async " : "";
+        return ($"({async}({string.Join(", ", parameters)}) => {throws}{placeholder}())", called.Type);
+
+        (string Type, bool Throws)? Called()
+        {
+            const string action = "global::System.Action";
+            const string throws = "global::System.Func<global::System.Exception>";
+            if (lambda.Body is StatementExpression { Statement: Throw })
+                return (throws, true);
+            if (lambda.Body is Expression expression)
+                return Returning(TypeUtils.GetType(expression)) is { } returning ? (returning, false) : null;
+            if (lambda.Body is not Block block)
+                return null;
+
+            var returned = new List<Expression>();
+            new ReturnedValues().Visit(block, returned);
+            if (returned.Count == 0)
+                return block.Statements is [.., { Element: Throw }] ? (throws, true) : (action, false);
+            var types = returned.Select(e => Returning(TypeUtils.GetType(e))).Distinct().ToList();
+            return types is [{ } only] ? (only, false) : null;
+        }
+
+        string? Returning(JavaType? type) =>
+            type is JavaType.Primitive { Kind: JavaType.PrimitiveKind.Void } ? "global::System.Action"
+            : scaffoldTypes.NameOf(type) is { } name ? $"global::System.Func<{name}>"
+            : null;
+    }
+
+    /// <summary>
+    /// Collects the values a lambda's body returns, without those of the functions in it.
+    /// </summary>
+    private sealed class ReturnedValues : CSharpVisitor<List<Expression>>
+    {
+        public override J VisitReturn(Return ret, List<Expression> returned)
+        {
+            if (ret.Expression != null)
+                returned.Add(ret.Expression);
+            return ret;
+        }
+
+        public override J VisitLambda(Lambda lambda, List<Expression> returned) => lambda;
+
+        public override J VisitMethodDeclaration(MethodDeclaration method, List<Expression> returned) => method;
+    }
+
+    /// <summary>
+    /// Puts the placeholder back where the parsed code has a stand-in for it: a parenthesized lambda whose body calls
+    /// the placeholder, or that call alone. The placeholder has the type the lambda converts to.
+    /// </summary>
+    private sealed class StandInRemover(IReadOnlySet<string> names) : CSharpVisitor<int>
+    {
+        public override J VisitParentheses(Parentheses<Expression> parens, int p)
+        {
+            var lambda = parens.Tree.Element as Lambda ?? (parens.Tree.Element as CsLambda)?.LambdaExpression;
+            var body = lambda?.Body is StatementExpression { Statement: Throw thrown } ? thrown.Exception : lambda?.Body;
+            return Called(body) is { } name
+                ? name.WithType(lambda!.Type).WithPrefix(parens.Prefix).WithMarkers(parens.Markers)
+                : base.VisitParentheses(parens, p);
+        }
+
+        public override J VisitMethodInvocation(MethodInvocation call, int p) =>
+            Called(call) is { } name ? name.WithPrefix(call.Prefix) : base.VisitMethodInvocation(call, p);
+
+        private Identifier? Called(J? body) =>
+            body is MethodInvocation { Select: null } call &&
+            Placeholder.FromPlaceholder(call.Name.SimpleName) is { } name && names.Contains(name)
+                ? call.Name
+                : null;
     }
 
     /// <summary>
@@ -780,14 +934,9 @@ internal static class TemplateEngine
             {
                 JavaType.FullyQualified declaring when IsScaffoldClass(declaring) => enclosing,
                 JavaType.Method { DeclaringType: { } declaring } method when IsScaffoldClass(declaring) =>
-                    new JavaType.Method(enclosing, method.Name, method.FlagsBitMap, VisitType(method.ReturnType, p),
-                        method.ParameterNames, method.ParameterTypes, method.ThrownExceptions, method.Annotations,
-                        method.DefaultValue, method.DeclaredFormalTypeNames),
+                    method.WithDeclaringType(enclosing).WithReturnType(VisitType(method.ReturnType, p)),
                 JavaType.Variable { Owner: { } owner } variable when VisitType(owner, p) is { } newOwner && newOwner != owner =>
-                    new JavaType.Variable(variable.Name, newOwner, VisitType(variable.Type, p), variable.Annotations)
-                    {
-                        FlagsBitMap = variable.FlagsBitMap
-                    },
+                    variable.WithOwner(newOwner).WithType(VisitType(variable.Type, p)),
                 _ => type
             };
         }
@@ -806,70 +955,169 @@ internal static class TemplateEngine
     }
 
     /// <summary>
-    /// The C# spelling of <paramref name="type"/> for a scaffold field, or null when it has none there,
-    /// as for a type variable, an anonymous type, the <c>null</c> literal or a type the template's
-    /// <paramref name="dependencies"/> don't define.
+    /// Spells the types of captured values for a scaffold, with a stand-in for each class its references don't define.
     /// </summary>
-    private static string? SourceTypeName(JavaType? type, IReadOnlyDictionary<string, string> dependencies) =>
-        type switch
+    private sealed class ScaffoldTypes(IReadOnlyDictionary<string, string> dependencies)
     {
-        JavaType.Primitive primitive => primitive.Kind switch
+        private const string StandInPrefix = "__Own";
+
+        private readonly List<JavaType.Class> _standIns = [];
+        private readonly List<string> _declarations = [];
+
+        /// <summary>
+        /// The declarations of the stand-ins. They are numbered rather than named after the types they stand for, so that
+        /// types of one shape, such as all enums, share a parsed template.
+        /// </summary>
+        internal IReadOnlyList<string> Declarations => _declarations;
+
+        /// <summary>
+        /// The C# spelling of <paramref name="type"/>, or null when it has none in the scaffold, as for a type variable,
+        /// an anonymous type, the <c>null</c> literal or a generic class of the file.
+        /// </summary>
+        internal string? NameOf(JavaType? type) => type switch
         {
-            JavaType.PrimitiveKind.Boolean => "bool",
-            JavaType.PrimitiveKind.Byte => "byte",
-            JavaType.PrimitiveKind.Char => "char",
-            JavaType.PrimitiveKind.Double => "double",
-            JavaType.PrimitiveKind.Float => "float",
-            JavaType.PrimitiveKind.Int => "int",
-            JavaType.PrimitiveKind.Long => "long",
-            JavaType.PrimitiveKind.Short => "short",
-            JavaType.PrimitiveKind.String => "string",
+            JavaType.Primitive primitive => primitive.Kind switch
+            {
+                JavaType.PrimitiveKind.Boolean => "bool",
+                JavaType.PrimitiveKind.Byte => "byte",
+                JavaType.PrimitiveKind.Char => "char",
+                JavaType.PrimitiveKind.Double => "double",
+                JavaType.PrimitiveKind.Float => "float",
+                JavaType.PrimitiveKind.Int => "int",
+                JavaType.PrimitiveKind.Long => "long",
+                JavaType.PrimitiveKind.Short => "short",
+                JavaType.PrimitiveKind.String => "string",
+                _ => null
+            },
+            JavaType.Parameterized { Type: JavaType.Class generic, TypeParameters: { Count: > 0 } arguments } =>
+                NameOfGeneric(generic.FullyQualifiedName, arguments),
+            JavaType.Class cls when !cls.FullyQualifiedName.Contains('`') =>
+                NameOfDefined(cls.FullyQualifiedName) ?? NameOfStandIn(cls),
+            JavaType.Array { ElemType: var element } => NameOf(element) is { } name ? name + "[]" : null,
             _ => null
-        },
-        JavaType.Parameterized { Type: JavaType.Class generic, TypeParameters: { Count: > 0 } arguments } =>
-            GenericSourceTypeName(generic.FullyQualifiedName, arguments, dependencies),
-        JavaType.Class cls when !cls.FullyQualifiedName.Contains('`') =>
-            SourceClassName(cls.FullyQualifiedName, dependencies),
-        JavaType.Array { ElemType: var element } =>
-            SourceTypeName(element, dependencies) is { } name ? name + "[]" : null,
-        _ => null
-    };
+        };
 
-    private static string? GenericSourceTypeName(string fullyQualifiedName, IList<JavaType> arguments,
-        IReadOnlyDictionary<string, string> dependencies)
-    {
-        var tick = fullyQualifiedName.LastIndexOf('`');
-        if (tick < 0 || fullyQualifiedName.IndexOf('`') != tick ||
-            !int.TryParse(fullyQualifiedName[(tick + 1)..], out var arity) || arity != arguments.Count)
-        {
-            return null;
-        }
+        internal bool NeedsStandIn(JavaType? type) => type is JavaType.Class cls && NameOfDefined(cls.FullyQualifiedName) == null;
 
-        var spelled = new List<string>(arguments.Count);
-        foreach (var argument in arguments)
+        /// <summary>
+        /// Give <paramref name="tree"/>, which was parsed with the stand-ins, the types they stand for.
+        /// </summary>
+        internal J WithoutStandIns(J tree) =>
+            _standIns.Count == 0 ? tree : new StandInTypeReplacer(name =>
+                name.StartsWith(StandInPrefix, StringComparison.Ordinal) && int.TryParse(name.AsSpan(StandInPrefix.Length), out var i)
+                    ? _standIns[i]
+                    : null).VisitNonNull(tree, 0);
+
+        private string? NameOfGeneric(string fullyQualifiedName, IList<JavaType> arguments)
         {
-            if (SourceTypeName(argument, dependencies) is not { } name)
+            var tick = fullyQualifiedName.LastIndexOf('`');
+            if (tick < 0 || fullyQualifiedName.IndexOf('`') != tick ||
+                !int.TryParse(fullyQualifiedName[(tick + 1)..], out var arity) || arity != arguments.Count ||
+                NameOfDefined(fullyQualifiedName) is not { } generic)
+            {
                 return null;
-            spelled.Add(name);
+            }
+
+            var spelled = new List<string>(arguments.Count);
+            foreach (var argument in arguments)
+            {
+                if (NameOf(argument) is not { } name)
+                    return null;
+                spelled.Add(name);
+            }
+
+            return $"{generic}<{string.Join(", ", spelled)}>";
         }
 
-        return SourceClassName(fullyQualifiedName, dependencies) is { } generic
-            ? $"{generic}<{string.Join(", ", spelled)}>"
-            : null;
+        /// <summary>
+        /// The <c>global::</c> spelling of a class named as <see cref="CSharpTypeMapping"/> names it, nested types after
+        /// <c>$</c> and a generic's arity after a backtick, which the spelling leaves out. Null when the references
+        /// don't define it.
+        /// </summary>
+        private string? NameOfDefined(string fullyQualifiedName)
+        {
+            var tick = fullyQualifiedName.IndexOf('`');
+            var segments = (tick < 0 ? fullyQualifiedName : fullyQualifiedName[..tick]).Split('.', '$');
+            return segments.All(Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier) &&
+                   DependencyWorkspace.DefinesType(fullyQualifiedName.Replace('$', '+'), dependencies)
+                ? "global::" + string.Join('.', segments)
+                : null;
+        }
+
+        /// <summary>
+        /// A stand-in has the kind of the class, what it derives from and its equality operators. A use of any other
+        /// member of it has no type.
+        /// </summary>
+        private string? NameOfStandIn(JavaType.Class cls)
+        {
+            // An anonymous type has no name, and a shallow class doesn't say what it derives from
+            if (cls is JavaType.ShallowClass || !cls.FullyQualifiedName.Split('.', '$').All(Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier))
+                return null;
+
+            var index = _standIns.FindIndex(known => known.FullyQualifiedName == cls.FullyQualifiedName);
+            if (index >= 0)
+                return $"global::{StandInPrefix}{index}";
+
+            // Known by its name before its supertypes are spelled, which may name it, as in Money : IEquatable<Money>
+            index = _standIns.Count;
+            _standIns.Add(cls);
+            _declarations.Add("");
+            var name = StandInPrefix + index;
+            var keyword = cls.ClassKind switch
+            {
+                JavaType.FullyQualified.FullyQualifiedKind.Enum => "enum",
+                JavaType.FullyQualified.FullyQualifiedKind.Interface => "interface",
+                JavaType.FullyQualified.FullyQualifiedKind.Value => "struct",
+                JavaType.FullyQualified.FullyQualifiedKind.Record => "record",
+                _ => "class"
+            };
+            var supertypes = keyword == "enum" ? [] : new[] { keyword is "class" or "record" ? cls.Supertype : null }
+                .Concat(cls.Interfaces ?? []).Select(NameOf).OfType<string>().Where(n => n != "global::System.Object").ToList();
+            var equality = keyword is "class" or "struct" && cls.Methods?.Any(m => m.Name == "op_Equality") == true
+                ? $"public static bool operator ==({name} a, {name} b) => true; public static bool operator !=({name} a, {name} b) => true; "
+                : "";
+            _declarations[index] = $"{keyword} {name}{(supertypes.Count > 0 ? " : " + string.Join(", ", supertypes) : "")} {{ {equality}}}";
+            return $"global::{name}";
+        }
     }
 
-    /// <summary>
-    /// The <c>global::</c> spelling of a class named as <see cref="CSharpTypeMapping"/> names it, nested types after
-    /// <c>$</c> and a generic's arity after a backtick, which the spelling leaves out.
-    /// </summary>
-    private static string? SourceClassName(string fullyQualifiedName, IReadOnlyDictionary<string, string> dependencies)
+    private sealed class StandInTypeReplacer(Func<string, JavaType.Class?> replacement) : CSharpVisitor<int>
     {
-        var tick = fullyQualifiedName.IndexOf('`');
-        var segments = (tick < 0 ? fullyQualifiedName : fullyQualifiedName[..tick]).Split('.', '$');
-        return segments.All(Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier) &&
-               DependencyWorkspace.DefinesType(fullyQualifiedName.Replace('$', '+'), dependencies)
-            ? "global::" + string.Join('.', segments)
-            : null;
+        // Nodes that share a type share its replacement
+        private readonly Dictionary<JavaType, JavaType> _replaced = new(ReferenceEqualityComparer.Instance);
+
+        public override JavaType? VisitType(JavaType? type, int p)
+        {
+            if (type == null)
+                return null;
+            if (_replaced.TryGetValue(type, out var replaced))
+                return replaced;
+            return _replaced[type] = type switch
+            {
+                JavaType.Class cls => replacement(cls.FullyQualifiedName) ?? type,
+                JavaType.Parameterized { TypeParameters: { } arguments } parameterized when Replaced(arguments) is { } newArguments =>
+                    new JavaType.Parameterized(parameterized.Type, newArguments),
+                JavaType.Array array when VisitType(array.ElemType, p) is { } element && element != array.ElemType =>
+                    new JavaType.Array(element, array.Annotations),
+                JavaType.Method method => method
+                    .WithDeclaringType((JavaType.FullyQualified?)VisitType(method.DeclaringType, p))
+                    .WithReturnType(VisitType(method.ReturnType, p))
+                    .WithParameterTypes(method.ParameterTypes is { } types ? Replaced(types) ?? types : null),
+                JavaType.Variable variable => variable
+                    .WithOwner(VisitType(variable.Owner, p))
+                    .WithType(VisitType(variable.Type, p)),
+                _ => type
+            };
+
+            List<JavaType>? Replaced(IList<JavaType> types)
+            {
+                var visited = types.Select(t => VisitType(t, p)!).ToList();
+                return visited.SequenceEqual(types) ? null : visited;
+            }
+        }
+
+        public override Marker VisitMarker(Marker marker, int p) =>
+            marker is CalledMethod called ? called.WithMethodType((JavaType.Method?)VisitType(called.MethodType, p)) : base.VisitMarker(marker, p);
     }
 
     /// <summary>
@@ -983,11 +1231,15 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
 {
     private readonly MatchResult _values;
     private readonly IReadOnlySet<string> _ownPrefix;
+    private readonly IReadOnlySet<string>? _typed;
 
     /// <param name="ownPrefix">Captures that keep their own prefix rather than the placeholder's: the elements
     /// after the first of a variadic capture, so that they stay where they were in the matched list.</param>
-    public SubstitutionVisitor(MatchResult values, IReadOnlySet<string> ownPrefix)
+    /// <param name="typed">Captures whose placeholder was parsed with the type of the captured value, so that it has
+    /// the conversions of the value in the slot.</param>
+    public SubstitutionVisitor(MatchResult values, IReadOnlySet<string> ownPrefix, IReadOnlySet<string>? typed = null)
     {
+        _typed = typed;
         _values = values;
         _ownPrefix = ownPrefix;
     }
@@ -1000,6 +1252,8 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             var captured = _values.Get<J>(captureName);
             if (captured != null)
             {
+                if (_typed?.Contains(captureName) == true && captured is Expression value)
+                    captured = InSlotOf(identifier, value);
                 if (_ownPrefix.Contains(captureName))
                     return captured;
                 return J.SetPrefix(captured, PrefixOf(captured, identifier));
@@ -1007,6 +1261,47 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
         }
         return base.VisitIdentifier(identifier, p);
     }
+
+    /// <summary>
+    /// A captured value as what the slot of its placeholder converts it to: a lambda has the delegate type of the
+    /// slot, and another value the conversion operator the slot calls.
+    /// </summary>
+    private static Expression InSlotOf(Identifier placeholder, Expression captured)
+    {
+        if (placeholder.Type is not (null or JavaType.Unknown) && !HasTypeVariable(placeholder.Type))
+        {
+            if (captured is Lambda lambda)
+                return lambda.WithType(placeholder.Type);
+            if (captured is CsLambda csLambda)
+                return csLambda.WithLambdaExpression(csLambda.LambdaExpression.WithType(placeholder.Type));
+        }
+
+        var markers = captured.Markers.MarkerList.Where(m => !IsConversion(m, captured))
+            .Concat(placeholder.Markers.MarkerList.OfType<CalledMethod>()).ToList();
+        return markers.SequenceEqual(captured.Markers.MarkerList)
+            ? captured
+            : J.SetMarkers(captured, new Markers(captured.Markers.Id, markers));
+    }
+
+    /// <summary>
+    /// Whether a type depends on a type parameter of the scaffold, which has one where a capture declares it. The
+    /// captured lambda knows the type it stands for.
+    /// </summary>
+    private static bool HasTypeVariable(JavaType type) => type switch
+    {
+        JavaType.GenericTypeVariable => true,
+        JavaType.Parameterized { TypeParameters: { } arguments } => arguments.Any(HasTypeVariable),
+        JavaType.Array { ElemType: { } element } => HasTypeVariable(element),
+        _ => false
+    };
+
+    /// <summary>
+    /// Whether <paramref name="marker"/> is the conversion of <paramref name="value"/> to the type its slot needs. A
+    /// cast also has the operator it calls itself, which doesn't take the type of the cast.
+    /// </summary>
+    private static bool IsConversion(Marker marker, Expression value) =>
+        marker is CalledMethod { MethodType: { Name: "op_Implicit" or "op_Explicit" } method } &&
+        (value is not TypeCast || method.ParameterTypes is [{ } parameter] && TypeUtils.IsAssignableTo(TypeUtils.GetType(value), parameter));
 
     /// <summary>
     /// The prefix of a captured node in the slot of its placeholder: the whitespace of the slot and the comments of

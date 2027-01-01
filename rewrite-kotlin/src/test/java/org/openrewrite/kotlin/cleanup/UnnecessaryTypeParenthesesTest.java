@@ -103,4 +103,37 @@ class UnnecessaryTypeParenthesesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void nullableFunctionType() {
+        rewriteRun(
+          kotlin(
+            """
+              val a: ((Int) -> Int)? = null
+              val b: (((Int) -> Int))? = null
+              val c: List<(() -> Unit)?> = listOf()
+              val d: (Int)? = null
+              """,
+            """
+              val a: ((Int) -> Int)? = null
+              val b: ((Int) -> Int)? = null
+              val c: List<(() -> Unit)?> = listOf()
+              val d: Int? = null
+              """
+          )
+        );
+    }
+
+    @Test
+    void receiverOfFunctionType() {
+        rewriteRun(
+          kotlin(
+            """
+              val a: (() -> Int).() -> Int = { this() }
+              fun (() -> Int).b(): Int = this()
+              val (() -> Int).c: Int get() = this()
+              """
+          )
+        );
+    }
 }

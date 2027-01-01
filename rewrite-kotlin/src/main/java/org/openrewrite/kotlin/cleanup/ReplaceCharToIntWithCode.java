@@ -26,6 +26,7 @@ import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.kotlin.KotlinTemplate;
 import org.openrewrite.kotlin.KotlinVisitor;
+import org.openrewrite.kotlin.marker.IsNullSafe;
 
 
 @Value
@@ -44,15 +45,20 @@ public class ReplaceCharToIntWithCode extends Recipe {
         return Preconditions.check(new UsesMethod<>(CHAR_TO_INT_METHOD_MATCHER), new KotlinVisitor<ExecutionContext>() {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if (CHAR_TO_INT_METHOD_MATCHER.matches(method) && method.getSelect() != null) {
+                J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
+                if (CHAR_TO_INT_METHOD_MATCHER.matches(m) && m.getSelect() != null) {
                     // Receiver may be JVM primitive `char` (Kotlin's non-nullable Char
                     // collapses to a primitive in the type model) or boxed Character.
-                    return KotlinTemplate.builder("#{any()}.code")
+                    J code = KotlinTemplate.builder("#{any()}.code")
                             .build()
-                            .apply(getCursor(), method.getCoordinates().replace(), method.getSelect())
-                            .withPrefix(method.getPrefix());
+                            .apply(updateCursor(m), m.getCoordinates().replace(), m.getSelect());
+                    return code.withPrefix(m.getPrefix())
+                            // `c?.toInt()` becomes `c?.code`
+                            .withMarkers(m.getMarkers().findFirst(IsNullSafe.class)
+                                    .map(safe -> code.getMarkers().addIfAbsent(safe))
+                                    .orElse(code.getMarkers()));
                 }
-                return super.visitMethodInvocation(method, ctx);
+                return m;
             }
         });
     }

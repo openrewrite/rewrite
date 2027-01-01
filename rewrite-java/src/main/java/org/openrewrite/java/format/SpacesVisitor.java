@@ -22,6 +22,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.style.*;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
@@ -53,18 +54,6 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
 
     public SpacesVisitor(List<NamedStyles> styles, @Nullable Tree stopAfter) {
         this(StyleHelper.getStyle(SpacesStyle.class, styles, (Supplier<SpacesStyle>) IntelliJ::spaces), StyleHelper.getStyle(EmptyForInitializerPadStyle.class, styles), StyleHelper.getStyle(EmptyForIteratorPadStyle.class, styles), StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces), stopAfter);
-    }
-
-    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
-    @Deprecated
-    public SpacesVisitor(SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        this(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
-    }
-
-    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
-    @Deprecated
-    public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, @Nullable Tree stopAfter) {
-        this(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
     /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] to format with the styles on a source file, or
@@ -428,6 +417,11 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
 
         //noinspection ConstantConditions
         return t == null ? null : new JLeftPadded<>(beforeSpace, t, left.getMarkers());
+    }
+
+    @Override
+    protected JavadocVisitor<P> getJavadocVisitor() {
+        return new KeepJavadocReferencesVisitor<>(this);
     }
 
     @Override

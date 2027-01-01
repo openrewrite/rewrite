@@ -143,6 +143,7 @@ public class TypeAttributionTests : RewriteTest
         Assert.Equal(
             "The parser gives nodes other types than the compiler does. This means there is a bug in the parser implementation itself.\n" +
             "  source.cs:\n" +
+            "    Identifier `M` has nothing as Type where the compiler has void C.M()\n" +
             "    MethodInvocation `M()` has nothing as MethodType where the compiler has void C.M()\n",
             failure.Message);
     }

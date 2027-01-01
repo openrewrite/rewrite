@@ -21,6 +21,9 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.MethodCall;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.kotlin.KotlinVisitor;
 
 import java.time.Duration;
@@ -51,13 +54,31 @@ public class ImplicitParameterInLambda extends Recipe {
             @Override
             public J visitLambda(J.Lambda lambda, ExecutionContext ctx) {
                 lambda = (J.Lambda) super.visitLambda(lambda, ctx);
-                if (isParameterExplicitIt(lambda)) {
+                if (isParameterExplicitIt(lambda) && !hasOverloadWithoutParameter(getCursor().getParentTreeCursor().getValue())) {
                     lambda = lambda.withParameters(lambda.getParameters().withParameters(emptyList()));
                     return autoFormat(lambda, ctx);
                 }
                 return lambda;
             }
         };
+    }
+
+    /**
+     * With both `f(() -> Int)` and `f((Int) -> Int)`, the call `f { 1 }` is ambiguous, and `f { it -> 1 }` is not.
+     */
+    private static boolean hasOverloadWithoutParameter(Object parent) {
+        JavaType.Method type = parent instanceof MethodCall ? ((MethodCall) parent).getMethodType() : null;
+        JavaType.FullyQualified declaring = type == null ? null : type.getDeclaringType();
+        while (declaring != null) {
+            for (JavaType.Method method : declaring.getMethods()) {
+                if (method.getName().equals(type.getName()) &&
+                    method.getParameterTypes().stream().anyMatch(it -> TypeUtils.isOfClassType(it, "kotlin.Function0"))) {
+                    return true;
+                }
+            }
+            declaring = declaring.getSupertype();
+        }
+        return false;
     }
 
     /**
@@ -77,7 +98,8 @@ public class ImplicitParameterInLambda extends Recipe {
             }
 
             J.VariableDeclarations.NamedVariable v = vs.getVariables().get(0);
-            return "it".equals(v.getSimpleName());
+            // A destructured parameter such as `(it, other)` has the name of its first variable
+            return v.getDeclarator() instanceof J.Identifier && "it".equals(v.getSimpleName());
         }
         return false;
     }

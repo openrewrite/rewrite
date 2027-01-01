@@ -677,6 +677,28 @@ class JavaScriptRewriteRpcTest implements RewriteTest {
     }
 
     @Test
+    void parseProjectLetsGoOfEachFileOnceReceived(@TempDir Path projectDir) throws Exception {
+        Files.writeString(projectDir.resolve("package.json"), """
+          {"name": "test-project", "version": "1.0.0"}
+          """);
+        Files.writeString(projectDir.resolve("index.js"), "const x = 1;");
+        Files.writeString(projectDir.resolve("other.js"), "const y = 2;");
+
+        for (int i = 0; i < 2; i++) {
+            assertThat(client().parseProject(projectDir, new InMemoryExecutionContext()).toList())
+              .noneMatch(ParseError.class::isInstance)
+              .hasSize(3);
+        }
+
+        List<String> metrics = Files.readAllLines(tempDir.resolve("rpc.csv"));
+        int held = List.of(metrics.getFirst().split(",")).indexOf("remoteObjects");
+        // The second project's request comes after the first one's last file was let go
+        assertThat(metrics).filteredOn(row -> row.startsWith("ParseProject,"))
+          .extracting(row -> row.split(",")[held])
+          .containsExactly("0", "0");
+    }
+
+    @Test
     void parseProjectResolvesNamesWhenAsked(@TempDir Path projectDir) throws Exception {
         Files.writeString(projectDir.resolve("package.json"), """
           {"name": "test-project", "version": "1.0.0"}

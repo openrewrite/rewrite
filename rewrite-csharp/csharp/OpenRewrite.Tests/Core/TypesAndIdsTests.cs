@@ -42,13 +42,11 @@ public class TypesAndIdsTests : RewriteTest
         }
         """;
 
-    private static readonly Validations TypesAttributed = new() { TypesAttributed = true };
-
     [Fact]
     public void ANodeTheRecipeLeavesUntypedFails()
     {
         var failure = Assert.Throws<FailException>(() => RewriteRun(
-            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))).SetValidations(TypesAttributed),
+            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))),
             CSharp(Calls, Calls.Replace("Foo();", "Bar();"))
         ));
 
@@ -57,6 +55,7 @@ public class TypesAndIdsTests : RewriteTest
             "The output of OpenRewrite.Tests.Core.TypesAndIdsTests+ChangeCall holds nodes with other types than the " +
             "compiler resolves for the text they print:\n" +
             "  source.cs:\n" +
+            "    Identifier `Bar` has nothing as Type where the compiler has void C.Bar()\n" +
             "    MethodInvocation `Bar()` has nothing as MethodType where the compiler has void C.Bar()\n" +
             "A recipe that runs after it, and a Java recipe that matches types, misses a node without its type. If " +
             "the output is meant to differ, opt out with " +
@@ -69,7 +68,7 @@ public class TypesAndIdsTests : RewriteTest
     {
         const string source = "class C { void M() { Foo(); } void Foo() { } }";
         RewriteRun(
-            spec => spec.SetRecipe(new ChangeCall(call => call)).SetValidations(TypesAttributed),
+            spec => spec.SetRecipe(new ChangeCall(call => call)),
             CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
         );
     }
@@ -79,16 +78,17 @@ public class TypesAndIdsTests : RewriteTest
     {
         const string source = "class C { int Foo(int x) { return x; } }";
         RewriteRun(
-            spec => spec.SetRecipe(new RenameFoo()).SetValidations(TypesAttributed),
+            spec => spec.SetRecipe(new RenameFoo()),
             CSharp(source, source.Replace("Foo", "Bar"))
         );
     }
 
     [Fact]
-    public void TypeAttributionIsNotCheckedUnlessTheTestAsks()
+    public void ANodeTheRecipeLeavesUntypedPassesWhereTheTestOptsOut()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))),
+            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null)))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(Calls, Calls.Replace("Foo();", "Bar();"))
         );
     }

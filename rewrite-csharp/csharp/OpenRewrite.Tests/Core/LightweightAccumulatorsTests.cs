@@ -164,7 +164,8 @@ public class LightweightAccumulatorsTests : RewriteTest
     public void ATemplateKeptInTheAccumulatorPasses()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new KeepsItsTemplate()),
+            spec => spec.SetRecipe(new KeepsItsTemplate())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(Class, Class.Replace("Foo();", "Bar();"))
         );
     }

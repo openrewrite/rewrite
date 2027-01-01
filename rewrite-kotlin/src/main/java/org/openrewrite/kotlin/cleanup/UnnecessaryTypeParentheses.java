@@ -19,10 +19,14 @@ import lombok.Getter;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JRightPadded;
+import org.openrewrite.java.tree.NameTree;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeTree;
 import org.openrewrite.kotlin.KotlinVisitor;
+import org.openrewrite.kotlin.tree.K;
 
 import java.time.Duration;
 
@@ -48,11 +52,33 @@ public class UnnecessaryTypeParentheses extends Recipe {
 
                 Space prefix = j.getPrefix();
                 TypeTree tt = (TypeTree) j;
+                TypeTree innermost = tt;
                 while (tt instanceof J.ParenthesizedTypeTree) {
+                    innermost = tt;
                     tt = ((J.ParenthesizedTypeTree) tt).getParenthesizedType().getTree();
                 }
 
-                return tt.withPrefix(prefix);
+                return (tt instanceof K.FunctionType && isNullableOrReceiver(parTree) ? innermost : tt).withPrefix(prefix);
+            }
+
+            /**
+             * `((Int) -> Int)?` is a nullable function, and `(Int) -> Int?` a function that returns a nullable `Int`.
+             * In the same way, a function type before a `.` needs its parentheses to be the receiver.
+             */
+            private boolean isNullableOrReceiver(J.ParenthesizedTypeTree parTree) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                if (parent instanceof K.FunctionType) {
+                    JRightPadded<NameTree> receiver = ((K.FunctionType) parent).getReceiver();
+                    return receiver != null && receiver.getElement().getId().equals(parTree.getId());
+                }
+                if (parent instanceof K.Property) {
+                    Expression receiver = ((K.Property) parent).getReceiver();
+                    return receiver != null && receiver.getId().equals(parTree.getId());
+                }
+                return parent instanceof J.NullableType ||
+                       // The parser keeps the receiver of a function as a parameter of this name
+                       parent instanceof J.VariableDeclarations.NamedVariable &&
+                       "<receiverType>".equals(((J.VariableDeclarations.NamedVariable) parent).getSimpleName());
             }
         };
     }

@@ -871,6 +871,164 @@ class InlineMethodCallsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"next()", "count++", "count = a", "new int[]{next()}[0]"})
+    void repeatedArgumentWithSideEffectIsSkipped(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int)",
+              "x + x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return old(%s);
+                  }
+              }
+              """.formatted(argument)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "1", "this.count"})
+    void repeatedArgumentWithoutSideEffectIsInlined(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int)",
+              "x + x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return old(%s);
+                  }
+              }
+              """.formatted(argument),
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return %s + %s;
+                  }
+              }
+              """.formatted(argument, argument)
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentWithSideEffectIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return old(a, next());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentWithoutSideEffectIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return old(next(), a);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return next();
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void parameterNameInStringLiteralNotReplaced() {
         rewriteRun(
@@ -1915,6 +2073,151 @@ class InlineMethodCallsTest implements RewriteTest {
 
                   void usage() {
                       old(1, 2);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void narrowerArgumentsResolvingToOtherOverloadAreSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib add(long, long)",
+              "Math.addExact(a, b)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, int y) {
+                      return add(x, y);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void narrowerArgumentResolvingToSameOverloadIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib add(long, long)",
+              "Math.addExact(a, b)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, long y) {
+                      return add(x, y);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, long y) {
+                      return Math.addExact(x, y);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayPassedAsObjectResolvingToOtherOverloadIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib string(Object)",
+              "String.valueOf(o)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static String string(Object o) { return String.valueOf(o); }
+
+                  String usage(char[] chars) {
+                      return string(chars);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unboxedArgumentResolvingToOtherOverloadIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib remove(java.util.List, Integer)",
+              "list.remove(o)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static void remove(java.util.List<Integer> list, Integer o) { list.remove(o); }
+
+                  void usage(java.util.List<Integer> numbers, int number) {
+                      remove(numbers, number);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentOfGenericParameterIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib notNull(..)",
+              "java.util.Objects.requireNonNull(value)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static <T> T notNull(T value) { return java.util.Objects.requireNonNull(value); }
+
+                  String usage(String name) {
+                      return notNull(name);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  @Deprecated
+                  public static <T> T notNull(T value) { return java.util.Objects.requireNonNull(value); }
+
+                  String usage(String name) {
+                      return java.util.Objects.requireNonNull(name);
                   }
               }
               """

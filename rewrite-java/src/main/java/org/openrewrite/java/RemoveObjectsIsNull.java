@@ -21,9 +21,11 @@ import org.openrewrite.java.cleanup.SimplifyBooleanExpressionVisitor;
 import org.openrewrite.java.cleanup.UnnecessaryParenthesesVisitor;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.Loop;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 
 public class RemoveObjectsIsNull extends Recipe {
@@ -43,6 +45,9 @@ public class RemoveObjectsIsNull extends Recipe {
             @Override
             public Expression visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
+                if (isStatement(method)) {
+                    return m;
+                }
                 if (IS_NULL.matches(m)) {
                     return replace(m, "(#{any()}) == null", ctx);
                 } else if (NON_NULL.matches(m)) {
@@ -52,14 +57,21 @@ public class RemoveObjectsIsNull extends Recipe {
             }
 
             private Expression replace(J.MethodInvocation m, String pattern, ExecutionContext ctx) {
+                Expression argument = m.getArguments().get(0);
+                JavaType type = argument.getType();
+                boolean primitive = type instanceof JavaType.Primitive &&
+                                    JavaType.Primitive.String != type && JavaType.Primitive.Null != type;
+                if (primitive && !canDiscard(argument)) {
+                    return m;
+                }
+
                 maybeRemoveImport("java.util.Objects");
                 maybeRemoveImport("java.util.Objects." + m.getSimpleName());
 
                 // Upcasted primitives are never null; simplify logic for use in SimplifyConstantIfBranchExecution
-                JavaType type = m.getArguments().get(0).getType();
-                if (type instanceof JavaType.Primitive && JavaType.Primitive.String != type) {
+                if (primitive) {
                     boolean replacementValue = NON_NULL.matches(m);
-                    return new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, replacementValue, String.valueOf(replacementValue), null, JavaType.Primitive.Boolean);
+                    return new J.Literal(Tree.randomId(), m.getPrefix(), Markers.EMPTY, replacementValue, String.valueOf(replacementValue), null, JavaType.Primitive.Boolean);
                 }
 
                 // Replace the method invocation with a simple null check
@@ -70,7 +82,42 @@ public class RemoveObjectsIsNull extends Recipe {
                 }
                 parentTreeCursor.putMessage("SIMPLIFY_BOOLEAN_EXPRESSION", true);
                 parentTreeCursor.putMessage("REMOVE_UNNECESSARY_PARENTHESES", true);
-                return JavaTemplate.apply(pattern, getCursor(), m.getCoordinates().replace(), m.getArguments().get(0));
+                return JavaTemplate.apply(pattern, getCursor(), m.getCoordinates().replace(), argument);
+            }
+
+            // A call can be a statement, but a comparison cannot
+            private boolean isStatement(J.MethodInvocation method) {
+                Cursor parentCursor = getCursor().getParentTreeCursor();
+                Object parent = parentCursor.getValue();
+                if (parent instanceof J.Case) {
+                    J.Case c = (J.Case) parent;
+                    boolean value = c.getType() == J.Case.Type.Rule &&
+                                    parentCursor.getParentTreeCursor().getParentTreeCursor().getValue() instanceof J.SwitchExpression;
+                    return !value && (c.getGuard() == null || !method.isScope(c.getGuard()));
+                }
+                if (parent instanceof J.Lambda) {
+                    JavaType.FullyQualified type = TypeUtils.asFullyQualified(((J.Lambda) parent).getType());
+                    return type != null && type.getMethods().stream()
+                            .anyMatch(it -> it.hasFlags(Flag.Abstract) && it.getReturnType() == JavaType.Primitive.Void);
+                }
+                return parent instanceof J.Block || parent instanceof J.If || parent instanceof J.If.Else ||
+                       parent instanceof Loop || parent instanceof J.Label ||
+                       parent instanceof J.ForLoop.Control && !method.isScope(((J.ForLoop.Control) parent).getCondition());
+            }
+
+            // Evaluating the argument has no effect that the literal would lose
+            private boolean canDiscard(Expression expression) {
+                Expression e = expression.unwrap();
+                if (e instanceof J.Binary) {
+                    J.Binary binary = (J.Binary) e;
+                    return binary.getOperator() != J.Binary.Type.Division && binary.getOperator() != J.Binary.Type.Modulo &&
+                           canDiscard(binary.getLeft()) && canDiscard(binary.getRight());
+                }
+                if (e instanceof J.Unary) {
+                    J.Unary unary = (J.Unary) e;
+                    return !unary.getOperator().isModifying() && canDiscard(unary.getExpression());
+                }
+                return e instanceof J.Literal || e instanceof J.Identifier;
             }
 
             @Override
