@@ -239,7 +239,10 @@ public class DependencyGraphCollector implements Closeable {
     // CollectContext. The collector needs its own system, because PomArtifactDescriptorReader is wired into it.
     private CloseableSession newSession(RepositoryCache repositoryCache, ResolverSettings settings,
                                         CollectContext cc, boolean directOnly) {
-        RepositorySystemSession.SessionBuilder builder = new SessionBuilderSupplier(system).get();
+        SessionBuilderSupplier sessionSupplier = new SessionBuilderSupplier(system);
+        RepositorySystemSession.SessionBuilder builder = sessionSupplier.get()
+                .setDependencyManager(sessionSupplier.getDependencyManager(
+                        cc.getSettings().isDependencyManagementTransitive()));
         if (directOnly) {
             // Still read the direct dependencies' poms for their repository and type, but not their children
             builder.setDependencyTraverser(new StaticDependencyTraverser(false));

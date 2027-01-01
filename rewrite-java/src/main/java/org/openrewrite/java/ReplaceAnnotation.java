@@ -18,12 +18,14 @@ package org.openrewrite.java;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Preconditions;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.search.UsesType;
+import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -32,6 +34,7 @@ import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static java.util.Collections.emptySet;
@@ -78,18 +81,48 @@ public class ReplaceAnnotation extends Recipe {
                     return a;
                 }
 
-                // Remove imports for the annotation itself, as well as any arguments
-                maybeRemoveImport(TypeUtils.asFullyQualified(a.getType()));
-                collectTypesFromArguments(a).forEach(this::maybeRemoveImport);
-
-                a = JavaTemplate.builder(annotationTemplateToInsert)
+                J.Annotation replacement = JavaTemplate.builder(annotationTemplateToInsert)
                         .javaParser(classpathResourceName == null ?
                                 JavaParser.fromJavaVersion().classpath(JavaParser.runtimeClasspath()) :
                                 JavaParser.fromJavaVersion().classpathFromResources(ctx, classpathResourceName))
                         .build()
                         .apply(getCursor(), a.getCoordinates().replace());
-                doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(a));
-                return a;
+                if (isAlreadyPresent(replacement, annotation)) {
+                    doAfterVisit(new RemoveAnnotationVisitor(new AnnotationMatcher(annotationPatternToReplace) {
+                        @Override
+                        public boolean matches(J.Annotation other) {
+                            return other.getId().equals(annotation.getId());
+                        }
+                    }));
+                    return a;
+                }
+
+                // Remove imports for the annotation itself, as well as any arguments
+                maybeRemoveImport(TypeUtils.asFullyQualified(a.getType()));
+                collectTypesFromArguments(a).forEach(this::maybeRemoveImport);
+
+                doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(replacement));
+                return replacement;
+            }
+
+            /**
+             * Whether the annotated element has the new annotation already, and can't have it twice.
+             */
+            private boolean isAlreadyPresent(J.Annotation replacement, J.Annotation replaced) {
+                JavaType.FullyQualified type = TypeUtils.asFullyQualified(replacement.getType());
+                if (type == null || type.getAnnotations().stream()
+                        .anyMatch(meta -> TypeUtils.isOfClassType(meta, "java.lang.annotation.Repeatable"))) {
+                    return false;
+                }
+                Cursor annotated = getCursor().getParentTreeCursor();
+                if (annotated.getValue() instanceof J.Modifier) {
+                    annotated = annotated.getParentTreeCursor();
+                }
+                List<J.Annotation> annotations = annotated.getValue() instanceof J.AnnotatedType ?
+                        annotated.<J.AnnotatedType>getValue().getAnnotations() :
+                        service(AnnotationService.class).getAllAnnotations(annotated);
+                return annotations.stream().anyMatch(other -> !other.getId().equals(replaced.getId()) &&
+                                                              TypeUtils.isOfClassType(other.getType(), type.getFullyQualifiedName()));
             }
 
             private Collection<JavaType.FullyQualified> collectTypesFromArguments(J.Annotation a) {

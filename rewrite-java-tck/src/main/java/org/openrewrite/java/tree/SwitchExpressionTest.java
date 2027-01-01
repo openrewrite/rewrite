@@ -93,6 +93,51 @@ class SwitchExpressionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void yieldAfterStatementWithBlock() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                int test(int i, int[] values) {
+                    return switch (i) {
+                        case 1:
+                            if (values.length == 0) {
+                                yield 1;
+                            }
+                            for (int value : values) {
+                                i += value;
+                            }
+                            yield i;
+                        default:
+                            yield 3;
+                    };
+                }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void spaceBeforeSemicolonOfRule() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                int test(int i) {
+                    return switch (i) {
+                        case 1 -> 1 ;
+                        case 2 -> i > 0 ? 1 : 2 /* two */ ;
+                        default -> 3;
+                    };
+                }
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/2164")
     @Test
     void yieldFromStatement() {

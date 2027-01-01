@@ -484,7 +484,7 @@ public abstract class RewriteTest
                     : ResolveAssemblies(Target(recipeSpec, check)).AddRange(recipeSpec.References))
                 .AddRange(check.AddReferences),
             check.Options ?? recipeSpec.CompilationOptions,
-            check.ParseOptions ?? recipeSpec.ParseOptions);
+            check.ParseOptions ?? recipeSpec.ParseOptions) { GlobalUsings = check.GlobalUsings };
 
     private static ReferenceAssemblies Target(RecipeSpec recipeSpec, OutputCompilation check) =>
         check.References ?? recipeSpec.ReferenceAssemblies ?? throw new ArgumentException(
@@ -1398,7 +1398,8 @@ public class RecipeSpec
     /// <paramref name="parseOptions"/> when they differ from <see cref="CompilationOptions"/> and
     /// <see cref="ParseOptions"/>, such as to treat warnings as errors or build a console app, and also against
     /// <paramref name="addReferences"/>, as <see cref="AddReferences"/> has the input and the output compile, such as
-    /// the package a recipe migrates to.
+    /// the package a recipe migrates to, and with <paramref name="globalUsings"/>, such as <c>static System.Math</c>,
+    /// when that package adds usings to every project that references it.
     /// <paramref name="inspect"/> gets the compilation of each project, such as to emit and run the output. Call it
     /// once for each way the output has to compile. The first call also says how the output is parsed again for the
     /// checks that the recipe leaves it alone and builds the trees the parser builds, since the next run reads the
@@ -1406,10 +1407,11 @@ public class RecipeSpec
     /// </summary>
     public RecipeSpec ExpectOutputCompiles(ReferenceAssemblies? references = null,
         Action<CSharpCompilation>? inspect = null, CSharpCompilationOptions? options = null,
-        CSharpParseOptions? parseOptions = null, IEnumerable<MetadataReference>? addReferences = null)
+        CSharpParseOptions? parseOptions = null, IEnumerable<MetadataReference>? addReferences = null,
+        IEnumerable<string>? globalUsings = null)
     {
         _outputCompilations.Add(new OutputCompilation(references, inspect, options, parseOptions,
-            [..addReferences ?? []]));
+            [..addReferences ?? []], [..globalUsings ?? []]));
         return this;
     }
 
@@ -1466,7 +1468,8 @@ internal sealed record OutputCompilation(
     Action<CSharpCompilation>? Inspect,
     CSharpCompilationOptions? Options,
     CSharpParseOptions? ParseOptions,
-    ImmutableArray<MetadataReference> AddReferences);
+    ImmutableArray<MetadataReference> AddReferences,
+    ImmutableArray<string> GlobalUsings);
 
 /// <summary>The recipes of <see cref="RecipeSpec.SetRecipes"/>, run one after the other.</summary>
 internal sealed class RecipeSteps(IReadOnlyList<Recipe> steps) : Recipe

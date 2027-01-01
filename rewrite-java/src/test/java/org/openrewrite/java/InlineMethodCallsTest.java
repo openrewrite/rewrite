@@ -2556,4 +2556,128 @@ class InlineMethodCallsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void superCallIsNotReplacedByThisCall() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "this(String.valueOf(number))",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(String.valueOf(1));
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void thisCallIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "Id.of(number)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return Id.of(1);
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -136,6 +136,23 @@ class MethodDeclarationTest implements RewriteTest {
         );
     }
 
+    @Test
+    void commentDirectlyAfterModifier() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  public/* one */static// two
+                  int foo() {
+                      return 1;
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertModifiers(cu, J.Modifier.Type.Public, J.Modifier.Type.Static))
+          )
+        );
+    }
+
     @SuppressWarnings("SameParameterValue")
     private static void assertModifiers(J.CompilationUnit cu, J.Modifier.Type... expected) {
         J.MethodDeclaration method = (J.MethodDeclaration) cu.getClasses().get(0).getBody().getStatements().get(0);

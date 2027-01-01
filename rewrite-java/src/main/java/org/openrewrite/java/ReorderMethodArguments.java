@@ -20,13 +20,16 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.java.marker.TrailingComma;
 import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.Markers;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static java.util.Arrays.asList;
@@ -137,6 +140,10 @@ public class ReorderMethodArguments extends Recipe {
 
         private MethodCall visitMethodCall(MethodCall m) {
             if (methodMatcher.matches(m) && m.getMethodType() != null) {
+                if (asList(newParameterNames).equals(m.getMethodType().getParameterNames())) {
+                    // an earlier cycle already reordered this call, which `oldParameterNames` don't tell
+                    return m;
+                }
                 @SuppressWarnings("ConstantConditions") List<String> paramNames =
                         oldParameterNames == null || oldParameterNames.length == 0 ?
                                 m.getMethodType().getParameterNames() :
@@ -154,6 +161,9 @@ public class ReorderMethodArguments extends Recipe {
                 List<JavaType> reorderedTypes = new ArrayList<>(originalArgs.size());
                 List<Space> formattings = new ArrayList<>(originalArgs.size());
                 List<Space> rightFormattings = new ArrayList<>(originalArgs.size());
+                // a trailing comma stays after the last argument
+                Optional<TrailingComma> trailingComma = originalArgs.isEmpty() ? Optional.empty() :
+                        originalArgs.get(originalArgs.size() - 1).getMarkers().findFirst(TrailingComma.class);
 
                 // a single argument in the varargs position is a varargs element unless it is the array itself
                 boolean varargsElements = originalArgs.size() > resolvedParamCount ||
@@ -198,9 +208,15 @@ public class ReorderMethodArguments extends Recipe {
                 i = 0;
                 for (JRightPadded<Expression> expression : reordered) {
                     final int index = i;
+                    Markers markers = expression.getMarkers();
+                    boolean last = i == reordered.size() - 1;
+                    if (trailingComma.isPresent() && last != markers.findFirst(TrailingComma.class).isPresent()) {
+                        markers = last ? markers.add(trailingComma.get()) : markers.removeByType(TrailingComma.class);
+                    }
                     reordered.set(i, expression
                             .map(e -> e.withPrefix(formattings.get(index)))
-                            .withAfter(rightFormattings.get(index)));
+                            .withAfter(rightFormattings.get(index))
+                            .withMarkers(markers));
                     if (reordered.get(i) != originalArgs.get(i)) {
                         changed = true;
                     }

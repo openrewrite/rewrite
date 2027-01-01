@@ -52,6 +52,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.*;
 import static org.openrewrite.internal.ListUtils.concatAll;
@@ -278,7 +279,7 @@ public class ImportLayoutStyle implements JavaStyle {
         if (((paddedToAdd.getElement().isStatic() && getNameCountToUseStarImport() <= sameCount) ||
              (!paddedToAdd.getElement().isStatic() && getClassCountToUseStarImport() <= sameCount) ||
              isPackageAlwaysFolded(getPackagesToFold(), paddedToAdd.getElement())) &&
-            isPackageFoldable(originalImports, paddedToAdd, classpath, classpathDirty)) {
+            isPackageFoldable(originalImports, paddedToAdd, pkg, classpath, classpathDirty)) {
             starFold.set(true);
             if (insertPosition != starFoldFrom.get()) {
                 // if we're adding to the middle of a group of imports that are getting star folded,
@@ -360,10 +361,11 @@ public class ImportLayoutStyle implements JavaStyle {
      * @return A list of imports that are grouped and ordered.
      */
     private static boolean isPackageFoldable(List<JRightPadded<J.Import>> originalImports, JRightPadded<J.Import> toAdd,
-                                             Collection<JavaType.FullyQualified> classpath, boolean classpathDirty) {
+                                             J.@Nullable Package pkg, Collection<JavaType.FullyQualified> classpath,
+                                             boolean classpathDirty) {
         List<JRightPadded<J.Import>> withAdded = new ArrayList<>(originalImports);
         withAdded.add(toAdd);
-        return new ImportLayoutConflictDetection(classpath, withAdded, classpathDirty)
+        return new ImportLayoutConflictDetection(classpath, withAdded, classpathDirty, packageName(pkg))
                 .isPackageFoldable(packageOrOuterClassName(toAdd));
     }
 
@@ -378,7 +380,9 @@ public class ImportLayoutStyle implements JavaStyle {
     public List<JRightPadded<J.Import>> orderImports(List<JRightPadded<J.Import>> originalImports, Collection<JavaType.FullyQualified> classpath, boolean classpathDirty, @Nullable Cursor cursor) {
         LayoutState layoutState = new LayoutState();
         layoutState.importComments = cursor == null ? null : cursor.getNearestMessage(ImportComments.CURSOR_MESSAGE_KEY);
-        ImportLayoutConflictDetection importLayoutConflictDetection = new ImportLayoutConflictDetection(classpath, originalImports, classpathDirty);
+        JavaSourceFile sourceFile = cursor == null ? null : cursor.firstEnclosing(JavaSourceFile.class);
+        ImportLayoutConflictDetection importLayoutConflictDetection = new ImportLayoutConflictDetection(classpath, originalImports, classpathDirty,
+                sourceFile == null ? null : packageName(sourceFile.getPackageDeclaration()));
         List<JRightPadded<J.Import>> orderedImports = new ArrayList<>();
 
         List<Block> effectiveLayout = getLayout();
@@ -589,6 +593,7 @@ public class ImportLayoutStyle implements JavaStyle {
         private final Collection<JavaType.FullyQualified> classpath;
         private final List<JRightPadded<J.Import>> originalImports;
         private final boolean classpathDirty;
+        private final @Nullable String ownPackage;
         private final Set<String> jvmClasspathNames = new HashSet<>();
         private @Nullable Set<String> containsClassNameConflict = null;
 
@@ -597,9 +602,15 @@ public class ImportLayoutStyle implements JavaStyle {
         }
 
         ImportLayoutConflictDetection(Collection<JavaType.FullyQualified> classpath, List<JRightPadded<J.Import>> originalImports, boolean classpathDirty) {
+            this(classpath, originalImports, classpathDirty, null);
+        }
+
+        ImportLayoutConflictDetection(Collection<JavaType.FullyQualified> classpath, List<JRightPadded<J.Import>> originalImports,
+                                      boolean classpathDirty, @Nullable String ownPackage) {
             this.classpath = classpath;
             this.originalImports = originalImports;
             this.classpathDirty = classpathDirty;
+            this.ownPackage = ownPackage;
         }
 
         /**
@@ -632,8 +643,38 @@ public class ImportLayoutStyle implements JavaStyle {
                         containsClassNameConflict.addAll(nameToPackages.get(className));
                     }
                 }
+                addOwnPackageConflicts(index, containsClassNameConflict);
             }
             return classpath.isEmpty() || !containsClassNameConflict.contains(packageName);
+        }
+
+        /**
+         * A type of the file's own package takes a simple name before a wildcard import does, so a type imported by
+         * that name has to keep its own import.
+         */
+        private void addOwnPackageConflicts(@Nullable ClasspathIndex index, Set<String> conflicts) {
+            if (ownPackage == null) {
+                return;
+            }
+            Map<String, Set<String>> importedTypes = new HashMap<>();
+            for (JRightPadded<J.Import> anImport : originalImports) {
+                J.Import import_ = anImport.getElement();
+                String packageName = packageOrOuterClassName(anImport);
+                if (!isStar(import_) && !ownPackage.equals(packageName)) {
+                    importedTypes.computeIfAbsent(import_.getQualid().getSimpleName(), n -> new HashSet<>(3)).add(packageName);
+                }
+            }
+            if (index != null) {
+                for (String className : index.classNamesByPackage.getOrDefault(ownPackage, emptyList())) {
+                    conflicts.addAll(importedTypes.getOrDefault(className, emptySet()));
+                }
+                return;
+            }
+            for (JavaType.FullyQualified type : classpath) {
+                if (ownPackage.equals(type.getPackageName())) {
+                    conflicts.addAll(importedTypes.getOrDefault(type.getClassName(), emptySet()));
+                }
+            }
         }
 
         private void setJVMClassNames() {
@@ -1092,6 +1133,10 @@ public class ImportLayoutStyle implements JavaStyle {
             }
         }
         return -1;
+    }
+
+    private static String packageName(J.@Nullable Package pkg) {
+        return pkg == null ? "" : pkg.getPackageName();
     }
 
     private static boolean isStar(J.Import anImport) {

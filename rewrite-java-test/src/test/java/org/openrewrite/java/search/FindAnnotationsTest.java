@@ -27,6 +27,7 @@ import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import java.util.List;
 
@@ -213,6 +214,33 @@ class FindAnnotationsTest implements RewriteTest {
                   ListUtils.map(meta.getValues(), v -> new JavaType.Annotation.SingleElementValue(v.getElement(), String.valueOf(v.getValue()), null))))));
                 assertThat(new AnnotationMatcher("@com.example.Meta(size=2, enabled=true)", true).matches(stringified)).isTrue();
                 assertThat(new AnnotationMatcher("@com.example.Meta(size=3)", true).matches(stringified)).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
+    void unresolvedMetaAnnotationArrayElementIsNotTheStringNull() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.none()),
+          java(
+            """
+              @interface Meta {
+                  String[] value();
+              }
+
+              @Meta({"a", Missing.NAME})
+              @interface Bar {
+              }
+
+              @Bar
+              class A {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.Annotation bar = cu.getClasses().get(2).getLeadingAnnotations().getFirst();
+                assertThat(new AnnotationMatcher("@Meta(\"a\")", true).matches(bar)).isTrue();
+                assertThat(new AnnotationMatcher("@Meta(\"null\")", true).matches(bar)).isFalse();
             })
           )
         );
