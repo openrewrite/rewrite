@@ -572,8 +572,9 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
             });
         }
 
-        // handle space before arrow
-        rps = ListUtils.mapLast(rps, exp -> spaceAfter(exp, style.getOther().getAroundArrowInWhenClause()));
+        // handle space before arrow, or before the `if` of a guard, which always needs one
+        boolean spaceAfterConditions = wb.getGuard() != null || style.getOther().getAroundArrowInWhenClause();
+        rps = ListUtils.mapLast(rps, exp -> spaceAfter(exp, spaceAfterConditions));
         wb = wb.getPadding().withExpressions(wb.getPadding().getExpressions().getPadding().withElements(rps));
 
         // handle space after arrow

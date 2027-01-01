@@ -1814,6 +1814,31 @@ class SpacesTest implements RewriteTest {
         class otherAroundArrowInWhenClause {
 
             @Test
+            void otherAroundArrowInWhenClauseFalseGuard() {
+                rewriteRun(
+                  spaces(style -> style.withOther(style.getOther().withAroundArrowInWhenClause(false))),
+                  kotlin(
+                    """
+                      fun method(x: Any, flag: Boolean): Int = when (x) {
+                          is String if flag -> 1
+                          is Int -> 2
+                          else if flag -> 3
+                          else -> 4
+                      }
+                      """,
+                    """
+                      fun method(x: Any, flag: Boolean): Int = when (x) {
+                          is String if flag ->1
+                          is Int->2
+                          else if flag ->3
+                          else->4
+                      }
+                      """
+                  )
+                );
+            }
+
+            @Test
             void otherAroundArrowInWhenClauseTrueArrowToConstant() {
                 rewriteRun(
                   spaces(style -> style.withOther(style.getOther().withAroundArrowInWhenClause(true))),
