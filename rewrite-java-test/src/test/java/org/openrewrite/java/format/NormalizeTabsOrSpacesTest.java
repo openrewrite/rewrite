@@ -138,6 +138,34 @@ class NormalizeTabsOrSpacesTest implements RewriteTest {
     }
 
     @Test
+    void spacesToTabsKeepsEscapedBackslashInComment() {
+        // With one backslash fewer, `\\u002a` followed by `/` would end the comment
+        rewriteRun(
+          tabsAndIndents(style -> style.withUseTabCharacter(true)),
+          java(
+            """
+              public class Test {
+                  static int value(boolean flag) {
+                      /*    X\\\\u002a/ if (flag) return 2; /*\t
+                       */
+                      return 1;
+                  }
+              }
+              """,
+            """
+              public class Test {
+              \tstatic int value(boolean flag) {
+              \t\t/*\tX\\\\u002a/ if (flag) return 2; /*\t
+              \t\t */
+              \t\treturn 1;
+              \t}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void mixedToSpaces() {
         rewriteRun(
           tabsAndIndents(),
