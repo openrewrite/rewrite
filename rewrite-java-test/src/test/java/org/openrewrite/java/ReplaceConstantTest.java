@@ -16,6 +16,8 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeQualityValidation;
@@ -248,6 +250,67 @@ class ReplaceConstantTest implements RewriteTest {
                   void bar() {
                       Object p = "UTF_8";
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @CsvSource(textBlock = """
+      long,   5,          5L
+      long,   -5,         -5L
+      long,   5L,         5L
+      long,   0xFFFFFFFF, (long) 0xFFFFFFFF
+      short,  5,          (short) 5
+      char,   65,         (char) 65
+      double, 5,          (double) 5
+      float,  1.5,        (float) 1.5
+      int,    5,          5
+      """)
+    @ParameterizedTest
+    void literalOfTheConstantsType(String type, String literal, String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("a.Lib", "MAX", literal)),
+          java("package a; public class Lib { public static final %s MAX = %s; }".formatted(type, replacement)),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  String s = String.valueOf(Lib.MAX);
+              }
+              """,
+            """
+              class Test {
+                  String s = String.valueOf(%s);
+              }
+              """.formatted(replacement)
+          )
+        );
+    }
+
+    @Test
+    void negativeLiteralAfterMinus() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("a.Lib", "MIN", "-5")),
+          java("package a; public class Lib { public static final int MIN = -5; }"),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  int a = 1-Lib.MIN;
+                  int b = 1 - Lib.MIN;
+                  int c = -Lib.MIN;
+                  int d = Lib.MIN-1;
+              }
+              """,
+            """
+              class Test {
+                  int a = 1-(-5);
+                  int b = 1 - -5;
+                  int c = -(-5);
+                  int d = -5-1;
               }
               """
           )
