@@ -478,6 +478,28 @@ public class TemplateTypesTests : RewriteTest
         RewriteRun(spec => spec.SetRecipe(new RewriteRecipe(CSharpTemplate.Rewrite(before, after))), CSharp(In(code), In(expected)));
     }
 
+    [Theory]
+    [InlineData("Own<int>", "Own<int>", null)]
+    [InlineData("Own<int>", "Own<E>", "E")]
+    [InlineData("Own<A>", "Own<E>", "E : A")]
+    [InlineData("Own<T>", "Own<E>", "E")]
+    [InlineData("Own<int[]>", "Own<E[]>", "E")]
+    [InlineData("Sub", "Own<E>", "E")]
+    [InlineData("L", "Own<E>", "E")]
+    [InlineData("Endless<int>", "Own<E>", "E")]
+    public void AMemberOfAClassOfTheFileIsCalledThroughTheDeclaredTypeOfItsCapture(string type, string declared, string? typeParameter)
+    {
+        const string own = "class Own<T> { public T Go() => default; } class A { }";
+        var x = Capture.Expression("x", type: declared, typeParameters: typeParameter == null ? null : [typeParameter]);
+        string In(string body) =>
+            $"using System; {own} class Sub : Own<string> {{ }} class Endless<T> : Own<Endless<Endless<T>>> {{ }} " +
+            $"class C {{ void M<T, L>({type} x) where L : Own<long> {{ {body} }} }}";
+        RewriteRun(
+            spec => spec.SetRecipe(new RewriteRecipe(CSharpTemplate.Rewrite(
+                CSharpPattern.Expression($"Tuple.Create({Capture.Expression("x")})"), CSharpTemplate.Expression($"{x}.Go()", context: [own])))),
+            CSharp(In("object o = Tuple.Create(x);"), In("object o = x.Go();")));
+    }
+
     private static string InMethod(string code, string own = "") =>
         $"using System; using System.Linq; using System.Numerics; using System.Threading.Tasks; using System.Collections.Generic; {own} class C {{ void M() {{ {code} }} }}";
 
