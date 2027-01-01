@@ -457,4 +457,39 @@ class ReplaceStringLiteralWithConstantTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void literalRightAfterReturn() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceStringLiteralWithConstant("x", "p.K.V")),
+          //language=java
+          java(
+            """
+              package p;
+              public class K {
+                  public static final String V = "x";
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              class Test {
+                  static String m() {
+                      return"x";
+                  }
+              }
+              """,
+            """
+              package p;
+              class Test {
+                  static String m() {
+                      return K.V;
+                  }
+              }
+              """
+          )
+        );
+    }
 }
