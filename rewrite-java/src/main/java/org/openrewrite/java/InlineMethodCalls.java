@@ -508,6 +508,11 @@ public class InlineMethodCalls extends Recipe {
                     String className = clazz == null ? methodType.getDeclaringType().getClassName() : clazz.printTrimmed(getCursor());
                     templateString = "new " + className + CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("");
                 } else if (original instanceof J.MethodInvocation &&
+                        "super".equals(((J.MethodInvocation) original).getSimpleName()) &&
+                        CONSTRUCTOR_DELEGATION.matcher(replacement).find()) {
+                    // A subclass calls the constructor, so it has to call the other constructor of its superclass too
+                    templateString = CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("super");
+                } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() == null &&
                         replacement.trim().startsWith("this.")) {
                     templateString = replacement.trim().substring(5);

@@ -2474,4 +2474,69 @@ class InlineMethodCallsTest implements RewriteTest {
     private static String instanceName(String methodPattern) {
         return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
     }
+
+    @Test
+    void superCallOfInlinedConstructorStaysSuperCall() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "this(String.valueOf(number))",
+              null,
+              null,
+              null))
+            // The template can not attribute the constructor of `Id` without a classpath that holds it
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
+          java(
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(String.valueOf(number));
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """
+          )
+        );
+    }
 }
