@@ -402,4 +402,118 @@ class ReplaceStringLiteralWithConstantTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void constantOfTheSamePackageWhoseNameIsHidden() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceStringLiteralWithConstant("x", "p.K.V")),
+          //language=java
+          java(
+            """
+              package p;
+              public class K {
+                  public static final String V = "x";
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package q;
+              public class K {
+                  public static final String V = "other";
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              class Plain {
+                  String s = "x";
+              }
+              """,
+            """
+              package p;
+              class Plain {
+                  String s = K.V;
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              class Nested {
+                  String s = "x";
+                  static class K {
+                      static final String V = "other";
+                  }
+              }
+              """,
+            """
+              package p;
+              class Nested {
+                  String s = p.K.V;
+                  static class K {
+                      static final String V = "other";
+                  }
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              class Variable {
+                  String m(q.K K) {
+                      return "x";
+                  }
+              }
+              """,
+            """
+              package p;
+              class Variable {
+                  String m(q.K K) {
+                      return p.K.V;
+                  }
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              class TypeParameter<K> {
+                  String s = "x";
+              }
+              """,
+            """
+              package p;
+              class TypeParameter<K> {
+                  String s = p.K.V;
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              import q.K;
+              class Imported {
+                  K k;
+                  String s = "x";
+              }
+              """,
+            """
+              package p;
+              import q.K;
+              class Imported {
+                  K k;
+                  String s = p.K.V;
+              }
+              """
+          )
+        );
+    }
 }

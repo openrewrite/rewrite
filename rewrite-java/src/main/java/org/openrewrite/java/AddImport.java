@@ -139,7 +139,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                     packageName.equals(PackageNameUtils.getPackageName(cu.getPackageDeclaration()))) {
                 // For static imports, only skip if the target type is declared in this compilation unit
                 if (member == null) {
-                    return cu;
+                    return explicitOnly ? cu : qualifyWhereHidden(cu, p);
                 }
                 for (J.ClassDeclaration clazz : cu.getClasses()) {
                     if (TypeUtils.isOfClassType(clazz.getType(), fullyQualifiedName)) {
@@ -261,6 +261,21 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             j = cu;
         }
         return j;
+    }
+
+    /**
+     * A type of the file's own package needs no import, but an import of another type, or a type, variable or type
+     * parameter in scope, can hide its simple name.
+     */
+    private J qualifyWhereHidden(JavaSourceFile cu, P p) {
+        JavaType reference = findTypeReference(cu).orElse(null);
+        if (!(reference instanceof JavaType.FullyQualified)) {
+            return cu;
+        }
+        JavaType.FullyQualified type = (JavaType.FullyQualified) reference;
+        return checkImportsForType(cu.getImports()) == ImportStatus.IMPORT_AMBIGUITY ?
+                new FullyQualifyTypeReference<P>(type).visitNonNull(cu, p) :
+                new QualifyHiddenReferences(type).visitNonNull(cu, p);
     }
 
     private ImportStatus checkImportsForType(List<J.Import> imports) {
