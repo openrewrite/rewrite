@@ -1514,6 +1514,55 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
     }
 
     @Test
+    void librariesInMapWithConcatenatedVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "2.9.x", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.versions = [caffeine: '2.8.8']
+              ext.libs = [
+                  caffeine: 'com.github.ben-manes.caffeine:caffeine:' + versions.caffeine,
+                  guava: "com.github.ben-manes.caffeine:guava:" + versions.caffeine,
+                  jcache: 'com.github.ben-manes.caffeine:jcache:' + '2.8.8'
+              ]
+
+              dependencies {
+                  implementation libs.caffeine
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.versions = [caffeine: '2.9.3']
+              ext.libs = [
+                  caffeine: 'com.github.ben-manes.caffeine:caffeine:' + versions.caffeine,
+                  guava: "com.github.ben-manes.caffeine:guava:" + versions.caffeine,
+                  jcache: 'com.github.ben-manes.caffeine:jcache:2.9.3'
+              ]
+
+              dependencies {
+                  implementation libs.caffeine
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void latestPatchOfVariableInScriptPlugin() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
@@ -2487,6 +2536,54 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null)),
           buildGradle(build.formatted("4.2.3"), build.formatted("5.1.0"))
+        );
+    }
+
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+      "'com.google.guava:guava:' + rootProject.guavaVersion  | 29.0-jre | 30.1.1-jre",
+      "platform('com.google.guava:guava:' + guavaVersion)    | 29.0-jre | 30.1.1-jre"
+    })
+    @ParameterizedTest
+    void updateVariableOfConcatenation(String notation, String before, String after) {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          ext.guavaVersion = '%s'
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation %s
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.1.1-jre", null)),
+          buildGradle(build.formatted(before, notation), build.formatted(after, notation))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"'com.google.guava:guava:' + guavaVersion + '-jre'", "\"com.google.guava:guava:${guavaVersion}-jre\""})
+    void leaveVariableWithTextAroundIt(String notation) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.1.1-jre", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              ext.guavaVersion = '29.0'
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation)
+          )
         );
     }
 }

@@ -113,7 +113,7 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
             String printed = argument.withPrefix(Space.EMPTY).print(cursor);
             return DependencyNotation.parse(printed.substring(1, printed.length() - 1)) != null;
         }
-        return false;
+        return DependencyNotation.parse(GradleDependency.concatenationStart(argument)) != null;
     }
 
     /**

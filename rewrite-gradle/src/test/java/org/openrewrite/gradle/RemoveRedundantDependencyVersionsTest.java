@@ -1451,4 +1451,50 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void leaveConcatenatedVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def commonsVersion = "3.14.0"
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
+                  implementation("org.apache.commons:commons-lang3:" + commonsVersion)
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepConcatenatedVersionsWithDifferentClassifiers() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = "4.1.100.Final"
+              dependencies {
+                  implementation 'io.netty:netty-transport-native-epoll:' + v + ':linux-x86_64'
+                  implementation 'io.netty:netty-transport-native-epoll:' + v + ':linux-aarch_64'
+              }
+              """
+          )
+        );
+    }
 }

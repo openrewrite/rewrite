@@ -1051,4 +1051,65 @@ class RemoveDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeMatchingConcatenationsOfSeveralInOneCall() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def bootVersion = '2.7.0'
+              def guavaVersion = '29.0-jre'
+              dependencies {
+                  implementation('org.springframework.boot:spring-boot-starter-web:' + bootVersion, 'com.google.guava:guava:' + guavaVersion)
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def bootVersion = '2.7.0'
+              def guavaVersion = '29.0-jre'
+              dependencies {
+                  implementation('com.google.guava:guava:' + guavaVersion)
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepConcatenationThatContinuesArtifactId() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.google.guava", "guava", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def suffix = '-testlib'
+              dependencies {
+                  implementation 'com.google.guava:guava' + suffix + ':31.1-jre'
+              }
+              """
+          )
+        );
+    }
 }

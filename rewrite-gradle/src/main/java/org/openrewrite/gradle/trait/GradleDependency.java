@@ -45,9 +45,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 
@@ -246,22 +249,11 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         Expression arg = depArgs.get(0);
 
-        // Binary concatenation: "group:artifact:" + version
-        if (arg instanceof J.Binary) {
-            J.Binary binary = (J.Binary) arg;
-            if (binary.getLeft() instanceof J.Literal) {
-                J.Literal left = (J.Literal) binary.getLeft();
-                if (left.getValue() instanceof String) {
-                    String leftStr = (String) left.getValue();
-                    // Parse the group:artifact part, adding dummy version if needed
-                    if (!leftStr.contains(":")) {
-                        return null;
-                    }
-                    String toParse = leftStr.endsWith(":") ? leftStr + "1.0" : leftStr;
-                    Dependency dep = DependencyNotation.parse(toParse);
-                    return dep != null ? dep.getGroupId() : null;
-                }
-            }
+        // Concatenation: "group:artifact:" + version
+        String concatenationStart = concatenationStart(arg);
+        if (concatenationStart != null) {
+            Dependency dep = DependencyNotation.parse(concatenationStart);
+            return dep != null ? dep.getGroupId() : null;
         }
 
         // String literal notation: "group:artifact:version"
@@ -353,22 +345,11 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         Expression arg = depArgs.get(0);
 
-        // Binary concatenation: "group:artifact:" + version
-        if (arg instanceof J.Binary) {
-            J.Binary binary = (J.Binary) arg;
-            if (binary.getLeft() instanceof J.Literal) {
-                J.Literal left = (J.Literal) binary.getLeft();
-                if (left.getValue() instanceof String) {
-                    String leftStr = (String) left.getValue();
-                    // Parse the group:artifact part, adding dummy version if needed
-                    if (!leftStr.contains(":")) {
-                        return null;
-                    }
-                    String toParse = leftStr.endsWith(":") ? leftStr + "1.0" : leftStr;
-                    Dependency dep = DependencyNotation.parse(toParse);
-                    return dep != null ? dep.getArtifactId() : null;
-                }
-            }
+        // Concatenation: "group:artifact:" + version
+        String concatenationStart = concatenationStart(arg);
+        if (concatenationStart != null) {
+            Dependency dep = DependencyNotation.parse(concatenationStart);
+            return dep != null ? dep.getArtifactId() : null;
         }
 
         // String literal notation: "group:artifact:version"
@@ -527,12 +508,13 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             return null;
         }
 
-        // Interpolated notation with the version written out: "group:artifact:version:$classifier"
-        if (arg instanceof G.GString || arg instanceof K.StringTemplate) {
-            List<J> parts = arg instanceof G.GString ? ((G.GString) arg).getStrings() : ((K.StringTemplate) arg).getStrings();
-            Object start = !parts.isEmpty() && parts.get(0) instanceof J.Literal ? ((J.Literal) parts.get(0)).getValue() : null;
-            if (start instanceof String && endsAfterVersion((String) start)) {
-                Dependency dep = DependencyNotation.parse((String) start);
+        // Interpolated or concatenated notation with the version written out: "group:artifact:version:$classifier"
+        if (arg instanceof G.GString || arg instanceof K.StringTemplate || arg instanceof J.Binary) {
+            List<? extends J> parts = arg instanceof G.GString ? ((G.GString) arg).getStrings() :
+                    arg instanceof K.StringTemplate ? ((K.StringTemplate) arg).getStrings() : operands(arg);
+            String start = leadingText(parts);
+            if (endsAfterVersion(start) || parts.stream().allMatch(GradleDependency::isText)) {
+                Dependency dep = DependencyNotation.parse(start);
                 return dep == null || StringUtils.isBlank(dep.getVersion()) ? null : dep.getVersion();
             }
             return null;
@@ -749,20 +731,22 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         Expression arg = depArgs.get(0);
 
-        // Handle binary concatenation: "group:artifact:" + version
-        if (arg instanceof J.Binary) {
-            J.Binary binary = (J.Binary) arg;
-            if (binary.getLeft() instanceof J.Literal && binary.getRight() instanceof J.Identifier) {
-                // Check if the left side is a dependency coordinate without version
-                J.Literal left = (J.Literal) binary.getLeft();
-                if (left.getValue() instanceof String) {
-                    String leftStr = (String) left.getValue();
-                    // Check if it looks like a dependency coordinate (has at least group:artifact:)
-                    String[] parts = leftStr.split(":");
-                    if (parts.length >= 2) {
-                        return ((J.Identifier) binary.getRight()).getSimpleName();
-                    }
-                }
+        // Handle concatenation: "group:artifact:" + version
+        String concatenationStart = concatenationStart(arg);
+        if (concatenationStart != null && ((J.Binary) arg).getLeft() instanceof J.Literal &&
+                versionStart(concatenationStart) == concatenationStart.length()) {
+            Expression version = ((J.Binary) arg).getRight();
+            if (version instanceof J.Identifier) {
+                return ((J.Identifier) version).getSimpleName();
+            }
+            if (version instanceof J.FieldAccess) {
+                return version.printTrimmed(cursor);
+            }
+            if (version instanceof J.MethodInvocation) {
+                return extractPropertyNameFromMethodInvocation((J.MethodInvocation) version);
+            }
+            if (version instanceof G.Binary) {
+                return extractPropertyNameFromGBinary((G.Binary) version);
             }
         }
 
@@ -1139,6 +1123,9 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                     updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> updatedTemplate));
                 }
             }
+        } else if (concatenationStart(firstArg) != null) {
+            updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg ->
+                    mapCoordinates(arg, dep -> dep.withGav(dep.getGav().withGroupId(newGroupId)))));
         }
 
         return updated == m ? this :
@@ -1284,6 +1271,9 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                     updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> updatedTemplate));
                 }
             }
+        } else if (concatenationStart(firstArg) != null) {
+            updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg ->
+                    mapCoordinates(arg, dep -> dep.withGav(dep.getGav().withArtifactId(newArtifactId)))));
         }
 
         return updated == m ? this :
@@ -1438,6 +1428,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                         .withPrefix(template.getPrefix());
                 updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> newLiteral));
             }
+        } else if (concatenationStart(firstArg) != null) {
+            updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> withConcatenatedVersion(arg, newVersion)));
         }
 
         // Sync rich version constraints inside any trailing `version { ... }` closure
@@ -1501,6 +1493,99 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         String upToVersion = coordinates.substring(0, versionStart) + newVersion;
         return ListUtils.concat(first.withValue(upToVersion + afterVersion)
                 .withValueSource(upToVersion + afterVersionSource), remaining);
+    }
+
+    /**
+     * @return the string literal that a concatenation like {@code "group:artifact:" + version} starts with,
+     * or null for any other expression.
+     */
+    static @Nullable String concatenationStart(Expression expression) {
+        if (!(expression instanceof J.Binary)) {
+            return null;
+        }
+        Expression start = operands(expression).get(0);
+        Object value = start instanceof J.Literal ? ((J.Literal) start).getValue() : null;
+        return value instanceof String ? (String) value : null;
+    }
+
+    /**
+     * @return the string literals that an interpolated or concatenated notation starts with, as one text.
+     */
+    private static String leadingText(List<? extends J> parts) {
+        StringBuilder text = new StringBuilder();
+        for (J part : parts) {
+            if (!isText(part)) {
+                break;
+            }
+            text.append(((J.Literal) part).getValue());
+        }
+        return text.toString();
+    }
+
+    private static boolean isText(J part) {
+        return part instanceof J.Literal && ((J.Literal) part).getValue() instanceof String;
+    }
+
+    private static List<Expression> operands(Expression expression) {
+        if (!(expression instanceof J.Binary) || ((J.Binary) expression).getOperator() != J.Binary.Type.Addition) {
+            return singletonList(expression);
+        }
+        List<Expression> operands = new ArrayList<>(operands(((J.Binary) expression).getLeft()));
+        operands.add(((J.Binary) expression).getRight());
+        return operands;
+    }
+
+    private static Expression mapCoordinates(Expression concatenation, UnaryOperator<Dependency> change) {
+        String coordinates = requireNonNull(concatenationStart(concatenation));
+        Dependency dep = DependencyNotation.parse(coordinates);
+        // Without a colon after it, the artifact can continue in the next operand, like "group:artifact_" + scalaVersion
+        if (dep == null || versionStart(coordinates) < 0) {
+            return concatenation;
+        }
+        List<Expression> operands = operands(concatenation);
+        String updated = DependencyNotation.toStringNotation(change.apply(dep)) + (coordinates.endsWith(":") ? ":" : "");
+        return withStart(concatenation, operands.size() - 1,
+                ChangeStringLiteral.withStringValue((J.Literal) operands.get(0), updated));
+    }
+
+    private static Expression withConcatenatedVersion(Expression concatenation, String newVersion) {
+        List<Expression> operands = operands(concatenation);
+        List<J> updated = withVersion(new ArrayList<>(operands), newVersion);
+        String start = updated == null ? null : (String) ((J.Literal) updated.get(0)).getValue();
+        // Text that was in single quotes could start to interpolate in the double quotes it is moved into
+        if (start == null || start.contains("$") ||
+                operands.subList(1, operands.size() - updated.size() + 1).stream().anyMatch(GradleDependency::nestsVersionEnd)) {
+            return concatenation;
+        }
+        return withStart(concatenation, updated.size() - 1,
+                ChangeStringLiteral.withStringValue((J.Literal) operands.get(0), start));
+    }
+
+    /**
+     * @return true when an operand like {@code "$version:$classifier"} holds more than (part of) the version.
+     */
+    private static boolean nestsVersionEnd(Expression operand) {
+        return (operand instanceof G.GString || operand instanceof K.StringTemplate || operand instanceof J.Parentheses) &&
+                new JavaVisitor<AtomicBoolean>() {
+                    @Override
+                    public J visitLiteral(J.Literal literal, AtomicBoolean found) {
+                        if (literal.getValue() instanceof String && versionEnd((String) literal.getValue()) >= 0) {
+                            found.set(true);
+                        }
+                        return literal;
+                    }
+                }.reduce(operand, new AtomicBoolean()).get();
+    }
+
+    /**
+     * Replaces all but the last {@code remaining} operands of a concatenation.
+     */
+    private static Expression withStart(Expression concatenation, int remaining, J.Literal start) {
+        if (remaining == 0) {
+            return start.withPrefix(concatenation.getPrefix()).withMarkers(concatenation.getMarkers());
+        }
+        J.Binary binary = (J.Binary) concatenation;
+        return binary.withLeft(withStart(binary.getLeft(), remaining - 1, start));
     }
 
     private static int versionStart(String notation) {
@@ -1677,10 +1762,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
             Dependency dependency = null;
             Expression argument = methodInvocation.getArguments().get(0);
-            if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || argument instanceof K.StringTemplate) {
+            if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || argument instanceof K.StringTemplate || argument instanceof J.Binary) {
                 dependency = parseDependency(methodInvocation.getArguments());
-            } else if (argument instanceof J.Binary && ((J.Binary) argument).getLeft() instanceof J.Literal) {
-                dependency = parseDependency(singletonList(((J.Binary) argument).getLeft()));
             } else if (argument instanceof J.MethodInvocation) {
                 J.MethodInvocation helper = (J.MethodInvocation) argument;
                 if ("platform".equals(helper.getSimpleName()) ||
@@ -1841,6 +1924,11 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 if (!strings.isEmpty() && strings.get(0) instanceof J.Literal && ((J.Literal) strings.get(0)).getValue() != null) {
                     return DependencyNotation.parse((String) ((J.Literal) strings.get(0)).getValue());
                 }
+            } else if (argument instanceof J.Binary) {
+                String start = concatenationStart(argument);
+                // The artifact's name could continue in the next operand
+                return start != null && versionStart(start) < 0 && ((J.Binary) argument).getLeft() instanceof J.Binary ?
+                        null : DependencyNotation.parse(start);
             }
 
             return null;

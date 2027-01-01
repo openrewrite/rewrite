@@ -892,7 +892,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             return null;
         }
         Expression notation = ((G.MapEntry) tree).getValue();
-        if (!(notation instanceof G.GString) &&
+        if (!(notation instanceof G.GString) && !(notation instanceof J.Binary) &&
             !(notation instanceof J.Literal && ((J.Literal) notation).getValue() instanceof String)) {
             return null;
         }

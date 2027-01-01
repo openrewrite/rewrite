@@ -51,6 +51,41 @@ class ChangeDependencyTest implements RewriteTest {
     }
 
     @Test
+    void changeConcatenatedVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              ext.langVersion = '2.6'
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'commons-lang:commons-lang:' + langVersion
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              ext.langVersion = '3.12.0'
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'org.apache.commons:commons-lang3:' + langVersion
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependency("org.springframework.cloud", "spring-cloud-starter-aws-secrets-manager-config",

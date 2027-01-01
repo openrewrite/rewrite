@@ -227,6 +227,11 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                         .artifactId(artifactPattern)
                                                         .get(getCursor())
                                                         .ifPresent(it -> {
+                                                            Expression notation = m1.getArguments().get(0);
+                                                            if (notation instanceof J.Binary && ((J.Binary) notation).getLeft() instanceof J.Binary) {
+                                                                // What is concatenated after the version can be a classifier, which `requested` lacks
+                                                                return;
+                                                            }
                                                             Dependency requested = it.getResolvedDependency().getRequested();
                                                             declared.add(new DeclaredDependency(it.getConfigurationName(), requested.getGav().asGroupArtifact(),
                                                                     requested.getVersion(), requested.getClassifier(), requested.getType(), it.isPlatform(), m1));
