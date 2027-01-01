@@ -28,6 +28,7 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Javadoc;
+import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -89,6 +90,7 @@ public class UseStaticImport extends Recipe {
                         // Java allows no unqualified call of a method named `yield`
                         "yield".equals(m.getSimpleName()) ||
                         !isImportable(m.getMethodType().getDeclaringType(), getCursor()) ||
+                        isTopLevelClassOfFile(m.getMethodType().getDeclaringType(), getCursor()) ||
                         hidesWildcardImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor())) {
                     return m;
                 }
@@ -137,6 +139,15 @@ public class UseStaticImport extends Recipe {
             }
         }
         return true;
+    }
+
+    /**
+     * `AddImport` adds no import of a member of a class that the file itself declares.
+     */
+    private static boolean isTopLevelClassOfFile(JavaType.FullyQualified type, Cursor cursor) {
+        JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
+        return cu != null && cu.getClasses().stream()
+                .anyMatch(c -> TypeUtils.isOfClassType(c.getType(), type.getFullyQualifiedName()));
     }
 
     private static boolean hasConflictingImport(String typeName, String methodName, Cursor cursor) {
