@@ -1353,8 +1353,6 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
 
     @Override
     public J visitPrimitiveType(PrimitiveTypeTree node, Space fmt) {
-        cursor(endPos(node));
-
         JavaType.Primitive primitiveType;
         switch (node.getPrimitiveTypeKind()) {
             case BOOLEAN:
@@ -1388,6 +1386,8 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
                 throw new IllegalArgumentException("Unknown primitive type " + node.getPrimitiveTypeKind());
         }
 
+        // javac ends the keyword of an annotated varargs type, as in `int @A ... i`, after the annotations
+        cursor(((JCTree) node).getStartPosition() + primitiveType.getKeyword().length());
         return new J.Primitive(randomId(), fmt, Markers.EMPTY, primitiveType);
     }
 
