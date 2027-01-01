@@ -224,4 +224,49 @@ class NormalizeTabsOrSpacesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void spacesToTabsKeepsCommentTextAndDepth() {
+        rewriteRun(
+          tabsAndIndents(style -> style.withUseTabCharacter(true)),
+          kotlin(
+            """
+              class Test {
+              \t/*
+              \t *
+                  Four spaces
+                      Eight spaces
+              \t */
+                  fun test() {
+                      if (true) {
+                          if (true) {
+                              if (true) {
+                                  println()
+                              }
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              class Test {
+              \t/*
+              \t *
+              \tFour spaces
+              \t\tEight spaces
+              \t */
+              \tfun test() {
+              \t\tif (true) {
+              \t\t\tif (true) {
+              \t\t\t\tif (true) {
+              \t\t\t\t\tprintln()
+              \t\t\t\t}
+              \t\t\t}
+              \t\t}
+              \t}
+              }
+              """
+          )
+        );
+    }
 }

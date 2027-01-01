@@ -91,4 +91,39 @@ class ImplicitParameterInLambdaTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void noChangeWhenDestructured() {
+        rewriteRun(
+          kotlin(
+            """
+              val first: (Pair<Int, Int>) -> Int = { (it, _) -> it }
+              val only: (Pair<Int, Int>) -> Int = { (it) -> it }
+              """
+          )
+        );
+    }
+
+    @Test
+    void noChangeWhenOverloadTakesNoParameter() {
+        rewriteRun(
+          kotlin(
+            """
+              class A {
+                  fun f(a: () -> Int) = a()
+                  fun f(a: (Int) -> Int) = a(1)
+              }
+              fun g(a: () -> Int) = a()
+              fun g(a: (Int) -> Int) = a(1)
+              class B {
+                  constructor(a: () -> Int)
+                  constructor(a: (Int) -> Int)
+              }
+              val x = A().f { it -> it + 1 }
+              val z = B { it -> 1 }
+              val y = g({ it -> 1 })
+              """
+          )
+        );
+    }
 }

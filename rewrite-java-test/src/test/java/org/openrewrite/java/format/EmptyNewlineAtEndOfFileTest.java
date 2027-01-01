@@ -88,6 +88,30 @@ class EmptyNewlineAtEndOfFileTest implements RewriteTest {
     }
 
     @Test
+    void methodWithBody() {
+        rewriteRun(
+          generalFormat(false),
+          java(
+            """
+              class Test {
+                  int next(int i) {
+                      return i + 1;
+                  }
+              }\
+              """,
+            """
+              class Test {
+                  int next(int i) {
+                      return i + 1;
+                  }
+              }
+              """,
+            SourceSpec::noTrim
+          )
+        );
+    }
+
+    @Test
     void noComments() {
         rewriteRun(
           generalFormat(false),

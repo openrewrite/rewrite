@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
+import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.tree.Expression;
@@ -58,7 +59,8 @@ public class SimplifySingleElementAnnotation extends Recipe {
             J.Annotation an = super.visitAnnotation(annotation, executionContext);
             if (an.getArguments() != null &&
                     an.getArguments().size() == 1 &&
-                    (scope == null || an.equals(scope))) {
+                    (scope == null || an.equals(scope)) &&
+                    isJava()) {
                 return an.withArguments(ListUtils.mapFirst(an.getArguments(), v -> {
                     if (v instanceof J.Assignment &&
                             ((J.Assignment) v).getVariable() instanceof J.Identifier &&
@@ -77,6 +79,15 @@ public class SimplifySingleElementAnnotation extends Recipe {
                 }));
             }
             return an;
+        }
+
+        /**
+         * The shorthand is Java's. Kotlin gives an unnamed argument to the annotation's first parameter, which need
+         * not be `value`, and takes no array there for an array element of a Java annotation.
+         */
+        private boolean isJava() {
+            SourceFile sourceFile = getCursor().firstEnclosing(SourceFile.class);
+            return sourceFile == null || sourceFile instanceof J.CompilationUnit;
         }
     }
 }
