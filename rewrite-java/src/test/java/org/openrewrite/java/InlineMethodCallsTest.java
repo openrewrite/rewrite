@@ -2474,4 +2474,150 @@ class InlineMethodCallsTest implements RewriteTest {
     private static String instanceName(String methodPattern) {
         return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
     }
+
+    @Test
+    void argumentWithSideEffectIsNotMovedBehindCall() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Marker get(String, Marker)",
+              "Marker.get(name).withParent(parent)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Marker {
+                  final String name;
+                  Marker parent;
+
+                  Marker(String name) {
+                      this.name = name;
+                  }
+
+                  static Marker get(String name) {
+                      return new Marker(name);
+                  }
+
+                  @Deprecated
+                  static Marker get(String name, Marker parent) {
+                      return get(name).withParent(parent);
+                  }
+
+                  Marker withParent(Marker parent) {
+                      this.parent = parent;
+                      return this;
+                  }
+
+                  static String nextName() {
+                      return "next";
+                  }
+
+                  static void usage(Marker parent) {
+                      Marker.get("a", get("b"));
+                      Marker.get("a", parent);
+                      Marker.get(nextName(), parent);
+                  }
+              }
+              """,
+            """
+              class Marker {
+                  final String name;
+                  Marker parent;
+
+                  Marker(String name) {
+                      this.name = name;
+                  }
+
+                  static Marker get(String name) {
+                      return new Marker(name);
+                  }
+
+                  @Deprecated
+                  static Marker get(String name, Marker parent) {
+                      return get(name).withParent(parent);
+                  }
+
+                  Marker withParent(Marker parent) {
+                      this.parent = parent;
+                      return this;
+                  }
+
+                  static String nextName() {
+                      return "next";
+                  }
+
+                  static void usage(Marker parent) {
+                      Marker.get("a", get("b"));
+                      Marker.get("a").withParent(parent);
+                      Marker.get(nextName()).withParent(parent);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentsWithSideEffectsAreNotSwapped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "this.replacement(second, first)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  int count;
+
+                  int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  void old(int first, int second) {
+                      this.replacement(second, first);
+                  }
+
+                  void replacement(int second, int first) {
+                  }
+
+                  void usage() {
+                      old(next(), next());
+                      old(count, next());
+                      old(next(), 1);
+                      old(1, 2);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  int count;
+
+                  int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  void old(int first, int second) {
+                      this.replacement(second, first);
+                  }
+
+                  void replacement(int second, int first) {
+                  }
+
+                  void usage() {
+                      old(next(), next());
+                      old(count, next());
+                      replacement(1, next());
+                      replacement(2, 1);
+                  }
+              }
+              """
+          )
+        );
+    }
 }
