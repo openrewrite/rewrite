@@ -412,7 +412,7 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
         for (Token token : tokens) {
             boolean glued = previous != null &&
                             previous.getStopIndex() + 1 == token.getStartIndex() &&
-                            (previous.getType() == DockerLexer.EQUALS || token.getType() == DockerLexer.EQUALS);
+                            (isPathPunctuation(previous) || isPathPunctuation(token));
             if (!glued) {
                 if (previous != null) {
                     arguments.add(new Docker.Argument(randomId(), argPrefix, Markers.EMPTY, contents));
@@ -434,6 +434,18 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
             sources.set(0, sources.get(0).withPrefix(Space.EMPTY));
         }
         return new Docker.CopyShellForm(randomId(), shellFormPrefix, Markers.EMPTY, sources, destination);
+    }
+
+    private static boolean isPathPunctuation(Token token) {
+        switch (token.getType()) {
+            case DockerLexer.EQUALS:
+            case DockerLexer.LBRACKET:
+            case DockerLexer.RBRACKET:
+            case DockerLexer.COMMA:
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**
