@@ -362,7 +362,7 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                         Markers.EMPTY
                 ),
                 type == J.Case.Type.Rule ?
-                        padRight(convert(node.getBody()), statementDelim(node.getBody())) :
+                        padRight(convert(node.getBody()), caseBodyDelim(node.getBody())) :
                         null
         );
     }
@@ -2033,6 +2033,13 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
         }
 
         return JContainer.build(typeArgPrefix, params, Markers.EMPTY);
+    }
+
+    /**
+     * Any expression can be the body of a switch expression's rule, also one that isn't a statement on its own.
+     */
+    private Space caseBodyDelim(Tree body) {
+        return body instanceof JCExpression && !(body instanceof JCErroneous) ? sourceBefore(";") : statementDelim(body);
     }
 
     private Space statementDelim(@Nullable Tree t) {
