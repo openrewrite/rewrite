@@ -158,9 +158,8 @@ ENV_VAR : ('$' '{' [A-Z_][A-Z0-9_]* ( ':-' | ':+' | ':' )? ~[}]* '}' | '$' [A-Z_
 SPECIAL_VAR : '$' [!$?#@*0-9] { atLineStart = false; };
 
 // Command substitution $(command) or $((arithmetic))
-// Handles nested parentheses by counting them
-COMMAND_SUBST : '$(' ( COMMAND_SUBST | ~[()] | '(' COMMAND_SUBST_INNER* ')' )* ')' { atLineStart = false; };
-fragment COMMAND_SUBST_INNER : COMMAND_SUBST | ~[()];
+COMMAND_SUBST : '$' PARENTHESIZED { atLineStart = false; };
+fragment PARENTHESIZED : '(' ( ~[()] | PARENTHESIZED )* ')';
 
 // Backtick command substitution `command`
 // First char after backtick must NOT be whitespace/newline (which would be line continuation)
