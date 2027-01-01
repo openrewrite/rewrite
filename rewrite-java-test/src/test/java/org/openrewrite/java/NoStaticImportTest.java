@@ -83,6 +83,40 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void methodOfNestedTypeInTheSamePackage() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("p.Outer.Nested from()")),
+          java(
+            """
+              package p;
+              public class Outer {
+                  public static class Nested {
+                      public static Nested from() {
+                          return new Nested();
+                      }
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+              import static p.Outer.Nested.from;
+              class Test {
+                  Object o = from();
+              }
+              """,
+            """
+              package p;
+              class Test {
+                  Object o = Outer.Nested.from();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeLocalImports() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
