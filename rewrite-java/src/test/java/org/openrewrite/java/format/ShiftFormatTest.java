@@ -186,6 +186,66 @@ class ShiftFormatTest implements RewriteTest {
         }
 
         @Test
+        void shiftLeftKeepsAlignmentOfLinesWithLittleIndent() {
+            rewriteRun(
+              spec -> shiftMethods(spec, -1),
+              java(
+                """
+                  class Test {
+                          String s() {
+                              return \"""
+                    first
+                      second
+                    \""";
+                          }
+                  }
+                  """,
+                """
+                  class Test {
+                      String s() {
+                          return \"""
+                  first
+                    second
+                  \""";
+                      }
+                  }
+                  """,
+                keepsTextBlockValues()
+              )
+            );
+        }
+
+        @Test
+        void shiftLeftKeepsAlignmentOfTabsAndSpaces() {
+            rewriteRun(
+              spec -> shiftMethods(spec, -1),
+              java(
+                """
+                  class Test {
+                          String s() {
+                              return \"""
+                  \tfirst
+                      second
+                  \t\""";
+                          }
+                  }
+                  """,
+                """
+                  class Test {
+                      String s() {
+                          return \"""
+                  \tfirst
+                      second
+                  \t\""";
+                      }
+                  }
+                  """,
+                keepsTextBlockValues()
+              )
+            );
+        }
+
+        @Test
         void whitespaceOnlyLinesDoNotSetTheLeftColumn() {
             rewriteRun(
               spec -> shiftMethods(spec, 1),
