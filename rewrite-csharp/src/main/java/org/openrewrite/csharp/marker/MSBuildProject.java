@@ -89,6 +89,21 @@ public class MSBuildProject implements Marker, Heavyweight, Serializable, RpcCod
     @Builder.Default
     List<TargetFramework> targetFrameworks = emptyList();
 
+    /**
+     * The path, relative to the repository, of the global.json that applies to the project, if any.
+     */
+    @With
+    @Nullable
+    String globalJsonPath;
+
+    /**
+     * The content of that global.json when the project was parsed, so that MSBuild can resolve the project's
+     * SDKs (its msbuild-sdks) where only the LST is available.
+     */
+    @With
+    @Nullable
+    String globalJson;
+
     @Override
     public void rpcSend(MSBuildProject after, RpcSendQueue q) {
         q.getAndSend(after, Marker::getId);
@@ -104,6 +119,8 @@ public class MSBuildProject implements Marker, Heavyweight, Serializable, RpcCod
         q.getAndSendList(after, MSBuildProject::getTargetFrameworks,
                 TargetFramework::getTargetFramework,
                 tf -> tf.rpcSend(tf, q));
+        q.getAndSend(after, MSBuildProject::getGlobalJsonPath);
+        q.getAndSend(after, MSBuildProject::getGlobalJson);
     }
 
     @Override
@@ -129,7 +146,9 @@ public class MSBuildProject implements Marker, Heavyweight, Serializable, RpcCod
                 .withPackageSources(q.receiveList(before.packageSources,
                         ps -> ps.rpcReceive(ps, q)))
                 .withTargetFrameworks(q.receiveList(before.targetFrameworks,
-                        tf -> tf.rpcReceive(tf, q)));
+                        tf -> tf.rpcReceive(tf, q)))
+                .withGlobalJsonPath(q.receive(before.globalJsonPath))
+                .withGlobalJson(q.receive(before.globalJson));
     }
 
     /**

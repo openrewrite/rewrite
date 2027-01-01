@@ -52,6 +52,7 @@ class DependencyPluginGoalResolveSourcesTest implements RewriteTest {
                                 <executions>
                                     <execution>
                                         <goals>
+                                            <goal>resolve</goal>
                                             <goal>sources</goal>
                                         </goals>
                                     </execution>
@@ -77,6 +78,7 @@ class DependencyPluginGoalResolveSourcesTest implements RewriteTest {
                                 <executions>
                                     <execution>
                                         <goals>
+                                            <goal>resolve</goal>
                                             <goal>resolve-sources</goal>
                                         </goals>
                                     </execution>
@@ -90,6 +92,38 @@ class DependencyPluginGoalResolveSourcesTest implements RewriteTest {
         );
     }
 
+
+    @Test
+    void leavesSameArtifactIdFromAnotherGroupUnchanged() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo</artifactId>
+                  <version>1</version>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>com.example</groupId>
+                              <artifactId>maven-dependency-plugin</artifactId>
+                              <version>3.8.0</version>
+                              <executions>
+                                  <execution>
+                                      <goals>
+                                          <goal>sources</goal>
+                                      </goals>
+                                  </execution>
+                              </executions>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """
+          )
+        );
+    }
 
     @Test
     void managedDependencyVersion() {

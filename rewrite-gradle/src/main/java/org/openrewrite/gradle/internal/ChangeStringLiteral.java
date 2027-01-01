@@ -17,6 +17,8 @@ package org.openrewrite.gradle.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Incubating;
+import org.openrewrite.groovy.internal.Delimiter;
+import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -52,6 +54,20 @@ public class ChangeStringLiteral {
         }
         String[] delimiters = delimitersOf(l.getValueSource(), oldValue);
         return l.withValue(newValue).withValueSource(delimiters[0] + newValue + delimiters[1]);
+    }
+
+    /**
+     * Turns a {@link G.GString} with only {@code text} left into the literal that the Groovy parser creates for it.
+     * The markers are kept because one of them omits the parentheses around an argument.
+     */
+    public static J.Literal withoutInterpolation(G.GString gString, J.Literal text) {
+        Delimiter delimiter = Delimiter.of(gString.getDelimiter());
+        if (delimiter == null) {
+            delimiter = Delimiter.DOUBLE_QUOTE_STRING;
+        }
+        return text.withValueSource(delimiter.open + text.getValueSource() + delimiter.close)
+                .withPrefix(gString.getPrefix())
+                .withMarkers(gString.getMarkers());
     }
 
     /**

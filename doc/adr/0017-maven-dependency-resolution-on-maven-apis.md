@@ -48,8 +48,10 @@ rewrite keeps only what it must own.
     sends anonymously first and with credentials once a repository answers with a 4xx, and also when it does not
     answer at all. A host that showed it needs credentials gets them first for the rest of the run, so it costs one
     extra request per host, not per artifact.
-  - `MavenPomCache` keeps POM bytes, parsed POMs and metadata between runs. Resolution writes to a private scratch
-    local repository, never to `~/.m2`.
+  - `MavenPomCache` keeps POM bytes, parsed POMs and metadata between runs. Resolution never writes files,
+    because it also runs inside recipes. `RepositoryFiles` reads POMs and metadata into memory over Maven
+    Resolver's transports, and the session's local repository rejects writes. Maven's version resolvers can only
+    read metadata from a file, so `MetadataVersionResolver` applies their rules to the metadata in `MavenPomCache`.
   - `EffectivePomMapper` and `DependencyGraphMapper` project Maven's results into `ResolvedPom` and
     `ResolvedDependency`, whose shape and serialized form are unchanged.
 - **Resolution lives in `rewrite-maven`, behind its own classloader.** `org.openrewrite.maven.internal.resolution`

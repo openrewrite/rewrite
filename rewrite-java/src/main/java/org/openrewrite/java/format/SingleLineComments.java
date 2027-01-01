@@ -18,13 +18,23 @@ package org.openrewrite.java.format;
 import lombok.Getter;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
+import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TextComment;
 
+import java.util.regex.Pattern;
+
 public class SingleLineComments extends Recipe {
+
+    /**
+     * What Go's tools read as an instruction, such as {@code //go:build linux}, and only without a space before it.
+     * This is the rule of {@code isDirective} in Go's {@code go/ast}.
+     */
+    private static final Pattern GO_DIRECTIVE = Pattern.compile("(line|extern|export) |[a-z0-9]+:[a-z0-9]");
+
     @Getter
     final String displayName = "Single line comments begin with a whitespace";
 
@@ -40,12 +50,27 @@ public class SingleLineComments extends Recipe {
                     if (!c.isMultiline()) {
                         TextComment tc = (TextComment) c;
                         String commentText = tc.getText();
-                        if (!commentText.isEmpty() && !commentText.startsWith(" ")) {
+                        if (!commentText.isEmpty() && !commentText.startsWith(" ") && !isReadByTools(commentText)) {
                             return tc.withText(" " + commentText);
                         }
                     }
                     return c;
                 }));
+            }
+
+            /**
+             * Some comments mean something only without the space. {@code ///} starts a Markdown documentation
+             * comment in Java and a directive in TypeScript, and {@code //> using} is a directive of Scala CLI.
+             */
+            private boolean isReadByTools(String commentText) {
+                return commentText.startsWith("/") ||
+                       commentText.startsWith("> using ") ||
+                       GO_DIRECTIVE.matcher(commentText).lookingAt() && isGoSource();
+            }
+
+            private boolean isGoSource() {
+                SourceFile sourceFile = getCursor().firstEnclosing(SourceFile.class);
+                return sourceFile != null && sourceFile.getSourcePath().toString().endsWith(".go");
             }
         };
     }

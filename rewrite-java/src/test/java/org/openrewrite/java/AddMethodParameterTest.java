@@ -317,14 +317,14 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public interface A {
                 int count(Sheep flock);
             }
             """,
             """
             package foo;
-            
+
             public interface A {
                 int count(Sheep flock, Wolf wolf);
             }
@@ -333,7 +333,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Sheep {
                 public int size() {
                     return 0;
@@ -344,7 +344,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Wolf {
             }
             """
@@ -352,7 +352,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Sleep implements A {
                 @Override
                 public int count(Sheep flock) {
@@ -362,7 +362,7 @@ class AddMethodParameterTest implements RewriteTest {
             """,
             """
             package foo;
-            
+
             public class Sleep implements A {
                 @Override
                 public int count(Sheep flock, Wolf wolf) {
@@ -374,7 +374,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Awake implements A {
                 @Override
                 public int count(Sheep flock) {
@@ -384,7 +384,7 @@ class AddMethodParameterTest implements RewriteTest {
             """,
             """
             package foo;
-            
+
             public class Awake implements A {
                 @Override
                 public int count(Sheep flock, Wolf wolf) {
@@ -428,6 +428,243 @@ class AddMethodParameterTest implements RewriteTest {
                   .containsExactly("int", "java.util.regex.Pattern");
                 assertThat(bar.getName().getType()).isSameAs(methodType);
             })
+          )
+        );
+    }
+
+    @Test
+    void beforeVarargsParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String s, String... rest) {
+                  }
+
+                  public void bar(String... rest) {
+                  }
+
+                  public void bar(long l, String[]... rest) {
+                  }
+
+                  public void bar(char c, final @Deprecated String... rest) {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String s, int i, String... rest) {
+                  }
+
+                  public void bar(int i, String... rest) {
+                  }
+
+                  public void bar(long l, int i, String[]... rest) {
+                  }
+
+                  public void bar(char c, int i, final @Deprecated String... rest) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void afterArrayParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String[] rest) {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String[] rest, int i) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepReadingFieldWithNameOfParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo bar(..)", "int", "name", null)),
+          java(
+            """
+              package other;
+
+              public class Constants {
+                  public static final int name = 1;
+              }
+              """
+          ),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  int name;
+
+                  int bar() {
+                      name++;
+                      Runnable lambda = () -> System.out.println(name);
+                      Runnable anonymous = new Runnable() {
+                          public void run() {
+                              System.out.println(name);
+                          }
+                      };
+                      Object hasItsOwn = new Object() {
+                          int name = 3;
+
+                          public String toString() {
+                              return "" + name;
+                          }
+                      };
+                      return this.name + name;
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  int name;
+
+                  int bar(int name) {
+                      this.name++;
+                      Runnable lambda = () -> System.out.println(this.name);
+                      Runnable anonymous = new Runnable() {
+                          public void run() {
+                              System.out.println(Foo.this.name);
+                          }
+                      };
+                      Object hasItsOwn = new Object() {
+                          int name = 3;
+
+                          public String toString() {
+                              return "" + name;
+                          }
+                      };
+                      return this.name + this.name;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepReadingStaticFieldWithNameOfParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.* bar(..)", "int", "name", null)),
+          java(
+            """
+              package other;
+
+              public class Constants {
+                  public static final int name = 1;
+              }
+              """
+          ),
+          java(
+            """
+              package foo;
+
+              class Foo {
+                  static int name;
+
+                  static int bar() {
+                      return name;
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              class Foo {
+                  static int name;
+
+                  static int bar(int name) {
+                      return Foo.name;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package foo;
+
+              import static other.Constants.name;
+
+              class Imported {
+                  int bar() {
+                      return name;
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              import other.Constants;
+
+              import static other.Constants.name;
+
+              class Imported {
+                  int bar(int name) {
+                      return Constants.name;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void variableWithNameOfParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo bar(..)", "int", "name", null)),
+          java(
+            """
+              package foo;
+
+              import java.util.List;
+              import java.util.function.Function;
+
+              public class Foo {
+                  void bar() {
+                      int name = 1;
+                  }
+
+                  void bar(List<String> names) {
+                      for (String name : names) {
+                      }
+                  }
+
+                  void bar(Function<String, String> f) {
+                      bar((String name) -> name);
+                  }
+
+                  void bar(Object o) {
+                      if (o instanceof String name) {
+                      }
+                  }
+              }
+              """
           )
         );
     }

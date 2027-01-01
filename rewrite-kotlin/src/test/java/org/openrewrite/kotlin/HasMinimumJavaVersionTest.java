@@ -36,12 +36,12 @@ class HasMinimumJavaVersionTest implements RewriteTest {
           spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
           kotlin(
             "class A",
-            "/*~~(Java version 17)~~>*/class A",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class A",
             spec -> spec.markers(javaVersion(17))
           ),
           kotlin(
             "class B",
-            "/*~~(Java version 17)~~>*/class B",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class B",
             spec -> spec.markers(javaVersion(17))
           )
         );
@@ -53,12 +53,12 @@ class HasMinimumJavaVersionTest implements RewriteTest {
           spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
           java(
             "class A {}",
-            "/*~~(Java version 17)~~>*/class A {}",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class A {}",
             spec -> spec.markers(javaVersion(17))
           ),
           kotlin(
             "class B",
-            "/*~~(Java version 17)~~>*/class B",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class B",
             spec -> spec.markers(javaVersion(17))
           )
         );
@@ -89,7 +89,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
           ),
           kotlin(
             "class B",
-            "/*~~(Java version 11)~~>*/class B",
+            "/*~~(The oldest Java version in this repository is 11.)~~>*/class B",
             spec -> spec.markers(javaVersion(11))
           )
         );

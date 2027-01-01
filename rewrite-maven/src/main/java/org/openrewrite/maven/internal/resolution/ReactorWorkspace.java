@@ -43,7 +43,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -130,16 +129,10 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     }
 
     /**
-     * Frees the cached models and deletes the files they were read from. Call it only once no build uses this
-     * workspace. {@link #servedSamePoms} does not need them.
+     * Frees the cached models. Call it only once no build uses this workspace. {@link #servedSamePoms} does not need
+     * them.
      */
     public synchronized void releaseModels() {
-        for (Model model : modelCache.values()) {
-            if (model.getPomFile() != null) {
-                //noinspection ResultOfMethodCallIgnored
-                model.getPomFile().delete();
-            }
-        }
         modelCache.clear();
     }
 
@@ -358,14 +351,13 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
                 }
                 source.setModelId(EffectivePomMapper.rawId(model));
                 source.setLocation(path.toString());
-                // The model builder reads a workspace parent from model.getPomFile(), so the XML needs a real file.
-                // The model cache writes it once per workspace and epoch.
-                model.setPomFile(materialize(bytes));
             } else {
-                // A Pom.builder() pom has no XML. Convert it, then print it to a file for the same reason.
+                // A Pom.builder() pom has no XML
                 model = new PomToModelConverter().convert(pom);
-                model.setPomFile(materialize(printModel(model)));
             }
+            // The model builder requires a workspace parent to have a file, but never reads it. The file must not
+            // exist, or the result would depend on whether the project is checked out here.
+            model.setPomFile(new File(path + ".in-memory"));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -373,13 +365,6 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
         // the next resolution to the repository.
         modelCache.put(path, model);
         return model == null ? null : model.clone();
-    }
-
-    private static File materialize(byte[] bytes) throws IOException {
-        File file = Files.createTempFile("rewrite-reactor-", ".pom.xml").toFile();
-        file.deleteOnExit();
-        Files.write(file.toPath(), bytes);
-        return file;
     }
 
     private static byte[] printModel(Model model) throws IOException {

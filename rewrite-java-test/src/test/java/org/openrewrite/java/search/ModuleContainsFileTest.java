@@ -36,14 +36,14 @@ class ModuleContainsFileTest implements RewriteTest {
                   class A {}
                   """,
                 """
-                  /*~~(Module contains file matching pattern: **/application.properties)~~>*/class A {}
+                  /*~~(This module contains a file that matches `**/application.properties`.)~~>*/class A {}
                   """
               )
             ),
             srcMainResources(
               text(
                 "app.name=test",
-                "~~(Module contains file matching pattern: **/application.properties)~~>app.name=test",
+                "~~(This module contains a file that matches `**/application.properties`.)~~>app.name=test",
                 spec -> spec.path("application.properties")
               )
             )
@@ -87,14 +87,14 @@ class ModuleContainsFileTest implements RewriteTest {
                   class A {}
                   """,
                 """
-                  /*~~(Module contains file matching pattern: **/config.yml)~~>*/class A {}
+                  /*~~(This module contains a file that matches `**/config.yml`.)~~>*/class A {}
                   """
               )
             ),
             srcMainResources(
               text(
                 "key: value",
-                "~~(Module contains file matching pattern: **/config.yml)~~>key: value",
+                "~~(This module contains a file that matches `**/config.yml`.)~~>key: value",
                 spec -> spec.path("config.yml")
               )
             )
@@ -106,14 +106,14 @@ class ModuleContainsFileTest implements RewriteTest {
                   class B {}
                   """,
                 """
-                  /*~~(Module contains file matching pattern: **/config.yml)~~>*/class B {}
+                  /*~~(This module contains a file that matches `**/config.yml`.)~~>*/class B {}
                   """
               )
             ),
             srcMainResources(
               text(
                 "other: value",
-                "~~(Module contains file matching pattern: **/config.yml)~~>other: value",
+                "~~(This module contains a file that matches `**/config.yml`.)~~>other: value",
                 spec -> spec.path("config.yml")
               )
             )
@@ -141,14 +141,14 @@ class ModuleContainsFileTest implements RewriteTest {
                   class A {}
                   """,
                 """
-                  /*~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>*/class A {}
+                  /*~~(This module contains a file that matches `**/application.properties` or `**/application.yml`.)~~>*/class A {}
                   """
               )
             ),
             srcMainResources(
               text(
                 "app.name=test",
-                "~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>app.name=test",
+                "~~(This module contains a file that matches `**/application.properties` or `**/application.yml`.)~~>app.name=test",
                 spec -> spec.path("application.properties")
               )
             )
@@ -160,14 +160,14 @@ class ModuleContainsFileTest implements RewriteTest {
                   class B {}
                   """,
                 """
-                  /*~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>*/class B {}
+                  /*~~(This module contains a file that matches `**/application.properties` or `**/application.yml`.)~~>*/class B {}
                   """
               )
             ),
             srcMainResources(
               text(
                 "app:\n  name: test",
-                "~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>app:\n  name: test",
+                "~~(This module contains a file that matches `**/application.properties` or `**/application.yml`.)~~>app:\n  name: test",
                 spec -> spec.path("application.yml")
               )
             )
@@ -195,7 +195,7 @@ class ModuleContainsFileTest implements RewriteTest {
                   class A {}
                   """,
                 """
-                  /*~~(Module contains file matching pattern: null)~~>*/class A {}
+                  /*~~(This module contains a file.)~~>*/class A {}
                   """
               )
             )

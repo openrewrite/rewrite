@@ -31,6 +31,7 @@ import org.eclipse.aether.repository.MirrorSelector;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.aether.util.repository.DefaultAuthenticationSelector;
+import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.internal.RawRepositories;
 import org.openrewrite.maven.tree.*;
@@ -71,12 +72,22 @@ public class ResolverSettings {
         return settings instanceof ResolverSettings ? (ResolverSettings) settings : null;
     }
 
-    /** Whether to add the local repository, which is true unless the context turns it off. */
+    MavenPomCache pomCache() {
+        return ctx.getPomCache();
+    }
+
+    /** The repositories from the settings and the context, with their mirrors and credentials. */
+    List<MavenRepository> configuredRepositories() {
+        return requestRepositories(Collections.emptyList(), addLocalRepository(ctx), addCentralRepository(ctx),
+                Collections.emptyMap());
+    }
+
     /** The listener to tell about downloads and repositories that can't be reached. It gets one event at a time. */
     public ResolutionEventListener listener() {
         return repositoryRequests.listener();
     }
 
+    /** Whether to add the local repository, which is true unless the context turns it off. */
     public static boolean addLocalRepository(MavenExecutionContextView ctx) {
         return !Boolean.FALSE.equals(ctx.getAddLocalRepository());
     }

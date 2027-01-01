@@ -2402,19 +2402,19 @@ class RemoveUnusedImportsTest implements RewriteTest {
     void removeImportUsedAsImpliedLambdaParameter() {
         rewriteRun(
           java(
-            """              
+            """
               import java.awt.KeyEventDispatcher;
               import java.awt.event.KeyEvent;
-              
+
               class Test {
                   KeyEventDispatcher foo() {
                       return ked -> true;
                   }
               }
               """,
-            """              
+            """
               import java.awt.KeyEventDispatcher;
-              
+
               class Test {
                   KeyEventDispatcher foo() {
                       return ked -> true;
@@ -2430,10 +2430,10 @@ class RemoveUnusedImportsTest implements RewriteTest {
     void retainImportUsedAsExplicitLambdaParameter() {
         rewriteRun(
           java(
-            """              
+            """
               import java.awt.KeyEventDispatcher;
               import java.awt.event.KeyEvent;
-              
+
               class Test {
                   KeyEventDispatcher foo() {
                       return (KeyEvent ked) -> true;

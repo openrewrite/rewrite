@@ -93,7 +93,7 @@ public class ModuleHasPlugin extends ScanningRecipe<ModuleHasPlugin.Accumulator>
                 }
                 JavaProject jp = maybeJp.get();
                 if (acc.projectsWithDependency.contains(jp)) {
-                    return SearchResult.found(tree, "Module has plugin: " + pluginId);
+                    return SearchResult.found(tree, "This module uses the `" + pluginId + "` plugin.");
                 }
                 return tree;
             }

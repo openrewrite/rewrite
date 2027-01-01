@@ -31,6 +31,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BiFunction;
 
 import static org.openrewrite.Tree.randomId;
@@ -203,7 +204,7 @@ public class ProtoParserVisitor extends Protobuf2ParserBaseVisitor<Proto> {
     @Override
     public Proto.Primitive visitPrimitiveType(Protobuf2Parser.PrimitiveTypeContext ctx) {
         return new Proto.Primitive(randomId(), sourceBefore(ctx.getText()), Markers.EMPTY,
-                Proto.Primitive.Type.valueOf(ctx.getText().toUpperCase()));
+                Proto.Primitive.Type.valueOf(ctx.getText().toUpperCase(Locale.ROOT)));
     }
 
     @Override

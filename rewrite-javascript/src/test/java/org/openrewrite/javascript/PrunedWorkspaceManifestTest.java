@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.Recipe;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static java.util.Collections.singletonList;
@@ -29,6 +31,12 @@ import static java.util.Collections.singletonList;
  * {@code lock/workspace-manifest/pnpm}.
  */
 class PrunedWorkspaceManifestTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     @Test
     void prunedByTheUpdateThatResolves() {

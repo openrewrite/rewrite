@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.RecipeSerializer;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -91,6 +92,44 @@ class Gradle4CompatibilityTest {
         assertThat(requireNonNull(project.getConfiguration("compileClasspath")).getDirectResolved())
           .singleElement().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo("8.56.0"));
         assertThat(roundTripped).isEqualTo(project);
+    }
+
+    @Test
+    void coordinateOfTheRemovedMavenPlugin(@TempDir Path projectDir) throws Exception {
+        // given
+        writeGradle4Build(projectDir, "sample", "include 'renamed'\ninclude 'installed'\ninclude 'nothing'\n", """
+          subprojects {
+              apply plugin: 'java'
+              group = 'com.example'
+              version = '1.0'
+          }
+          project(':renamed') {
+              apply plugin: 'maven'
+              uploadArchives {
+                  repositories.mavenDeployer {
+                      repository(url: 'file:///unused')
+                      pom.artifactId = 'other'
+                  }
+              }
+          }
+          project(':installed') {
+              apply plugin: 'maven'
+              archivesBaseName = 'base'
+          }
+          """);
+        for (String module : new String[]{"renamed", "installed", "nothing"}) {
+            Files.createDirectory(projectDir.resolve(module));
+        }
+
+        // when
+        OpenRewriteModel model = buildModel(projectDir);
+
+        // then
+        assertThat(model.getGradleProjectsByPath().get(":renamed").getPublication())
+          .isEqualTo(new GroupArtifactVersion("com.example", "other", "1.0"));
+        assertThat(model.getGradleProjectsByPath().get(":installed").getPublication())
+          .isEqualTo(new GroupArtifactVersion("com.example", "base", "1.0"));
+        assertThat(model.getGradleProjectsByPath().get(":nothing").getPublication()).isNull();
     }
 
     private static void writeGradle4Build(Path projectDir, String rootProjectName, String settingsBody,

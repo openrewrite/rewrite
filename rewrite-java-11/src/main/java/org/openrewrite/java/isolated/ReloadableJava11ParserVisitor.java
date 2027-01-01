@@ -1078,7 +1078,9 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
                             }
                             return Markers.EMPTY;
                         }), Markers.EMPTY);
-        skip("}");
+        if (node.getInitializers() != null && !node.getInitializers().isEmpty()) {
+            skip("}");
+        }
 
         return new J.NewArray(randomId(), fmt, Markers.EMPTY, typeExpr, dimensions,
                 initializer, typeMapping.type(node));
@@ -2287,7 +2289,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
                     if (!word.get().isEmpty()) {
                         Modifier matching = null;
                         for (Modifier modifier : modifiers.getFlags()) {
-                            if (modifier.name().toLowerCase().equals(word.get())) {
+                            if (modifier.name().toLowerCase(Locale.ROOT).equals(word.get())) {
                                 matching = modifier;
                                 break;
                             }

@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
@@ -43,8 +44,6 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
-
-import static org.openrewrite.gradle.trait.GradleDependency.isDependencyDeclaration;
 
 /**
  * Represents one or more Gradle dependencies declared in a single method invocation.
@@ -138,6 +137,7 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
                 J.MethodInvocation single = m.withMarkers(markers.get())
                         .withArguments(singletonList(argument.getElement()));
                 Optional<GradleDependency> dep = new GradleDependency.Matcher()
+                        .constraints(true)
                         .matcher(matcher)
                         .get(new Cursor(getCursor().getParent(), single));
                 if (dep.isPresent()) {
@@ -162,6 +162,7 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
                     .withMarkers(markers.get());
         } else {
             Optional<GradleDependency> dep = new GradleDependency.Matcher()
+                    .constraints(true)
                     .matcher(matcher)
                     .get(cursor);
             if (dep.isPresent()) {
@@ -176,12 +177,14 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
             for (Expression argument : getTree().getArguments()) {
                 J.MethodInvocation m = getTree().withArguments(singletonList(argument));
                 new GradleDependency.Matcher()
+                        .constraints(true)
                         .matcher(matcher)
                         .get(new Cursor(getCursor().getParent(), m))
                         .ifPresent(consumer);
             }
         } else {
             new GradleDependency.Matcher()
+                    .constraints(true)
                     .matcher(matcher)
                     .get(cursor)
                     .ifPresent(consumer);
@@ -200,11 +203,25 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
         @Nullable
         protected DependencyMatcher matcher;
 
+        protected boolean constraints;
+
+        /**
+         * Whether to also match what a {@code constraints} block declares. Off by default.
+         */
+        public Matcher constraints(boolean constraints) {
+            this.constraints = constraints;
+            return this;
+        }
+
         public Matcher matcher(@Nullable DependencyMatcher matcher) {
             this.matcher = matcher;
             return this;
         }
 
+        /**
+         * Only match dependencies declared in this configuration. In a JVM test suite's {@code dependencies} block,
+         * {@code implementation} declares in the suite's own configuration, such as {@code integrationTestImplementation}.
+         */
         public Matcher configuration(@Nullable String configuration) {
             this.configuration = configuration;
             return this;
@@ -243,12 +260,12 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
 
         @Override
         protected @Nullable GradleMultiDependency test(Cursor cursor) {
-            if (!isDependencyDeclaration(cursor)) {
+            if (!GradleDependency.isDeclaration(cursor, constraints)) {
                 return null;
             }
 
             J.MethodInvocation methodInvocation = cursor.getValue();
-            if (!StringUtils.isBlank(configuration) && !methodInvocation.getSimpleName().equals(configuration)) {
+            if (!StringUtils.isBlank(configuration) && !configuration.equals(DependencyDeclarations.configuration(cursor, methodInvocation.getSimpleName()))) {
                 return null;
             }
 

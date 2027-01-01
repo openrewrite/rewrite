@@ -8,5 +8,7 @@
   "replaces": [],
   "excludes": [],
   "retracts": [],
-  "resolvedDependencies": []
+  "resolvedDependencies": [
+    {"modulePath": "github.com/x/y", "version": "v1.0.0", "moduleHash": null, "goModHash": null, "replacePath": null, "replaceVersion": null}
+  ]
 }

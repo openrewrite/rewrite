@@ -24,7 +24,6 @@ import org.openrewrite.Recipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.gradle.trait.GradleDependency;
-import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.table.DependenciesDeclared;
@@ -94,10 +93,7 @@ public class FindDependency extends Recipe {
                         return gd.getTree();
                     }
                     SourceFile sourceFile = gd.getCursor().firstEnclosing(SourceFile.class);
-                    String projectName = sourceFile == null ? "" : sourceFile.getMarkers()
-                            .findFirst(JavaProject.class)
-                            .map(JavaProject::getProjectName)
-                            .orElse("");
+                    String projectName = sourceFile == null ? "" : ProjectName.of(sourceFile);
                     String sourceSetName = sourceFile == null ? "main" : sourceFile.getMarkers()
                             .findFirst(JavaSourceSet.class)
                             .map(JavaSourceSet::getName)

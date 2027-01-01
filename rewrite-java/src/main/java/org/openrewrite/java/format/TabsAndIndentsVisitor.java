@@ -22,6 +22,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.marker.LineComment;
 import org.openrewrite.java.service.SourcePositionService;
 import org.openrewrite.java.service.Span.ColSpan;
 import org.openrewrite.java.style.IntelliJ;
@@ -525,14 +526,20 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
     @Override
     public J.Literal visitLiteral(J.Literal literal, P p) {
         literal = super.visitLiteral(literal, p);
-        if (TypeUtils.asPrimitive(literal.getType()) == JavaType.Primitive.String) {
+        // The unicode escapes of a literal are recorded by their position in its source, which has to stay the same
+        if (TypeUtils.asPrimitive(literal.getType()) == JavaType.Primitive.String && literal.getUnicodeEscapes() == null) {
             if (literal.getValueSource().startsWith("\"\"\"") && literal.getValueSource().endsWith("\"\"\"")) {
                 JavaSourceFile sourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
+                if (!(sourceFile instanceof J.CompilationUnit)) {
+                    // Only Java strips the common indent, elsewhere it is part of the string
+                    return literal;
+                }
                 SourcePositionService positionService = sourceFile.service(SourcePositionService.class);
-                String content = literal.getValueSource().substring(4);
+                int contentStart = literal.getValueSource().indexOf('\n') + 1;
+                String content = literal.getValueSource().substring(contentStart);
                 String finalContent = content; //TODO remove this assignment together with the next evaluate invocation as it is no longer needed.
                 int currentIndent = evaluate(() -> StringUtils.minCommonIndentLevel(finalContent, style.getTabSize()), StringUtils.minCommonIndentLevel(content));
-                content = StringUtils.trimIndent(content);
+                int commonIndent = StringUtils.minCommonIndentLevel(content);
                 String[] lines = content.split("\n", -1);
                 int indent = getCursor().getNearestMessage("lastIndent", 0);
                 if (evaluate(() -> wrappingStyle.getTextBlocks().getAlignWhenMultiline(), false)) {
@@ -554,12 +561,17 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                     indent += style.getContinuationIndent();
                 }
                 if (currentIndent != indent) {
-                    StringBuilder builder = new StringBuilder().append("\"\"\"");
-                    for (String line : lines) {
-                        builder.append('\n');
-                        if (!line.isEmpty()) {
+                    StringBuilder builder = new StringBuilder(literal.getValueSource().substring(0, contentStart));
+                    for (int i = 0; i < lines.length; i++) {
+                        if (i > 0) {
+                            builder.append('\n');
+                        }
+                        String line = lines[i];
+                        if (line.length() > commonIndent) {
                             shift(builder, indent);
-                            builder.append(line);
+                            builder.append(line, commonIndent, line.length());
+                        } else if (line.endsWith("\r")) {
+                            builder.append('\r');
                         }
                     }
                     // every line moves by the same amount, which leaves the text block's value as it was
@@ -701,6 +713,8 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             }
         } else if (comment instanceof Javadoc.DocComment) {
             final Javadoc.DocComment docComment = (Javadoc.DocComment) comment;
+            // A `/**` comment's later lines align their `*` under the first `*`; `///` lines align with the first `///`.
+            int marginColumn = docComment.getMarkers().findFirst(LineComment.class).isPresent() ? column : column + 1;
             return docComment.withBody(ListUtils.map(docComment.getBody(), (i, jdoc) -> {
                 if(!(jdoc instanceof Javadoc.LineBreak)) {
                     return jdoc;
@@ -712,7 +726,7 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 } else {
                     linebreak = "\n";
                 }
-                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, column + 1)));
+                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, marginColumn)));
             }));
         }
 
@@ -740,14 +754,18 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 text.append(' ');
             }
         } else {
-            int len;
-            if (style.getUseTabCharacter()) {
-                len = text.length() + (shift / tabIndent);
-            } else {
-                len = text.length() + shift;
+            // A tab is several columns wide, and the line break before the indent has to stay
+            int remaining = -shift;
+            while (remaining > 0 && text.length() > 0) {
+                char last = text.charAt(text.length() - 1);
+                if (last != ' ' && last != '\t') {
+                    break;
+                }
+                text.setLength(text.length() - 1);
+                remaining -= last == '\t' ? style.getTabSize() : 1;
             }
-            if (len >= 0 && len < text.length()) {
-                text.delete(len, text.length());
+            for (; remaining < 0; remaining++) {
+                text.append(' ');
             }
         }
     }
@@ -807,28 +825,6 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             return getChainStarterSelect(methodInvocation.getPadding().getSelect());
         }
         return methodInvocation.getPadding().getSelect();
-    }
-
-    private Cursor getChainedMethodCursor(Cursor cursor) {
-        Cursor methodCursor = null;
-        if (cursor.getValue() instanceof J.MethodInvocation) {
-            methodCursor = cursor;
-        } else if (cursor.getValue() instanceof JRightPadded) {
-            if (cursor.getParent() != null && cursor.getParent().getValue() instanceof J.MethodInvocation) {
-                methodCursor = cursor.getParent();
-            }
-        }
-        if (methodCursor == null) {
-            throw new IllegalStateException("Can only calculate the chained method parent for methodInvocation cursors or their RightPadded wrappers.");
-        }
-
-        Cursor parent = methodCursor.getParent(2);
-        while (parent != null && parent.getValue() instanceof J.MethodInvocation) {
-            methodCursor = parent;
-            parent = parent.getParent(2);
-        }
-
-        return methodCursor;
     }
 
 

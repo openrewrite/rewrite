@@ -16,6 +16,7 @@
 import {emptyMarkers, Markers} from "../markers";
 import {SourceFile, Tree} from "../tree";
 import {randomId} from "../uuid";
+import {HTML_OPTIONAL_END_TAGS} from "./html";
 
 /**
  * An XML LST element, mirroring `org.openrewrite.xml.tree.Xml`. Every element keeps the
@@ -68,23 +69,24 @@ export namespace Xml {
     /**
      * What may appear between a tag's start and end, mirroring `org.openrewrite.xml.tree.Content`.
      */
-    export type Content = Tag | CharData | Comment | ProcessingInstruction |
+    export type Content = Tag | CharData | Comment | ProcessingInstruction | DocTypeDecl |
         JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
 
     /**
      * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`.
      */
-    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl |
-        JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
+    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl | JspDeclaration | JspComment;
 
     export interface Document extends SourceFile, Xml {
         readonly kind: typeof Kind.Document
         readonly prolog: Prolog
         /**
-         * Absent from a document without a root element, such as an empty file or one holding only a prolog,
-         * which the Java parser accepts as well.
+         * The top-level content after the prolog, in source order. An XML document has its single root element
+         * here, or nothing when it has none, such as an empty file or one holding only a prolog. An HTML or JSP
+         * page may have several top-level elements, and the text and JSP elements between them. {@link getRoot}
+         * returns the first element.
          */
-        readonly root?: Tag
+        readonly roots: Content[]
         readonly eof: string
     }
 
@@ -280,6 +282,13 @@ export function isComment(xml: Xml): xml is Xml.Comment {
 }
 
 /**
+ * The first top-level element of a document, which in an XML document is its only one.
+ */
+export function getRoot(document: Xml.Document): Xml.Tag | undefined {
+    return document.roots.find((c): c is Xml.Tag => isTag(c));
+}
+
+/**
  * The child tags of a tag, optionally only those with the given name.
  */
 export function getChildren(tag: Xml.Tag, name?: string): Xml.Tag[] {
@@ -298,12 +307,29 @@ export function getValue(tag: Xml.Tag): string | undefined {
         return undefined;
     }
     if (tag.content.length === 1 && isCharData(tag.content[0])) {
-        return tag.content[0].text;
+        const charData = tag.content[0];
+        // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+        return charData.text.startsWith("&") && charData.text.endsWith(";") ? unescapeCharData(charData) : charData.text;
     }
     if (tag.content.every(isCharData)) {
-        return tag.content.map(c => unescapeXml((c as Xml.CharData).text)).join("");
+        // An entity reference is character data of its own, so the whitespace around it is part of the value
+        let value = "";
+        let whitespace = "";
+        for (const charData of tag.content as Xml.CharData[]) {
+            whitespace += charData.prefix;
+            if (charData.text) {
+                value += (value ? whitespace : "") + unescapeCharData(charData);
+                whitespace = "";
+            }
+            whitespace += charData.afterText;
+        }
+        return value;
     }
     return undefined;
+}
+
+function unescapeCharData(charData: Xml.CharData): string {
+    return charData.cdata ? charData.text : unescapeXml(charData.text);
 }
 
 export function getChildValue(tag: Xml.Tag, name: string): string | undefined {
@@ -333,6 +359,7 @@ export function withName(tag: Xml.Tag, name: string): Xml.Tag {
         return tag;
     }
     if (!tag.closing && tag.content && tag.name.toLowerCase() !== name.toLowerCase() &&
+        HTML_OPTIONAL_END_TAGS.has(tag.name.toLowerCase()) &&
         tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose)) {
         // HTML lets the end tag be left off for the old element, which need not hold for the new one
         return {

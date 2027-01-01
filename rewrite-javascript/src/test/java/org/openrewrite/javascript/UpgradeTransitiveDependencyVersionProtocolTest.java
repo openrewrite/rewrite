@@ -21,6 +21,8 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyProtocolsSkipped;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static java.util.Collections.singletonList;
@@ -37,6 +39,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  * workspace reference, an alias, a location), so the recipe declines it with a row and writes nothing.
  */
 class UpgradeTransitiveDependencyVersionProtocolTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+    }
 
     private static final String REFERENCE_IN_A_LATER_SCOPE = """
       {

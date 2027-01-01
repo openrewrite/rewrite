@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /// Hand-written superclass for the generated [XMLParser] (wired via the `superClass` grammar option).
@@ -47,7 +48,7 @@ public abstract class XMLParserBase extends Parser {
 
     /// @return Whether the name is that of an HTML void element, regardless of [#htmlMode].
     public static boolean isHtmlVoidElement(@Nullable String name) {
-        return name != null && VOID_ELEMENTS.contains(name.toLowerCase());
+        return name != null && VOID_ELEMENTS.contains(name.toLowerCase(Locale.ROOT));
     }
 
     /**

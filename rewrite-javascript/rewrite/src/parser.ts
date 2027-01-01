@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {createTwoFilesPatch} from "diff";
+import {MAX_DIAGNOSTIC_LINES, unifiedDiff} from "./diff";
 import {ExecutionContext} from "./execution";
 import {SourceFile} from "./tree";
 import {TreePrinters} from "./print";
@@ -114,7 +114,7 @@ export abstract class Parser {
             return sourceFile;
         }
         const path = this.relativePath(input);
-        const diff = createTwoFilesPatch(path, path, source, printed, "", "", {context: 3});
+        const diff = unifiedDiff({path, text: source}, {path, text: printed}, MAX_DIAGNOSTIC_LINES);
         const error = this.error(input, new Error(`${sourceFile.sourcePath} is not print idempotent. \n${diff}`));
         const withErroneous: ParseError = {...error, erroneous: sourceFile};
         return withErroneous;

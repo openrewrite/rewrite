@@ -22,7 +22,6 @@ import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -36,6 +35,8 @@ import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
@@ -106,6 +107,7 @@ public class JvmTestSuite implements Trait<Statement> {
                                 gradleProject.getConfiguration(targetConfiguration),
                                 new GroupArtifactVersion(groupId, artifactId, resolvedVersion),
                                 classifier,
+                                dependencyModifier,
                                 ctx
                         );
                     }
@@ -135,8 +137,8 @@ public class JvmTestSuite implements Trait<Statement> {
         if (version.startsWith("$")) {
             return version;
         }
-        return new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                .select(new GroupArtifact(groupId, artifactId), configuration, version, versionPattern, ctx);
+        return VersionSelector.of(version, versionPattern, metadataFailures).select(new GroupArtifact(groupId, artifactId), null,
+                new MavenPomDownloader(ctx), gradleProject.getMavenRepositories(), ctx);
     }
 
     public boolean isAcceptable(String configuration) {

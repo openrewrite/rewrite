@@ -41,12 +41,20 @@ public class InvertCondition extends JavaVisitor<ExecutionContext> {
         if (tree instanceof Expression && !(tree instanceof J.ControlParentheses) && !(tree instanceof J.Binary)) {
             Expression expression = (Expression) tree;
             t = new J.Unary(randomId(), expression.getPrefix(), Markers.EMPTY,
-                    JLeftPadded.build(J.Unary.Type.Not), expression.withPrefix(Space.EMPTY), expression.getType());
+                    JLeftPadded.build(J.Unary.Type.Not), parenthesize(expression.withPrefix(Space.EMPTY)), expression.getType());
         } else {
             t = super.visit(tree, ctx);
         }
 
         return new SimplifyBooleanExpressionVisitor().visit(t, ctx, getCursor().getParentOrThrow());
+    }
+
+    // `!` binds tighter than these: `!a ? b : c` is `(!a) ? b : c`
+    private static Expression parenthesize(Expression expression) {
+        return expression instanceof J.Ternary || expression instanceof J.InstanceOf ||
+               expression instanceof J.Assignment || expression instanceof J.AssignmentOperation ?
+                new J.Parentheses<>(randomId(), Space.EMPTY, Markers.EMPTY, JRightPadded.build(expression)) :
+                expression;
     }
 
     @Override

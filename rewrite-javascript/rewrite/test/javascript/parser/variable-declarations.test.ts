@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../../src/test";
-import {JS, typescript} from "../../../src/javascript";
+import {JavaScriptVisitor, JS, typescript} from "../../../src/javascript";
 import {J} from "../../../src/java";
 
 describe('variable declaration mapping', () => {
@@ -286,6 +286,39 @@ describe('variable declaration mapping', () => {
                     expect(initializer.before.whitespace).toBe(" ");
                     expect(initializer.element.prefix.whitespace).toBe("  ");
                 });
+            }
+        }));
+
+    test('the space before a parameter or tuple member is on its outermost element', () =>
+        spec.rewriteRun({
+            //language=typescript
+            ...typescript(`
+                type F = ( a: string, /*1*/ b: string, {c}: X, ...d: string[]) => void;
+                type T = [ e: string, f?: string, ...g: string[]];
+
+                class A {
+                    constructor( private h: string, @dec() i: string, export @dec() j: string) {
+                    }
+                }
+            `),
+            afterRecipe: async (cu: JS.CompilationUnit) => {
+                const spaces: string[][] = [];
+                await (new class extends JavaScriptVisitor<any> {
+                    protected override async visitVariableDeclarations(v: J.VariableDeclarations, p: any): Promise<J | undefined> {
+                        const variable = v.variables[0].element;
+                        spaces.push([v.prefix, variable.prefix, variable.name.prefix].map(s => s.whitespace));
+                        return super.visitVariableDeclarations(v, p);
+                    }
+                }).visit(cu, 0);
+                const outermost = [' ', '', ''];
+                expect(spaces).toEqual([
+                    outermost, outermost, outermost, outermost,
+                    outermost, outermost, outermost,
+                    // The space after a modifier or decorator is on the variable
+                    [' ', ' ', ''], [' ', ' ', ''],
+                    // The variable's prefix precedes the decorator, and the space after the decorator stays on the name
+                    [' ', ' ', ' ']
+                ]);
             }
         }));
 });

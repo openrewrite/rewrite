@@ -52,6 +52,18 @@ public class MavenDownloadingException extends Exception {
     @NonFinal
     private Map<MavenRepository, String> repositoryResponses = emptyMap();
 
+    /**
+     * Whether every repository answered that it won't serve what was asked for, or doesn't have it. False when one
+     * gave no such answer, such as when it was down.
+     */
+    @NonFinal
+    private boolean refused;
+
+    public MavenDownloadingException setRefused(boolean refused) {
+        this.refused = refused;
+        return this;
+    }
+
     public MavenDownloadingException setRoot(GroupArtifactVersion root) {
         this.root = root;
         return this;

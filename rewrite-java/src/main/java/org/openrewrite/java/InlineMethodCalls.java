@@ -20,11 +20,14 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 
+import javax.lang.model.SourceVersion;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,14 +40,17 @@ import static java.util.Objects.requireNonNull;
 @Value
 public class InlineMethodCalls extends Recipe {
     private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
-    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^" + IDENTIFIER + "\\(");
+    private static final Pattern BARE_METHOD_CALL = Pattern.compile("^\\s*(" + IDENTIFIER + ")\\s*\\(");
+    private static final Pattern CONSTRUCTOR_DELEGATION = Pattern.compile("^\\s*this\\s*(?=\\()");
     /// Shared by substitution and argument collection so both agree on which placeholders exist. Literals and member
     /// selects like `other.name` are consumed without a group, so a parameter's name inside them is left alone.
     private static final Pattern TEMPLATE_TOKEN = Pattern.compile(
             "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'" +
+            "|\\d[\\w.]*" +
             "|#\\{(?:(?<declared>" + IDENTIFIER + "):any\\([^}]*\\))?[^}]*}" +
             "|\\.\\s*" + IDENTIFIER +
             "|(?<reference>" + IDENTIFIER + ")");
+    private static final Pattern LAMBDA_PARAMETERS = Pattern.compile("(" + IDENTIFIER + "|\\([^()]*\\))\\s*->");
     private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("\\b(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
     private static final Pattern METHOD_PATTERN_PARTS = Pattern.compile("(\\S+)\\s+(\\S+?)\\s*\\((.*)\\)");
     private static final Set<String> NON_CALL_KEYWORDS = new HashSet<>(Arrays.asList(
@@ -135,8 +141,16 @@ public class InlineMethodCalls extends Recipe {
                 if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
                     return null;
                 }
+                if (parameterNamesDiffer(methodType.getParameterNames())) {
+                    return null;
+                }
+                if (methodCall instanceof J.MethodInvocation &&
+                        !canReplaceConstructorCall(((J.MethodInvocation) methodCall).getSimpleName())) {
+                    return null;
+                }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
-                if (templateString == null) {
+                if (templateString == null ||
+                        !evaluatesOnce(templateString, methodCall, methodType, arguments, spreadVarargs)) {
                     return null;
                 }
                 Set<String> importsSet = imports != null ? imports : emptySet();
@@ -147,6 +161,10 @@ public class InlineMethodCalls extends Recipe {
                         withSpelledClass(methodCall, importsSet), staticImportsSet, ctx);
                 if (spreadVarargs >= 0 && !spreadsIntoVarargs(applied, methodCall, methodType, arguments,
                         arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
+                    return null;
+                }
+                if (resolvesToOtherOverload(applied, templateString, parameters, methodCall, methodType, arguments,
+                        withSpelledClass(methodCall, importsSet), staticImportsSet, ctx)) {
                     return null;
                 }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
@@ -273,6 +291,47 @@ public class InlineMethodCalls extends Recipe {
                 return receivers == references;
             }
 
+            /// The original body was compiled with the types of the parameters. An argument of a narrower type, such as an
+            /// `int` passed for a `long`, can make the inlined call pick another overload than that body did.
+            private boolean resolvesToOtherOverload(J applied, String templateString, Object[] parameters,
+                                                    MethodCall original, JavaType.Method methodType,
+                                                    List<Expression> arguments, Set<String> importsSet,
+                                                    Set<String> staticImportsSet, ExecutionContext ctx) {
+                String typedTemplate = templateString;
+                List<String> names = methodType.getParameterNames();
+                List<JavaType> types = methodType.getParameterTypes();
+                for (int i = 0; i < Math.min(names.size(), arguments.size()); i++) {
+                    String declared = erasedName(types.get(i));
+                    if (declared != null && !declared.endsWith("[]") && !declared.equals(erasedName(arguments.get(i).getType()))) {
+                        typedTemplate = typedTemplate.replace("#{" + names.get(i) + ":any()}",
+                                "#{" + names.get(i) + ":any(" + declared + ")}");
+                    }
+                }
+                if (typedTemplate.equals(templateString)) {
+                    return false;
+                }
+                J typed = applyJavaTemplate(typedTemplate, parameters, original, getCursor(), importsSet,
+                        staticImportsSet, ctx);
+                Set<UUID> substituted = new HashSet<>();
+                for (Object parameter : parameters) {
+                    substituted.add(((Expression) parameter).getId());
+                }
+                List<MethodCall> actualCalls = collectTemplateMethodCalls(applied, substituted);
+                List<MethodCall> intendedCalls = collectTemplateMethodCalls(typed, substituted);
+                if (actualCalls.size() != intendedCalls.size()) {
+                    return false;
+                }
+                for (int i = 0; i < actualCalls.size(); i++) {
+                    JavaType.Method actual = actualCalls.get(i).getMethodType();
+                    JavaType.Method intended = intendedCalls.get(i).getMethodType();
+                    if (actual != null && intended != null &&
+                            !declaredParameters(actual).equals(declaredParameters(intended))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
             private boolean collectsAsVarargs(JavaType.@Nullable Method callType, List<Expression> callArguments,
                                               List<Expression> spread, JavaType varargsType) {
                 if (callType == null || !callType.hasFlags(Flag.Varargs)) {
@@ -326,8 +385,15 @@ public class InlineMethodCalls extends Recipe {
                 return applied;
             }
 
+            /// A constructor starts with a call to another constructor. `this(...)` in the replacement stands for one of the
+            /// same class, so it can not replace a subclass's `super(...)`, and nothing else can replace either call.
+            private boolean canReplaceConstructorCall(String name) {
+                return !"super".equals(name) &&
+                       (!"this".equals(name) || CONSTRUCTOR_DELEGATION.matcher(replacement).find());
+            }
+
             private boolean isConstructorToConstructor(MethodCall original) {
-                return original instanceof J.NewClass && replacement.startsWith("this(");
+                return original instanceof J.NewClass && CONSTRUCTOR_DELEGATION.matcher(replacement).find();
             }
 
             /// The template spells the constructed class as the original call does, so the type that spelling starts
@@ -451,16 +517,16 @@ public class InlineMethodCalls extends Recipe {
                     // Spelled as the original call does to keep its type arguments or diamond
                     TypeTree clazz = ((J.NewClass) original).getClazz();
                     String className = clazz == null ? methodType.getDeclaringType().getClassName() : clazz.printTrimmed(getCursor());
-                    templateString = "new " + className + replacement.substring(4);
+                    templateString = "new " + className + CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("");
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() == null &&
-                        replacement.startsWith("this.")) {
-                    templateString = replacement.substring(5);
+                        replacement.trim().startsWith("this.")) {
+                    templateString = replacement.trim().substring(5);
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() != null &&
-                        BARE_METHOD_CALL.matcher(replacement).find()) {
+                        isBareCallOnReceiver()) {
                     // Original had a select but replacement is a bare method call; preserve the select
-                    templateString = "#{this:any()}." + replacement;
+                    templateString = "#{this:any()}." + replacement.trim();
                 } else {
                     templateString = replacement;
                     if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
@@ -470,6 +536,98 @@ public class InlineMethodCalls extends Recipe {
                 List<String> parameterNames = methodType.getParameterNames();
                 String varargsName = spreadVarargs < 0 ? null : parameterNames.get(parameterNames.size() - 1);
                 return substituteParameters(templateString, placeholders, varargsName, spreadVarargs);
+            }
+
+            /// The replacement refers to parameters by the names in one version of the library's source. The class files of
+            /// another version can hold other names, or none when compiled without `-parameters` or `-g`, in which case the
+            /// compiler makes up `arg0`, `arg1`, and so on. That leaves a parameter unused, next to a name nothing declares.
+            private boolean parameterNamesDiffer(List<String> parameterNames) {
+                String template = PACKAGE_QUALIFIER.matcher(replacement).replaceAll("");
+                Set<String> unused = new HashSet<>(parameterNames);
+                Set<String> unknown = new HashSet<>();
+                Matcher matcher = TEMPLATE_TOKEN.matcher(template);
+                while (matcher.find()) {
+                    String declared = matcher.group("declared");
+                    String name = declared == null ? matcher.group("reference") : declared;
+                    if (parameterNames.contains(name)) {
+                        unused.remove(name);
+                    } else if (name != null && !Character.isUpperCase(name.charAt(0)) &&
+                            !SourceVersion.isKeyword(name) &&
+                            !template.startsWith("::", matcher.start() - 2) &&
+                            !template.startsWith("(", skipWhitespace(template, matcher.end())) &&
+                            !isStaticallyImported(name)) {
+                        unknown.add(name);
+                    }
+                }
+                unknown.removeAll(lambdaParameters(template));
+                return !unknown.isEmpty() && !unused.isEmpty();
+            }
+
+            private Set<String> lambdaParameters(String template) {
+                Set<String> names = new HashSet<>();
+                Matcher lambda = LAMBDA_PARAMETERS.matcher(template);
+                while (lambda.find()) {
+                    Matcher name = TEMPLATE_TOKEN.matcher(lambda.group(1));
+                    while (name.find()) {
+                        names.add(name.group("reference"));
+                    }
+                }
+                return names;
+            }
+
+            private boolean isBareCallOnReceiver() {
+                Matcher bareCall = BARE_METHOD_CALL.matcher(replacement);
+                return bareCall.find() && !isStaticallyImported(bareCall.group(1));
+            }
+
+            private boolean isStaticallyImported(String name) {
+                return staticImports != null && staticImports.stream().anyMatch(i -> i.endsWith("." + name));
+            }
+
+            /// The original call evaluates its select and each argument once, also where the body uses a parameter
+            /// several times or not at all. Only one without side effects can be repeated or left out.
+            private boolean evaluatesOnce(String templateString, MethodCall original, JavaType.Method methodType,
+                                          List<Expression> arguments, int spreadVarargs) {
+                if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null &&
+                        hasSideEffects(((J.MethodInvocation) original).getSelect()) &&
+                        countPlaceholders(templateString, "this") != 1) {
+                    return false;
+                }
+                List<String> names = methodType.getParameterNames();
+                int spreadFrom = spreadVarargs < 0 ? names.size() : names.size() - 1;
+                for (int i = 0; i < arguments.size(); i++) {
+                    String name = i < spreadFrom ? names.get(i) :
+                            varargsPlaceholder(names.get(spreadFrom), i - spreadFrom);
+                    if (hasSideEffects(arguments.get(i)) && countPlaceholders(templateString, name) != 1) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            private int countPlaceholders(String templateString, String name) {
+                return StringUtils.countOccurrences(templateString, "#{" + name + ":any()}") +
+                       StringUtils.countOccurrences(templateString, "#{" + name + "}");
+            }
+
+            /// Whether evaluating the expression runs other code or changes a variable. The bodies of lambdas and
+            /// anonymous classes are not evaluated with it.
+            private boolean hasSideEffects(Expression expression) {
+                return new JavaIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J preVisit(J tree, AtomicBoolean found) {
+                        if (tree instanceof J.Lambda) {
+                            stopAfterPreVisit();
+                        } else if (tree instanceof J.MethodInvocation || tree instanceof J.NewClass ||
+                                tree instanceof J.Assignment ||
+                                tree instanceof J.AssignmentOperation ||
+                                tree instanceof J.Unary && ((J.Unary) tree).getOperator().isModifying()) {
+                            found.set(true);
+                            stopAfterPreVisit();
+                        }
+                        return tree;
+                    }
+                }.reduce(expression, new AtomicBoolean()).get();
             }
 
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
@@ -579,6 +737,62 @@ public class InlineMethodCalls extends Recipe {
             }
         }
         return result.append(template, copied, template.length()).toString();
+    }
+
+    /// The erased parameter types a method is declared with. A call's own method type has the type arguments of that
+    /// call filled in, so the declaration is looked up in the class.
+    private static List<@Nullable String> declaredParameters(JavaType.Method called) {
+        List<@Nullable String> calledTypes = erasedNames(called.getParameterTypes());
+        List<@Nullable String> declaredTypes = calledTypes;
+        int mostEqual = -1;
+        for (JavaType.Method candidate : called.getDeclaringType().getMethods()) {
+            List<JavaType> types = candidate.getParameterTypes();
+            if (!candidate.getName().equals(called.getName()) || types.size() != calledTypes.size()) {
+                continue;
+            }
+            List<@Nullable String> names = erasedNames(types);
+            int equal = 0;
+            boolean matches = true;
+            for (int i = 0; i < types.size() && matches; i++) {
+                if (Objects.equals(names.get(i), calledTypes.get(i))) {
+                    equal++;
+                } else {
+                    matches = types.get(i) instanceof JavaType.GenericTypeVariable;
+                }
+            }
+            if (matches && equal > mostEqual) {
+                mostEqual = equal;
+                declaredTypes = names;
+            }
+        }
+        return declaredTypes;
+    }
+
+    private static List<@Nullable String> erasedNames(List<JavaType> types) {
+        List<@Nullable String> names = new ArrayList<>(types.size());
+        for (JavaType type : types) {
+            names.add(erasedName(type));
+        }
+        return names;
+    }
+
+    /// `null` for a type a template parameter can not be declared with.
+    private static @Nullable String erasedName(@Nullable JavaType type) {
+        if (type instanceof JavaType.Primitive) {
+            return type == JavaType.Primitive.String ? "java.lang.String" :
+                    type == JavaType.Primitive.Null || type == JavaType.Primitive.None ? null :
+                            ((JavaType.Primitive) type).getKeyword();
+        }
+        if (type instanceof JavaType.GenericTypeVariable) {
+            List<JavaType> bounds = ((JavaType.GenericTypeVariable) type).getBounds();
+            return bounds.isEmpty() ? "java.lang.Object" : erasedName(bounds.get(0));
+        }
+        if (type instanceof JavaType.Array) {
+            String element = erasedName(((JavaType.Array) type).getElemType());
+            return element == null ? null : element + "[]";
+        }
+        JavaType.FullyQualified fq = TypeUtils.asFullyQualified(type);
+        return fq == null ? null : fq.getFullyQualifiedName().replace('$', '.');
     }
 
     private static List<Expression> withoutEmpty(List<Expression> arguments) {

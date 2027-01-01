@@ -53,7 +53,7 @@ class ModuleHasPluginTest implements RewriteTest {
                 </project>
                 """,
                 """
-                <!--~~(Module has plugin: org.openrewrite.maven:rewrite-maven-plugin)~~>--><project>
+                <!--~~(This module uses the `org.openrewrite.maven:rewrite-maven-plugin` plugin.)~~>--><project>
                     <groupId>org.openrewrite.example</groupId>
                     <artifactId>my-app</artifactId>
                     <version>1</version>
@@ -74,7 +74,7 @@ class ModuleHasPluginTest implements RewriteTest {
                     class A {}
                     """,
                   """
-                    /*~~(Module has plugin: org.openrewrite.maven:rewrite-maven-plugin)~~>*/class A {}
+                    /*~~(This module uses the `org.openrewrite.maven:rewrite-maven-plugin` plugin.)~~>*/class A {}
                     """)
               )
             ),

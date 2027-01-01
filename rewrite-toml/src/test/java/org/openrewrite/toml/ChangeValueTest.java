@@ -228,14 +228,14 @@ class ChangeValueTest implements RewriteTest {
             """
               [package]
               version = "1.0.0"
-              
+
               [dependencies]
               version = "should-not-change"
               """,
             """
               [package]
               version = "2.0.0"
-              
+
               [dependencies]
               version = "should-not-change"
               """

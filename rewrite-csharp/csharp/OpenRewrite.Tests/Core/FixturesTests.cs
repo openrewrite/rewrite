@@ -135,7 +135,7 @@ public class FixturesTests : RewriteTest
             public override J VisitMethodInvocation(MethodInvocation method, ExecutionContext ctx)
             {
                 var call = (MethodInvocation)base.VisitMethodInvocation(method, ctx);
-                return call.Name.SimpleName == "Foo" ? call.WithName(call.Name.WithSimpleName("Bar")) : call;
+                return call.Name.SimpleName == "Foo" ? call.RenamedTo("Bar") : call;
             }
         }
     }

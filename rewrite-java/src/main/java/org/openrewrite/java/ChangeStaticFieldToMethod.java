@@ -80,6 +80,34 @@ public class ChangeStaticFieldToMethod extends Recipe {
             }
 
             @Override
+            public J visitAssignment(J.Assignment assignment, ExecutionContext ctx) {
+                // A call can't be assigned to
+                return isOldField(assignment.getVariable()) ?
+                        assignment.withAssignment((Expression) visitNonNull(assignment.getAssignment(), ctx)) :
+                        super.visitAssignment(assignment, ctx);
+            }
+
+            @Override
+            public J visitAssignmentOperation(J.AssignmentOperation assignOp, ExecutionContext ctx) {
+                return isOldField(assignOp.getVariable()) ?
+                        assignOp.withAssignment((Expression) visitNonNull(assignOp.getAssignment(), ctx)) :
+                        super.visitAssignmentOperation(assignOp, ctx);
+            }
+
+            @Override
+            public J visitUnary(J.Unary unary, ExecutionContext ctx) {
+                return unary.getOperator().isModifying() && isOldField(unary.getExpression()) ?
+                        unary : super.visitUnary(unary, ctx);
+            }
+
+            private boolean isOldField(Expression expression) {
+                Expression variable = expression.unwrap();
+                J.Identifier name = variable instanceof J.FieldAccess ? ((J.FieldAccess) variable).getName() :
+                        variable instanceof J.Identifier ? (J.Identifier) variable : null;
+                return name != null && TypeUtils.isFieldDeclaredBy(name.getFieldType(), oldClassName, oldFieldName);
+            }
+
+            @Override
             public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
                 if (getCursor().firstEnclosing(J.Import.class) == null &&
                         TypeUtils.isOfClassType(fieldAccess.getTarget().getType(), oldClassName) &&

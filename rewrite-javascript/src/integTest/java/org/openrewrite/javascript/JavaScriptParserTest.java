@@ -134,7 +134,7 @@ class JavaScriptParserTest {
         @Language("tsx")
         String script = """
           import React from 'react';
-          
+
           const JSXConstructsExample = () => {
             // Props object for spread attribute demonstration
             const buttonProps = {
@@ -142,29 +142,29 @@ class JavaScriptParserTest {
               disabled: false,
               'data-testid': 'spread-button'
             };
-          
+
             const linkProps = {
               href: 'https://example.com',
               target: '_blank',
               rel: 'noopener noreferrer'
             };
-          
+
             return (
               <React.Fragment>
                 {/* Fragment - wrapping multiple elements without extra DOM node */}
-          
+
                 {/* Basic JSX Element with attributes */}
                 <div className="container" id="main-container" data-test="element-example">
                   <h1 title="Main heading">JSX Constructs Test</h1>
-          
+
                   {/* Element with spread attributes */}
                   <button {...buttonProps} onClick={() => alert('Spread attributes work!')}>
                     Button with Spread Props
                   </button>
-          
+
                   {/* Another spread attribute example */}
                   <a {...linkProps}>Link with Spread Props</a>
-          
+
                   {/* Namespace example (commonly used with SVG) */}
                   <svg width="50" height="50" xmlns="http://www.w3.org/2000/svg">
                     <circle
@@ -176,7 +176,7 @@ class JavaScriptParserTest {
                       custom:attribute="namespace-example"
                     />
                   </svg>
-          
+
                   {/* Mixed attributes: regular, spread, and namespaced */}
                   <div
                     className="mixed-example"
@@ -186,7 +186,7 @@ class JavaScriptParserTest {
                   >
                     <p>This div uses regular attributes, spread attributes, and namespaced attributes</p>
                   </div>
-          
+
                   {/* JSX elements with generics */}
                   <DataTable<User> data={[]} />
                   <Component<string, number> prop="value" />
@@ -194,7 +194,7 @@ class JavaScriptParserTest {
                     <Input name="username" />
                   </Form>
                 </div>
-          
+
                 {/* Short fragment syntax */}
                 <>
                   <p>This paragraph is in a short fragment syntax</p>
@@ -203,7 +203,7 @@ class JavaScriptParserTest {
               </React.Fragment>
             );
           };
-          
+
           export default JSXConstructsExample;
           """;
         Parser.Input input = Parser.Input.fromString(Path.of("helloworld.tsx"), script);
@@ -279,5 +279,38 @@ class JavaScriptParserTest {
         });
         Optional<SourceFile> typescript = parser.parseInputs(List.of(input), null, ctx).findFirst();
         assertThat(typescript).containsInstanceOf(JS.CompilationUnit.class);
+    }
+
+    @Test
+    void numberTooLargeForDouble() {
+        @Language("js")
+        String number = "const a = 2e999;";
+        Parser.Input input = Parser.Input.fromString(Path.of("number.js"), number);
+
+        SourceFile cu = parser.parseInputs(List.of(input), null, ctx).findFirst().orElseThrow();
+        assertThat(cu).isInstanceOf(JS.CompilationUnit.class);
+        List<Object> values = new ArrayList<>();
+        new JavaScriptVisitor<Integer>() {
+            @Override
+            public J visitLiteral(J.Literal literal, Integer p) {
+                values.add(literal.getValue());
+                return literal;
+            }
+        }.visit(cu, 0);
+        assertThat(values).containsExactly(Double.POSITIVE_INFINITY);
+    }
+
+    @Test
+    void yieldWithoutValue() {
+        @Language("js")
+        String generator = """
+          function* f() {
+              yield;
+          }
+          """;
+        Parser.Input input = Parser.Input.fromString(Path.of("generator.js"), generator);
+
+        assertThat(parser.parseInputs(List.of(input), null, ctx)).singleElement()
+          .isInstanceOf(JS.CompilationUnit.class);
     }
 }

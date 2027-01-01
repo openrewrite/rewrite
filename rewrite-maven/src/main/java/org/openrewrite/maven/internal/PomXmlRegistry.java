@@ -56,7 +56,7 @@ public final class PomXmlRegistry {
 
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class Entry {
-        final byte[] xml;
+        final byte @Nullable [] xml;
         final Pom source;
 
         /** The earlier states of this pom that edits replaced. */
@@ -172,7 +172,7 @@ public final class PomXmlRegistry {
      *
      * @return a rollback callback that restores the previous run entry if resolution fails.
      */
-    public static Runnable replace(ExecutionContext ctx, Pom replaced, Pom source, byte[] xml) {
+    public static Runnable replace(ExecutionContext ctx, Pom replaced, Pom source, byte @Nullable [] xml) {
         RunEdits edits = runEdits(ctx, true);
         if (source.getSourcePath() != null) {
             Path path = source.getSourcePath();
@@ -208,7 +208,7 @@ public final class PomXmlRegistry {
         };
     }
 
-    private static Entry buildReplacementEntry(@Nullable Entry previous, Pom replaced, Pom source, byte[] xml) {
+    private static Entry buildReplacementEntry(@Nullable Entry previous, Pom replaced, Pom source, byte @Nullable [] xml) {
         List<Pom> earlier = new ArrayList<>();
         if (previous != null &&
             (previous.source == replaced || previous.source.equals(replaced) || previous.replaced(replaced))) {

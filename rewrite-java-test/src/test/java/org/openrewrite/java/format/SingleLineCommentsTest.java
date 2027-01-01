@@ -60,4 +60,28 @@ class SingleLineCommentsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepMarkdownDocumentationComments() {
+        rewriteRun(
+          java(
+            """
+              /// Old.
+              /// @deprecated use B
+              class Test {
+                  //hi
+                  int a;
+              }
+              """,
+            """
+              /// Old.
+              /// @deprecated use B
+              class Test {
+                  // hi
+                  int a;
+              }
+              """
+          )
+        );
+    }
 }

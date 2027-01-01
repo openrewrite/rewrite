@@ -83,7 +83,7 @@ public class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         Xml.Document d = document;
         d = d.withMarkers(visitMarkers(d.getMarkers(), p));
         d = d.withProlog(visitAndCast(d.getProlog(), p));
-        return d.withRoot(visitAndCast(d.getRoot(), p));
+        return d.withRoots(ListUtils.map(d.getRoots(), r -> visitAndCast(r, p)));
     }
 
     public Xml visitXmlDecl(Xml.XmlDecl xmlDecl, P p) {

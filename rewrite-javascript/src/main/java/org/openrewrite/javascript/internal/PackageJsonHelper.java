@@ -36,6 +36,7 @@ import org.openrewrite.yaml.tree.Yaml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -65,31 +66,33 @@ public class PackageJsonHelper {
 
     /**
      * A recipe's edits of the manifests and the package-manager files beside them, such as pnpm-workspace.yaml.
+     * <p>
+     * Recipes of a run share their editors through the ExecutionContext as the JDK type this extends, since each
+     * recipe artifact loads its own copy of this one.
      */
     @FunctionalInterface
-    public interface FileEditor {
+    public interface FileEditor extends Function<ExecutionContext, BiFunction<Path, String, String>> {
 
         /**
          * The text of the file at {@code path}, {@code text} as the recipes before this one in the cycle left it, with
          * this recipe's edits.
          */
         String edit(ExecutionContext ctx, Path path, String text);
+
+        @Override
+        default BiFunction<Path, String, String> apply(ExecutionContext ctx) {
+            return (path, text) -> edit(ctx, path, text);
+        }
     }
 
-    private static final String FILE_EDITORS = "org.openrewrite.javascript.packageManagerFileEditors";
-
-    private static final class FileEditors {
-        @Nullable
-        Object cycle;
-
-        final List<FileEditor> editors = new ArrayList<>();
-    }
+    // Artifacts built on earlier versions keep a class of their own under "packageManagerFileEditors"
+    private static final String FILE_EDITORS = "org.openrewrite.javascript.fileEditorsByCycle";
 
     /**
      * Add {@code editor} to this cycle's editors of manifests and package-manager files, after those added before it.
      */
     public static void addFileEditor(ExecutionContext ctx, FileEditor editor) {
-        List<FileEditor> editors = fileEditors(ctx);
+        List<Function<ExecutionContext, BiFunction<Path, String, String>>> editors = fileEditors(ctx);
         if (!editors.contains(editor)) {
             editors.add(editor);
         }
@@ -101,23 +104,23 @@ public class PackageJsonHelper {
      */
     public static String editedBefore(ExecutionContext ctx, FileEditor editor, Path path, String scanned) {
         String text = scanned;
-        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+        for (Function<ExecutionContext, BiFunction<Path, String, String>> earlier : new ArrayList<>(fileEditors(ctx))) {
             if (earlier == editor) {
                 break;
             }
-            text = earlier.edit(ctx, path, text);
+            text = earlier.apply(ctx).apply(path, text);
         }
         return text;
     }
 
-    private static List<FileEditor> fileEditors(ExecutionContext ctx) {
-        FileEditors editors = ctx.computeMessageIfAbsent(FILE_EDITORS, k -> new FileEditors());
+    private static List<Function<ExecutionContext, BiFunction<Path, String, String>>> fileEditors(ExecutionContext ctx) {
+        Map<@Nullable Object, List<Function<ExecutionContext, BiFunction<Path, String, String>>>> byCycle =
+                ctx.computeMessageIfAbsent(FILE_EDITORS, k -> new IdentityHashMap<>());
         Object cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-        if (editors.cycle != cycle) {
-            editors.cycle = cycle;
-            editors.editors.clear();
+        if (!byCycle.containsKey(cycle)) {
+            byCycle.clear();
         }
-        return editors.editors;
+        return byCycle.computeIfAbsent(cycle, k -> new ArrayList<>());
     }
 
     /**
