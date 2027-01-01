@@ -24,6 +24,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.internal.PackageNameUtils;
+import org.openrewrite.java.internal.StaticImportBindings;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.search.FindTypes;
@@ -199,13 +200,20 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 }
             }
 
+            J.FieldAccess qualid = TypeTree.<J.FieldAccess>build(fullyQualifiedName + (member == null ? "" : "." + member))
+                    .withPrefix(Space.SINGLE_SPACE);
+            JavaType.FullyQualified owner = member == null ? null : declaringType(typeReference.orElse(null));
+            if (owner != null && TypeUtils.isOfClassType(owner, fullyQualifiedName)) {
+                // as the parser does, and it tells which names a wildcard import of this type brings in
+                qualid = qualid.withTarget(qualid.getTarget().withType(owner instanceof JavaType.Parameterized ?
+                        ((JavaType.Parameterized) owner).getType() : owner));
+            }
             J.Import importToAdd = new J.Import(randomId(),
                     Space.EMPTY,
                     Markers.EMPTY,
                     new JLeftPadded<>(member == null ? Space.EMPTY : Space.SINGLE_SPACE,
                             member != null, Markers.EMPTY),
-                    TypeTree.build(fullyQualifiedName +
-                            (member == null ? "" : "." + member)).withPrefix(Space.SINGLE_SPACE),
+                    qualid,
                     // Java has no import alias to print, so this stays null there; it carries the
                     // alias for languages that share this visitor and do print one, such as Groovy.
                     alias == null ? null : new JLeftPadded<>(Space.SINGLE_SPACE,
@@ -246,6 +254,16 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 cu = (JavaSourceFile) new ShortenFullyQualifiedTypeReferences((JavaType.FullyQualified) typeReference.get()).visit(cu, p);
             }
 
+            // A static wildcard import can make a name ambiguous that the file has from another one. A fold leaves no
+            // more imports than there were.
+            if (member != null && cu instanceof J.CompilationUnit && newImports.size() <= cu.getImports().size()) {
+                List<JRightPadded<J.Import>> named = new ImportLayoutStyle(Integer.MAX_VALUE, Integer.MAX_VALUE, layoutStyle.getLayout(), emptyList())
+                        .addImport(cu.getPadding().getImports(), importToAdd, cu.getPackageDeclaration(), classpath, classpathDirty);
+                J.CompilationUnit unfolded = ((J.CompilationUnit) cu).getPadding().withImports(named);
+                newImports = StaticImportBindings.preserve(unfolded, unfolded.getPadding().withImports(newImports))
+                        .getPadding().getImports();
+            }
+
             // ImportLayoutStyle::addImport always adds `\n`. An auto-detected GeneralFormatStyle describes the whole project,
             // so a file whose line endings differ from it keeps its own unless a style was explicitly configured
             newImports = checkCRLF(cu, newImports);
@@ -261,6 +279,13 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             j = cu;
         }
         return j;
+    }
+
+    private static JavaType.@Nullable FullyQualified declaringType(@Nullable JavaType member) {
+        if (member instanceof JavaType.Method) {
+            return ((JavaType.Method) member).getDeclaringType();
+        }
+        return member instanceof JavaType.Variable ? TypeUtils.asFullyQualified(((JavaType.Variable) member).getOwner()) : null;
     }
 
     private ImportStatus checkImportsForType(List<J.Import> imports) {
