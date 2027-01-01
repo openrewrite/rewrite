@@ -61,4 +61,16 @@ class UseStaticImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepReceiverOfExtensionFunction() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("kotlin.text.StringsKt *(..)")),
+          kotlin(
+            """
+              fun f(name: String) = name.isBlank()
+              """
+          )
+        );
+    }
 }
