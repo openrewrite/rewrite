@@ -1504,4 +1504,79 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
         assertThat(new ReplaceConstantWithAnotherConstant(null, null).getInstanceName())
           .isEqualTo("Replace constant with another constant");
     }
+
+    @Test
+    void keepFullNameWhereAFieldHidesTheClass() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("a.b.Consts.OLD", "a.b.Consts.NEW")),
+          java(
+            """
+              package a.b;
+
+              public class Consts {
+                  public static final String OLD = "x";
+                  public static final String NEW = "x";
+              }
+              """
+          ),
+          java(
+            """
+              import a.b.Consts;
+
+              class Test {
+                  Consts consts;
+                  static String Consts = "";
+
+                  String s = a.b.Consts.OLD;
+              }
+              """,
+            """
+              import a.b.Consts;
+
+              class Test {
+                  Consts consts;
+                  static String Consts = "";
+
+                  String s = a.b.Consts.NEW;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepFullNameWhereAnInheritedFieldHidesTheClass() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("a.b.Consts.OLD", "a.b.Consts.NEW")),
+          java(
+            """
+              package a.b;
+
+              public class Consts {
+                  public static final String OLD = "x";
+                  public static final String NEW = "x";
+              }
+              """
+          ),
+          java(
+            """
+              class Base {
+                  static String Consts = "";
+              }
+              """
+          ),
+          java(
+            """
+              class Test extends Base {
+                  String s = a.b.Consts.OLD;
+              }
+              """,
+            """
+              class Test extends Base {
+                  String s = a.b.Consts.NEW;
+              }
+              """
+          )
+        );
+    }
 }
