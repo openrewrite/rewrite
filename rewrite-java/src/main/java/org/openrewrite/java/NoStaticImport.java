@@ -80,6 +80,10 @@ public class NoStaticImport extends Recipe {
                     }
 
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+                    // A public subclass can offer the methods of a type that this file can't name
+                    if (!receiverType.getPackageName().isEmpty() && !UseStaticImport.isImportable(receiverType, getCursor())) {
+                        return m;
+                    }
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
                     if (!getAfterVisit().contains(op) && !importsUsedFieldOrType(receiverType, method.getSimpleName())) {
                         doAfterVisit(op);
