@@ -124,7 +124,9 @@ public class NoStaticImport extends Recipe {
             private boolean isImported(JavaType.FullyQualified type, String name, JavaSourceFile cu) {
                 return cu.getImports().stream().anyMatch(i ->
                         TypeUtils.fullyQualifiedNamesAreEqual(type.getFullyQualifiedName(), i.getTypeName()) &&
-                        (name.equals(i.getQualid().getSimpleName()) || "*".equals(i.getQualid().getSimpleName())));
+                        (name.equals(i.getQualid().getSimpleName()) ||
+                         // Kotlin's `import java.util.Objects.*` doesn't bring in the name `Objects`, and `AddImport` doesn't add it
+                         i.isStatic() && "*".equals(i.getQualid().getSimpleName())));
             }
         });
     }

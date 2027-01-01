@@ -63,4 +63,20 @@ class NoStaticImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepCallOfMethodImportedByWildcard() {
+        rewriteRun(
+          kotlin(
+            """
+              import java.util.Objects.*
+
+              class A {
+                  val same = equals("a", "b")
+                  val hash = hash("a")
+              }
+              """
+          )
+        );
+    }
 }
