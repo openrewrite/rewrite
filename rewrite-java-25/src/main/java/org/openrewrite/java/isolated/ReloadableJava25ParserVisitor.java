@@ -20,7 +20,6 @@ import com.sun.source.tree.*;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
-import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.tree.DocCommentTable;
 import com.sun.tools.javac.tree.EndPosTable;
@@ -648,10 +647,6 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         if (cu.getPackageName() != null) {
             packageDecl = new J.Package(randomId(), sourceBefore("package"), Markers.EMPTY,
                     convert(cu.getPackageName()), packageAnnotations);
-        } else if (cu.getPackageName() == null &&
-                   cu.modle.equals(Symtab.instance(context).unnamedModule) &&
-                   cu.packge.equals(Symtab.instance(context).unnamedModule.unnamedPackage)) {
-            int saveCursor = cursor;
         }
         return new J.CompilationUnit(
                 randomId(),
