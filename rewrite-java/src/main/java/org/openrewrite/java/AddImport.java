@@ -27,6 +27,7 @@ import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.search.FindTypes;
+import org.openrewrite.java.service.SourceFileStatementService;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.trait.Scope;
@@ -215,7 +216,20 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
 
             List<JRightPadded<J.Import>> imports = new ArrayList<>(cu.getPadding().getImports());
 
-            if (imports.isEmpty() && !cu.getClasses().isEmpty() && cu.getPackageDeclaration() == null) {
+            SourceFileStatementService statementService = cu.service(SourceFileStatementService.class);
+            boolean startsScript = imports.isEmpty() && cu.getPackageDeclaration() == null &&
+                    !statementService.getStatements(cu).isEmpty();
+            if (startsScript) {
+                // as for a class below, for the first statement of a script
+                List<Statement> statements = statementService.getStatements(cu);
+                Space firstPrefix = statements.get(0).getPrefix();
+                importToAdd = importToAdd.withPrefix(firstPrefix
+                        .withComments(ListUtils.filter(firstPrefix.getComments(), comment -> !isDocumentation(comment)))
+                        .withWhitespace(""));
+                cu = statementService.withStatements(cu, ListUtils.mapFirst(statements, statement ->
+                        statement.withPrefix(statement.getPrefix()
+                                .withComments(ListUtils.filter(statement.getComments(), AddImport::isDocumentation)))));
+            } else if (imports.isEmpty() && !cu.getClasses().isEmpty() && cu.getPackageDeclaration() == null) {
                 // leave javadocs on the class and move other comments up to the import
                 // (which could include license headers and the like)
                 Space firstClassPrefix = cu.getClasses().get(0).getPrefix();
@@ -248,7 +262,14 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
 
             // ImportLayoutStyle::addImport always adds `\n`. An auto-detected GeneralFormatStyle describes the whole project,
             // so a file whose line endings differ from it keeps its own unless a style was explicitly configured
-            newImports = checkCRLF(cu, newImports);
+            boolean crlf = usesCRLF(cu);
+            newImports = checkCRLF(newImports, crlf);
+
+            if (startsScript) {
+                cu = statementService.withStatements(cu, ListUtils.mapFirst(statementService.getStatements(cu), statement ->
+                        StringUtils.countOccurrences(statement.getPrefix().getWhitespace(), "\n") > 1 ? statement :
+                                statement.withPrefix(statement.getPrefix().withWhitespace(crlf ? "\r\n\r\n" : "\n\n"))));
+            }
 
             cu = cu.getPadding().withImports(newImports);
 
@@ -392,13 +413,25 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
         return hasFieldOrMethodNamed(type.getSupertype(), name);
     }
 
-    private List<JRightPadded<J.Import>> checkCRLF(JavaSourceFile cu, List<JRightPadded<J.Import>> newImports) {
+    /**
+     * The Groovy parser leaves a documentation comment as plain text.
+     */
+    private static boolean isDocumentation(Comment comment) {
+        return comment instanceof Javadoc ||
+               comment.isMultiline() && comment instanceof TextComment && ((TextComment) comment).getText().startsWith("*");
+    }
+
+    private static boolean usesCRLF(JavaSourceFile cu) {
         GeneralFormatStyle generalFormatStyle = NamedStyles.merge(GeneralFormatStyle.class, ListUtils.filter(
                 cu.getMarkers().findAll(NamedStyles.class), styles -> !styles.getName().endsWith(".Autodetect")));
         if (generalFormatStyle == null) {
             generalFormatStyle = autodetectGeneralFormatStyle(cu);
         }
-        if (generalFormatStyle.isUseCRLFNewLines()) {
+        return generalFormatStyle.isUseCRLFNewLines();
+    }
+
+    private static List<JRightPadded<J.Import>> checkCRLF(List<JRightPadded<J.Import>> newImports, boolean crlf) {
+        if (crlf) {
             return ListUtils.map(newImports, rp -> rp.map(
                     i -> i.withPrefix(i.getPrefix().withWhitespace(i.getPrefix().getWhitespace()
                             .replaceAll("(?<!\r)\n", "\r\n")))
