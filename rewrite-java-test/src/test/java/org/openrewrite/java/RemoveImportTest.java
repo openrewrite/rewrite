@@ -1221,6 +1221,92 @@ class RemoveImportTest implements RewriteTest {
 
     @Issue("https://github.com/moderneinc/customer-requests/issues/1521")
     @Test
+    void keepStaticStarImportWhenAnotherProvidesAnOverloadInUse() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("a.First")),
+          java(
+            """
+              package a;
+              public class First {
+                  public static void check(String message, boolean condition) {}
+                  public static void unused() {}
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+              public class Second {
+                  public static void check(boolean condition, String message) {}
+              }
+              """
+          ),
+          java(
+            """
+              import static a.First.*;
+              import static b.Second.*;
+
+              class Test {
+                  void test() {
+                      check("message", true);
+                      check(true, "message");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unfoldStaticStarImportWhenNoOverloadOfAnotherIsInUse() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("a.First")),
+          java(
+            """
+              package a;
+              public class First {
+                  public static void check(String message, boolean condition) {}
+                  public static void unused() {}
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+              public class Second {
+                  public static void check(boolean condition, String message) {}
+                  public static void other() {}
+              }
+              """
+          ),
+          java(
+            """
+              import static a.First.*;
+              import static b.Second.*;
+
+              class Test {
+                  void test() {
+                      check("message", true);
+                      other();
+                  }
+              }
+              """,
+            """
+              import static a.First.check;
+              import static b.Second.*;
+
+              class Test {
+                  void test() {
+                      check("message", true);
+                      other();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void unfoldedStarImportHasTypeAttribution() {
         rewriteRun(
           spec -> spec.recipes(

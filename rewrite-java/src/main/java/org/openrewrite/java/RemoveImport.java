@@ -183,6 +183,9 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                         } else if (!isPackageAlwaysFolded(importLayoutStyle.getPackagesToFold(), import_) &&
                                 methodsAndFieldsUsed.size() + otherMethodsAndFieldsInTypeUsed.size() < importLayoutStyle.getNameCountToUseStarImport()) {
                             methodsAndFieldsUsed.addAll(otherMethodsAndFieldsInTypeUsed);
+                            if (callsAnotherStaticStarImport(cu, import_, methodsAndFieldsUsed)) {
+                                return import_;
+                            }
                             return unfoldStarImport(import_, methodsAndFieldsUsed, cu);
                         }
                     } else if (TypeUtils.fullyQualifiedNamesAreEqual(typeName, type) && !methodsAndFieldsUsed.contains(imported) &&
@@ -296,6 +299,33 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                     found.set(true);
                 }
                 return identifier;
+            }
+        }.reduce(cu, new AtomicBoolean()).get();
+    }
+
+    /// An import of a single static member hides the methods of that name that other star imports provide.
+    private static boolean callsAnotherStaticStarImport(JavaSourceFile cu, J.Import starImport, Set<String> names) {
+        List<JavaType> others = new ArrayList<>();
+        for (J.Import import_ : cu.getImports()) {
+            if (import_ != starImport && import_.isStatic() && "*".equals(import_.getQualid().getSimpleName())) {
+                others.add(import_.getQualid().getTarget().getType());
+            }
+        }
+        if (others.isEmpty()) {
+            return false;
+        }
+        JavaType starType = starImport.getQualid().getTarget().getType();
+        return new JavaIsoVisitor<AtomicBoolean>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean found) {
+                if (method.getSelect() == null && method.getMethodType() != null && names.contains(method.getSimpleName())) {
+                    String declaringType = method.getMethodType().getDeclaringType().getFullyQualifiedName();
+                    if (!TypeUtils.isAssignableTo(declaringType, starType) &&
+                            others.stream().anyMatch(other -> TypeUtils.isAssignableTo(declaringType, other))) {
+                        found.set(true);
+                    }
+                }
+                return super.visitMethodInvocation(method, found);
             }
         }.reduce(cu, new AtomicBoolean()).get();
     }
