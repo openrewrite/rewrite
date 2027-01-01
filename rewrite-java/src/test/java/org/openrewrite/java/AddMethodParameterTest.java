@@ -187,6 +187,44 @@ class AddMethodParameterTest implements RewriteTest {
         );
     }
 
+    @CsvSource(delimiter = '|', textBlock = """
+      java.util.List<java.util.Map<String, Integer>>      | List<Map<String, Integer>>
+      java.util.Map<String, java.util.Map<Long, Byte>>    | Map<String, Map<Long, Byte>>
+      java.util.Map<String[], int[][]>                    | Map<String[], int[][]>
+      java.util.List<java.util.Map<String, Integer>[]>    | List<Map<String, Integer>[]>
+      java.util.List<? super Integer>                     | List<? super Integer>
+      java.util.List<? super int[]>                       | List<? super int[]>
+      java.util.List<? extends java.util.Map<Long, Byte>> | List<? extends Map<Long, Byte>>
+      """)
+    @ParameterizedTest
+    void nestedTypeArguments(String type, String written) {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar()", type, "name", null)),
+          java(
+            """
+              package foo;
+
+              import java.util.*;
+
+              public class Foo {
+                  public void bar() {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              import java.util.*;
+
+              public class Foo {
+                  public void bar(%s name) {
+                  }
+              }
+              """.formatted(written)
+          )
+        );
+    }
+
     @Test
     void string() {
         rewriteRun(
@@ -498,44 +536,6 @@ class AddMethodParameterTest implements RewriteTest {
                   }
               }
               """
-          )
-        );
-    }
-
-    @CsvSource(delimiter = '|', textBlock = """
-      java.util.List<java.util.Map<String, Integer>>      | List<Map<String, Integer>>
-      java.util.Map<String, java.util.Map<Long, Byte>>    | Map<String, Map<Long, Byte>>
-      java.util.Map<String[], int[][]>                    | Map<String[], int[][]>
-      java.util.List<java.util.Map<String, Integer>[]>    | List<Map<String, Integer>[]>
-      java.util.List<? super Integer>                     | List<? super Integer>
-      java.util.List<? super int[]>                       | List<? super int[]>
-      java.util.List<? extends java.util.Map<Long, Byte>> | List<? extends Map<Long, Byte>>
-      """)
-    @ParameterizedTest
-    void nestedTypeArguments(String type, String written) {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar()", type, "name", null)),
-          java(
-            """
-              package foo;
-
-              import java.util.*;
-
-              public class Foo {
-                  public void bar() {
-                  }
-              }
-              """,
-            """
-              package foo;
-
-              import java.util.*;
-
-              public class Foo {
-                  public void bar(%s name) {
-                  }
-              }
-              """.formatted(written)
           )
         );
     }
