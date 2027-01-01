@@ -2680,7 +2680,7 @@ public class GroovyParserVisitor {
                     return new J.ForLoop(randomId(), prefix, Markers.EMPTY,
                             new J.ForLoop.Control(randomId(), controlFmt,
                                     Markers.EMPTY, init, condition, update),
-                            JRightPadded.build(visitLoopBody(forLoop.getLoopBlock())));
+                            JRightPadded.build(visitBody(forLoop.getLoopBlock())));
                 } else {
                     Parameter param = forLoop.getVariable();
                     Space paramFmt = whitespace();
@@ -2712,7 +2712,7 @@ public class GroovyParserVisitor {
 
                     return new J.ForEachLoop(randomId(), prefix, forEachMarkers,
                             new J.ForEachLoop.Control(randomId(), controlFmt, Markers.EMPTY, variable, iterable),
-                            JRightPadded.build(visitLoopBody(forLoop.getLoopBlock())));
+                            JRightPadded.build(visitBody(forLoop.getLoopBlock())));
                 }
             }));
         }
@@ -2723,10 +2723,10 @@ public class GroovyParserVisitor {
                 Space fmt = sourceBefore("if");
                 J.ControlParentheses<Expression> ifCondition = new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
                         JRightPadded.build((Expression) doVisit(ifElse.getBooleanExpression().getExpression())).withAfter(sourceBefore(")")));
-                JRightPadded<Statement> then = maybeSemicolon(doVisit(ifElse.getIfBlock()));
-                J.If.Else else_ = ifElse.getElseBlock() instanceof EmptyStatement ? null :
-                        new J.If.Else(randomId(), sourceBefore("else"), Markers.EMPTY,
-                                maybeSemicolon(doVisit(ifElse.getElseBlock())));
+                JRightPadded<Statement> then = visitBranch(ifElse.getIfBlock());
+                // Groovy has the same empty statement for `else ;` and for no `else` at all
+                J.If.Else else_ = ifElse.getElseBlock() instanceof EmptyStatement && !atElse() ? null :
+                        new J.If.Else(randomId(), sourceBefore("else"), Markers.EMPTY, visitBranch(ifElse.getElseBlock()));
                 return new J.If(randomId(), fmt, Markers.EMPTY, ifCondition, then, else_);
             }));
         }
@@ -3807,7 +3807,7 @@ public class GroovyParserVisitor {
         public void visitDoWhileLoop(DoWhileStatement loop) {
             queue.add(labeled(loop, () -> {
                 Space fmt = sourceBefore("do");
-                Statement body = visitLoopBody(loop.getLoopBlock());
+                Statement body = visitBody(loop.getLoopBlock());
                 Space beforeWhile = sourceBefore("while");
                 J.ControlParentheses<Expression> condition = new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
                         JRightPadded.build((Expression) doVisit(loop.getBooleanExpression().getExpression()))
@@ -3826,18 +3826,34 @@ public class GroovyParserVisitor {
                         new J.ControlParentheses<>(randomId(), sourceBefore("("), Markers.EMPTY,
                                 JRightPadded.build((Expression) doVisit(loop.getBooleanExpression().getExpression()))
                                         .withAfter(sourceBefore(")"))),
-                        JRightPadded.build(visitLoopBody(loop.getLoopBlock()))
+                        JRightPadded.build(visitBody(loop.getLoopBlock()))
                 );
             }));
         }
 
+        private JRightPadded<Statement> visitBranch(org.codehaus.groovy.ast.stmt.Statement branch) {
+            Statement body = visitBody(branch);
+            // The `;` of an empty body is already on the `J.Empty`
+            return body instanceof J.Empty ? JRightPadded.build(body) : maybeSemicolon(body);
+        }
+
+        private boolean atElse() {
+            int saveCursor = cursor;
+            whitespace();
+            int end = cursor + "else".length();
+            boolean atElse = source.startsWith("else", cursor) &&
+                             (end == source.length() || !Character.isJavaIdentifierPart(source.charAt(end)));
+            cursor = saveCursor;
+            return atElse;
+        }
+
         /**
-         * An {@link EmptyStatement} loop body, as in {@code for (...);}, contributes nothing to the queue. The
+         * An {@link EmptyStatement} body of a loop or an `if`, as in {@code for (...);}, contributes nothing to the queue. The
          * terminating {@code ;} is carried on the {@link J.Empty} as a marker, since the Groovy printer emits
          * statement terminators only where the source has one.
          */
-        private Statement visitLoopBody(org.codehaus.groovy.ast.stmt.Statement loopBlock) {
-            Statement body = doVisit(loopBlock);
+        private Statement visitBody(org.codehaus.groovy.ast.stmt.Statement block) {
+            Statement body = doVisit(block);
             if (body != null) {
                 return body;
             }
