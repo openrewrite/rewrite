@@ -1944,4 +1944,158 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void upgradesStrictlyOnVersionlessDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { strictly '2.8.8' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { strictly '2.9.3' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesStrictlyOnVersionlessDeclarationKotlin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.github.ben-manes.caffeine:caffeine") {
+                      version { strictly("2.8.8") }
+                  }
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.github.ben-manes.caffeine:caffeine") {
+                      version { strictly("2.9.3") }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesRequireOnVersionlessDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { require '2.8.8' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { require '2.9.3' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesPreferOnVersionlessDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { prefer '2.8.8' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { prefer '2.9.3' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"strictly '[2.8, 2.9['", "strictly '[2.8, 2.9['; prefer '2.8.8'", "prefer '2.8.+'"})
+    void leavesRangeInVersionBlockAlone(String version) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { %s }
+                  }
+              }
+              """.formatted(version)
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfVersionBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { prefer '2.8.0' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.github.ben-manes.caffeine:caffeine') {
+                      version { prefer '2.8.8' }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

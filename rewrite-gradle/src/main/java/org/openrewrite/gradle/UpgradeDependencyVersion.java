@@ -975,6 +975,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
     /**
+     * Whether a declaration like {@code implementation('g:a') { version { strictly '1.0' } }} has no version outside the block.
+     */
+    private static boolean isVersionInBlock(GradleDependency dependency) {
+        Expression notation = dependency.getTree().getArguments().get(0);
+        Dependency declared = notation instanceof J.Literal && ((J.Literal) notation).getValue() instanceof String ?
+                DependencyNotation.parse((String) ((J.Literal) notation).getValue()) : null;
+        return declared != null && StringUtils.isBlank(declared.getVersion()) && dependency.getDeclaredVersion() != null;
+    }
+
+    /**
      * A map in a script can serve as a catalog, as in {@code libs = [guava: "com.google.guava:guava:$versions.guava"]}.
      * The entry's value is wrapped in a call, so that it reads like a declared dependency.
      */
@@ -2502,7 +2512,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         return dep.getTree();
                     }
                     GroupArtifact ga = new GroupArtifact(dep.getGroupId(), dep.getArtifactId());
-                    if (dep.isConstraint() && versionVariable(dep) == null && !isSingleVersion(dep.getDeclaredVersion())) {
+                    if ((dep.isConstraint() || isVersionInBlock(dep)) && versionVariable(dep) == null &&
+                            !isSingleVersion(dep.getDeclaredVersion())) {
                         return dep.getTree();
                     }
                     if (dep.getDeclaredVersion() == null && versionVariable(dep) == null && !dep.isPlatform() &&

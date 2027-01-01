@@ -451,8 +451,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
      * Gets the declared version from the dependency declaration.
      * This may be a literal value or a variable name/expression.
      * For platform dependencies, automatically looks at the inner dependency.
-     * For a constraint, a {@code version} block takes precedence. If it holds more than one version, or one that isn't
-     * a literal, the version is null.
+     * A {@code version} block takes precedence for a constraint, and otherwise counts when the notation has no version.
+     * If it holds more than one version, or one that isn't a literal, the version is null.
      *
      * @return The declared version string (literal or variable name), or null if it cannot be determined
      */
@@ -469,13 +469,14 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             return platformDep != null ? platformDep.getDeclaredVersion() : null;
         }
 
-        if (isConstraint()) {
+        String notationVersion = notationVersion();
+        if (isConstraint() || StringUtils.isBlank(notationVersion)) {
             Set<@Nullable String> versions = versionBlockVersions();
             if (!versions.isEmpty()) {
                 return versions.size() == 1 ? versions.iterator().next() : null;
             }
         }
-        return notationVersion();
+        return notationVersion;
     }
 
     /**
@@ -1325,7 +1326,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         Expression firstArg = m.getArguments().get(0);
 
         //noinspection StatementWithEmptyBody
-        if (isConstraint() && notationVersion() == null && !versionBlockVersions().isEmpty()) {
+        if (notationVersion() == null && !versionBlockVersions().isEmpty()) {
             // The version is only written in the version block, which is updated below
         } else if (firstArg instanceof J.Literal) {
             String gav = (String) ((J.Literal) firstArg).getValue();
