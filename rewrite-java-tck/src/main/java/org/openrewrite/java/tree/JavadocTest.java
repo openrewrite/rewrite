@@ -3942,4 +3942,21 @@ class JavadocTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void inlineReturnWithoutClosingBrace() {
+        rewriteRun(
+          java(
+            """
+              interface Test {
+                  /**
+                   * {@return the answer
+                   *
+                   */
+                  int foo();
+              }
+              """
+          )
+        );
+    }
 }
