@@ -5360,4 +5360,43 @@ class ChangeTypeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void innerClassOfGenericClassThatIsRenamedToo() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeType("a.Outer", "a.Renamed", false),
+            new ChangeType("a.Renamed$Inner", "a.Renamed$RenamedInner", false))
+            // the type of a renamed class has no type parameters
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(RecipeQualityValidation.ParserTypes.Erasure).build()),
+          java(
+            """
+              package a;
+
+              class Outer<T> {
+                  class Inner {
+                      T value;
+                  }
+
+                  T get(Inner inner) {
+                      return inner.value;
+                  }
+              }
+              """,
+            """
+              package a;
+
+              class Renamed<T> {
+                  class RenamedInner {
+                      T value;
+                  }
+
+                  T get(RenamedInner inner) {
+                      return inner.value;
+                  }
+              }
+              """
+          )
+        );
+    }
 }

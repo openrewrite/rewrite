@@ -651,7 +651,8 @@ public class ChangeType extends Recipe implements RenamingRecipe {
 
         private boolean isInGenericClass(JavaType.FullyQualified type) {
             for (JavaType.FullyQualified t = type; t.getOwningClass() != null && !t.hasFlags(Flag.Static); t = t.getOwningClass()) {
-                if (!t.getOwningClass().getTypeParameters().isEmpty()) {
+                // an earlier change of type leaves a class that doesn't tell its type parameters
+                if (t.getOwningClass() instanceof JavaType.ShallowClass || !t.getOwningClass().getTypeParameters().isEmpty()) {
                     return true;
                 }
             }
