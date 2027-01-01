@@ -545,37 +545,47 @@ public class GroovyPrinter<P> extends GroovyVisitor<PrintOutputCapture<P>> {
                 p.append("()");
             }
             boolean argsAreAllClosures = args.stream().allMatch(it -> it.getElement() instanceof J.Lambda);
-            boolean hasParentheses = true;
-            boolean applyTrailingLambdaParenthese = true;
+            // Every argument says whether the parser found it between parentheses. A recipe can add one
+            // that differs from its neighbors, so the call has parentheses if its first argument does.
+            boolean hasParentheses = !args.isEmpty() && !omitsParentheses(args.get(0));
+            int trailingClosures = args.size();
+            while (hasParentheses && trailingClosures > 1 && args.get(trailingClosures - 1).getElement() instanceof J.Lambda &&
+                   omitsParentheses(args.get(trailingClosures - 1))) {
+                trailingClosures--;
+            }
+            if (hasParentheses) {
+                p.append('(');
+            }
             for (int i = 0; i < args.size(); i++) {
                 JRightPadded<Expression> arg = args.get(i);
-                boolean omitParensCurrElem = arg.getElement().getMarkers().findFirst(OmitParentheses.class).isPresent() ||
-                        arg.getElement().getMarkers().findFirst(org.openrewrite.java.marker.OmitParentheses.class).isPresent();
-
-                if (i == 0) {
-                    if (omitParensCurrElem) {
-                        hasParentheses = false;
-                    } else {
-                        p.append('(');
-                    }
-                }  else if (hasParentheses && omitParensCurrElem) { // first trailing lambda, eg: `stage('Build..') {}`, should close the method
-                    if (applyTrailingLambdaParenthese) { // apply once, to support multiple closures: `foo("baz") {} {}
-                        p.append(')');
-                        applyTrailingLambdaParenthese = false;
-                    }
-                } else if (hasParentheses || !argsAreAllClosures) {
+                if (i > 0 && i < trailingClosures && (hasParentheses || !argsAreAllClosures)) {
                     p.append(',');
                 }
-
+                if (i < trailingClosures - 1) {
+                    // A recipe can add an argument after a trailing comma
+                    arg = withoutTrailingComma(arg);
+                }
                 visitRightPadded(arg, JRightPadded.Location.METHOD_INVOCATION_ARGUMENT, p);
-
-                if (i == args.size() - 1 && !omitParensCurrElem) {
+                if (hasParentheses && i == trailingClosures - 1) {
                     p.append(')');
                 }
             }
 
             afterSyntax(method, p);
             return method;
+        }
+
+        private boolean omitsParentheses(JRightPadded<Expression> arg) {
+            Markers markers = arg.getElement().getMarkers();
+            return markers.findFirst(OmitParentheses.class).isPresent() ||
+                   markers.findFirst(org.openrewrite.java.marker.OmitParentheses.class).isPresent();
+        }
+
+        @SuppressWarnings("deprecation")
+        private JRightPadded<Expression> withoutTrailingComma(JRightPadded<Expression> arg) {
+            return arg.withMarkers(arg.getMarkers()
+                    .removeByType(TrailingComma.class)
+                    .removeByType(org.openrewrite.java.marker.TrailingComma.class));
         }
 
         @Override
