@@ -235,8 +235,7 @@ public class Substitutions {
                 // wildcards cannot be used as type parameters on method invocations as in `foo.<?> bar()`
                 return "java.lang.Object";
             } else {
-                JavaType bound = genericType.getBounds().get(0);
-                return bound instanceof JavaType.GenericTypeVariable ? getTypeName(bound) : toDenotableTypeName(bound);
+                return withoutWildcard(toDenotableTypeName(genericType.getBounds().get(0)));
             }
         }
         if (type instanceof JavaType.FullyQualified) {
@@ -280,7 +279,8 @@ public class Substitutions {
             }
             return toDenotableTypeName(parameterized.getType(), recursiveTypes) + joiner;
         } else if (type instanceof JavaType.Array) {
-            return toDenotableTypeName(((JavaType.Array) type).getElemType(), recursiveTypes) + "[]";
+            // `E[]` of a `Foo<?>` has a wildcard as its element type, and Java has no `?[]`
+            return withoutWildcard(toDenotableTypeName(((JavaType.Array) type).getElemType(), recursiveTypes)) + "[]";
         } else if (type instanceof JavaType.GenericTypeVariable) {
             JavaType.GenericTypeVariable genericType = (JavaType.GenericTypeVariable) type;
             if (!"?".equals(genericType.getName()) ||
@@ -302,6 +302,16 @@ public class Substitutions {
             return recursive ? "?" : variance + bound;
         }
         return TypeUtils.toString(type);
+    }
+
+    /**
+     * The type to write where Java allows no wildcard.
+     */
+    private static String withoutWildcard(String typeName) {
+        if (typeName.startsWith("? extends ")) {
+            return typeName.substring("? extends ".length());
+        }
+        return typeName.startsWith("?") ? "java.lang.Object" : typeName;
     }
 
     private static boolean containsLocalOrAnonymousClassName(String typeName) {

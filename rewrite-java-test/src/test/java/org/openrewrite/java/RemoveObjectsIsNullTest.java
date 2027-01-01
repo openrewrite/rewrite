@@ -504,4 +504,82 @@ class RemoveObjectsIsNullTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void arrayOfAWildcard() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Objects;
+
+              class Keys<K> {
+                  K[] keys;
+                  K[][] table;
+
+                  static boolean unbounded(Keys<?> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.table);
+                  }
+
+                  static boolean upper(Keys<? extends Number> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.table);
+                  }
+
+                  static boolean lower(Keys<? super Integer> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.table);
+                  }
+              }
+              """,
+            """
+              class Keys<K> {
+                  K[] keys;
+                  K[][] table;
+
+                  static boolean unbounded(Keys<?> k) {
+                      return ((k.keys) == null) || ((k.table) == null);
+                  }
+
+                  static boolean upper(Keys<? extends Number> k) {
+                      return ((k.keys) == null) || ((k.table) == null);
+                  }
+
+                  static boolean lower(Keys<? super Integer> k) {
+                      return ((k.keys) == null) || ((k.table) == null);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayOfAWildcardWithARecursiveBound() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Objects;
+
+              class Keys<K extends Comparable<K[]>> {
+                  K[] keys;
+                  K key;
+
+                  static boolean none(Keys<?> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.key);
+                  }
+              }
+              """,
+            """
+              class Keys<K extends Comparable<K[]>> {
+                  K[] keys;
+                  K key;
+
+                  static boolean none(Keys<?> k) {
+                      return ((k.keys) == null) || ((k.key) == null);
+                  }
+              }
+              """
+          )
+        );
+    }
 }
