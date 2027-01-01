@@ -352,4 +352,29 @@ class AddCommentToImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void closingTagInComment() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToImport("all of a/**//b", "java.util..*")),
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  List<String> names;
+              }
+              """,
+            """
+              /* all of a/**b */
+              import java.util.List;
+
+              class Test {
+                  List<String> names;
+              }
+              """
+          )
+        );
+    }
+
 }

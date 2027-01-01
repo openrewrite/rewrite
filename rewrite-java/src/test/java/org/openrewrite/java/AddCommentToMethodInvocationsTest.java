@@ -259,4 +259,24 @@ class AddCommentToMethodInvocationsTest implements RewriteTest {
         assertThat(new AddCommentToMethodInvocations(SHORT_COMMENT, "foo.Foo bar(..)").getInstanceName())
           .isEqualTo("Add comment to method invocations matching `foo.Foo bar(..)`");
     }
+
+    @Test
+    void backslashBeforeU() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethodInvocations("see C:\\users", "java.lang.Object <constructor>()")),
+          java(
+            """
+              class Test {
+                  Object lock = new Object();
+              }
+              """,
+            """
+              class Test {
+                  Object lock = /* see C:\\\\users */ new Object();
+              }
+              """
+          )
+        );
+    }
+
 }
