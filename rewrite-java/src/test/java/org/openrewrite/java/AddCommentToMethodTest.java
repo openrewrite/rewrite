@@ -278,14 +278,18 @@ class AddCommentToMethodTest implements RewriteTest {
             """
               package foo;
               public class Foo {
-                public void bar(String arg) {}
+
+               @Deprecated
+               public void bar(String arg) {}
               }
               """,
             """
               package foo;
               public class Foo {
+
                   /*Line 1
                   Line 2*/
+                  @Deprecated
                   public void bar(String arg) {}
               }
               """
