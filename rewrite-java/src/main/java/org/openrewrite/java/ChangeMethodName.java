@@ -21,11 +21,15 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.search.UsesMethod;
+import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.Markers;
 
 import javax.lang.model.SourceVersion;
 import java.util.List;
 import java.util.function.Predicate;
+
+import static java.util.Collections.emptyList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -179,8 +183,108 @@ public class ChangeMethodName extends Recipe {
                     }
                     m = m.withName(m.getName().withSimpleName(newMethodName).withType(type))
                             .withMethodType(type);
+                    return m.getSelect() == null ? qualifyIfHidden(m, method.getSimpleName()) : m;
                 }
                 return m;
+            }
+
+            /**
+             * An unqualified call reaches the methods of the innermost class that has one of its name. Where a class
+             * nearer than the one of the renamed method has a method of the new name, the call needs a receiver.
+             */
+            private J.MethodInvocation qualifyIfHidden(J.MethodInvocation call, String oldName) {
+                if (call.getMethodType() == null || getCursor().firstEnclosing(J.CompilationUnit.class) == null) {
+                    return call;
+                }
+                Scope.Binding hiding = Scope.at(getCursor()).lookup(newMethodName, Scope.Namespace.METHOD).orElse(null);
+                if (hiding == null || hiding.getKind() == Scope.Kind.IMPORTED) {
+                    return call;
+                }
+                Scope.Binding renamed = Scope.at(getCursor()).lookup(oldName, Scope.Namespace.METHOD).orElse(null);
+                boolean isStatic = call.getMethodType().hasFlags(Flag.Static);
+                JavaType.FullyQualified declaringType = call.getMethodType().getDeclaringType();
+                Object owner = null;
+                if (renamed != null && renamed.getKind() != Scope.Kind.IMPORTED) {
+                    owner = renamed.getScope().getCursor().getValue();
+                    Cursor hidingClass = hiding.getScope().getCursor();
+                    if (hidingClass.getValue() == owner || !hidingClass.isScopeInPath((J) owner)) {
+                        return call;
+                    }
+                }
+                Space prefix = call.getName().getPrefix();
+                if (owner instanceof J.ClassDeclaration) {
+                    J.ClassDeclaration ownerClass = (J.ClassDeclaration) owner;
+                    Expression receiver = ownerClass.getName().withId(Tree.randomId()).withPrefix(Space.EMPTY);
+                    if (!isStatic) {
+                        receiver = new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY, receiver,
+                                JLeftPadded.build(new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                                        emptyList(), "this", ownerClass.getType(), null)), ownerClass.getType());
+                    }
+                    return call.withSelect(receiver.withPrefix(prefix))
+                            .withName(call.getName().withPrefix(Space.EMPTY));
+                }
+                if (isStatic) {
+                    String typeName = declaringType.getFullyQualifiedName().replace('$', '.');
+                    Expression receiver = ((Expression) TypeTree.build(typeName)).withPrefix(prefix);
+                    doAfterVisit(removeUnusedStaticImport(declaringType.getFullyQualifiedName()));
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(receiver));
+                    return call.withSelect(receiver).withName(call.getName().withPrefix(Space.EMPTY));
+                }
+                // an anonymous class has no name to qualify `this` with
+                return call;
+            }
+
+            /**
+             * Removes the static import of the new name from {@code type} where only qualified uses are left.
+             */
+            private JavaIsoVisitor<ExecutionContext> removeUnusedStaticImport(String type) {
+                return new JavaIsoVisitor<ExecutionContext>() {
+                    private boolean used;
+
+                    @Override
+                    public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+                        String member = type.replace('$', '.') + "." + newMethodName;
+                        if (cu.getImports().stream().noneMatch(i -> i.isStatic() &&
+                                member.equals(i.getQualid().printTrimmed(getCursor())))) {
+                            return cu;
+                        }
+                        super.visitCompilationUnit(cu, ctx);
+                        return used ? cu : (J.CompilationUnit) new RemoveImport<ExecutionContext>(member, true)
+                                .visitNonNull(cu, ctx);
+                    }
+
+                    @Override
+                    public J.Import visitImport(J.Import _import, ExecutionContext ctx) {
+                        return _import;
+                    }
+
+                    @Override
+                    public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
+                        // the name after the dot is qualified
+                        visit(fieldAccess.getTarget(), ctx);
+                        return fieldAccess;
+                    }
+
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                        if (method.getSelect() == null && method.getSimpleName().equals(newMethodName)) {
+                            used |= method.getMethodType() == null ||
+                                    TypeUtils.isOfClassType(method.getMethodType().getDeclaringType(), type);
+                        }
+                        return super.visitMethodInvocation(method, ctx);
+                    }
+
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+                        if (identifier.getSimpleName().equals(newMethodName)) {
+                            JavaType.FullyQualified nested = TypeUtils.asFullyQualified(identifier.getType());
+                            used |= TypeUtils.isOfClassType(identifier.getFieldType() != null ?
+                                    identifier.getFieldType().getOwner() :
+                                    nested == null ? null : nested.getOwningClass(), type);
+                        }
+                        return identifier;
+                    }
+                };
             }
 
             /**
