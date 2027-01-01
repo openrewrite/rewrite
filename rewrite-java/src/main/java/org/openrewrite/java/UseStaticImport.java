@@ -84,12 +84,12 @@ public class UseStaticImport extends Recipe {
 
                 if (m.getMethodType() == null ||
                         !m.getMethodType().hasFlags(Flag.Static) ||
+                        !isAccessibleToImport(m.getMethodType(), getCursor()) ||
                         hasConflictingImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor()) ||
                         hasConflictingMethod(m.getSimpleName(), getCursor()) ||
                         // Java allows no unqualified call of a method named `yield`
                         "yield".equals(m.getSimpleName()) ||
                         !isImportable(m.getMethodType().getDeclaringType(), getCursor()) ||
-                        !isAccessibleToImport(m.getMethodType(), getCursor()) ||
                         hidesWildcardImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor())) {
                     return m;
                 }
