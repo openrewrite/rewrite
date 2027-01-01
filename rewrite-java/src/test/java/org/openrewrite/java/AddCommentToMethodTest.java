@@ -211,4 +211,108 @@ class AddCommentToMethodTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void addSingleLineCommentAfterBlankLine() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethod(SHORT_COMMENT, "foo.Foo bar(..)", false)),
+          //language=java
+          java(
+            """
+              package foo;
+              public class Foo {
+                  String field;
+
+                  public void bar(String arg) {}
+              }
+              """,
+            """
+              package foo;
+              public class Foo {
+                  String field;
+
+                  // Short comment to add
+                  public void bar(String arg) {}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineCommentAfterBlankLine() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethod("\nLine 1\nLine 2\n", "foo.Foo bar(..)", true)),
+          //language=java
+          java(
+            """
+              package foo;
+              public class Foo {
+                  String field;
+
+                  public void bar(String arg) {}
+              }
+              """,
+            """
+              package foo;
+              public class Foo {
+                  String field;
+
+                  /*
+                  Line 1
+                  Line 2
+                  */
+                  public void bar(String arg) {}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineCommentOnceWhereIndentationChanges() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethod("Line 1\nLine 2", "foo.Foo bar(..)", true)),
+          //language=java
+          java(
+            """
+              package foo;
+              public class Foo {
+                public void bar(String arg) {}
+              }
+              """,
+            """
+              package foo;
+              public class Foo {
+                  /*Line 1
+                  Line 2*/
+                  public void bar(String arg) {}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentWithEndOfComment() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethod("files in a/*/b", "foo.Foo bar(..)", true)),
+          //language=java
+          java(
+            """
+              package foo;
+              public class Foo {
+                  public void bar(String arg) {}
+              }
+              """,
+            """
+              package foo;
+              public class Foo {
+                  /*files in a/* /b*/
+                  public void bar(String arg) {}
+              }
+              """
+          )
+        );
+    }
 }
