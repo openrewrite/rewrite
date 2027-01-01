@@ -57,18 +57,25 @@ public class ChangePackageInStringLiteral extends Recipe {
         // Match the package name literally, and only as a whole name: not as part of a longer
         // dotted name (`org.javax.type`, `javax.typeX`), nor a hyphenated one (`javax.type-api`, `my-javax.type`),
         // nor a Maven group ID (`javax.type:type-api`), whose new name need not match the new package.
-        Pattern stringLiteralPattern = Pattern.compile(
-                "(?<![\\p{javaJavaIdentifierPart}.-])" + Pattern.quote(oldPackageName) + "(?![\\p{javaJavaIdentifierPart}:-])");
+        String notInName = "(?<![\\p{javaJavaIdentifierPart}.-])";
+        String name = Pattern.quote(oldPackageName) + "(?![\\p{javaJavaIdentifierPart}:-])";
+        Pattern valuePattern = Pattern.compile(notInName + name);
+        // In the source the name can follow an escape such as `\n`, whose letter is not part of it
+        String afterEscape = "(?<=(?<!\\\\)(?:\\\\\\\\){0,9}\\\\[btnfrs])";
+        Pattern sourcePattern = Pattern.compile("(?:" + notInName + "|" + afterEscape + ")" + name);
         String replacement = Matcher.quoteReplacement(newPackageName);
         return new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
                 J.Literal lit = literal;
-                if (lit.getValue() instanceof String) {
-                    Matcher matcher = stringLiteralPattern.matcher((String) lit.getValue());
+                if (lit.getValue() instanceof String && lit.getValueSource() != null) {
+                    Matcher matcher = valuePattern.matcher((String) lit.getValue());
                     if (matcher.find()) {
-                        lit = lit.withValue(matcher.replaceAll(replacement))
-                                .withValueSource(stringLiteralPattern.matcher(lit.getValueSource()).replaceAll(replacement));
+                        String source = sourcePattern.matcher(lit.getValueSource()).replaceAll(replacement);
+                        // The source can spell the name in a way that isn't recognized, such as with a Unicode escape
+                        if (!source.equals(lit.getValueSource())) {
+                            lit = lit.withValue(matcher.replaceAll(replacement)).withValueSource(source);
+                        }
                     }
                 }
                 return super.visitLiteral(lit, ctx);

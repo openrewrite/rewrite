@@ -94,4 +94,27 @@ class ChangePackageInStringLiteralTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void afterEscape() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackageInStringLiteral("javax.type", "jakarta.type")),
+          java(
+            """
+              class Test {
+                  String line = "types:\\njavax.type.A\\tjavax.type.B";
+                  String backslash = "C:\\\\njavax.type.A";
+                  String unicode = "javax\\u002etype.A";
+              }
+              """,
+            """
+              class Test {
+                  String line = "types:\\njakarta.type.A\\tjakarta.type.B";
+                  String backslash = "C:\\\\njavax.type.A";
+                  String unicode = "javax\\u002etype.A";
+              }
+              """
+          )
+        );
+    }
 }
