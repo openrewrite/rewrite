@@ -4155,10 +4155,12 @@ class JavadocTest implements RewriteTest {
                   void own() {
                   }
 
-                  /**
-                   * {@link #own()} {@link #field} {@link #reset}
-                   */
                   class Inner {
+                      /**
+                       * {@link #own()} {@link #field} {@link #reset} {@link #value}
+                       */
+                      void value() {
+                      }
                   }
               }
               """,
@@ -4186,7 +4188,7 @@ class JavadocTest implements RewriteTest {
                 }.visit(cu, 0);
                 assertThat(members).containsExactly(
                   "Test.own", "Test.field", "Base.value", "Base.reset", "Source.read",
-                  "Test.own", "Test.field", "Base.reset");
+                  "Test.own", "Test.field", "Base.reset", "Test.Inner.value");
             })
           )
         );

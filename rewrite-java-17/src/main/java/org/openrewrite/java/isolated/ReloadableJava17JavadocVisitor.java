@@ -147,11 +147,16 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
             );
         }
 
-        // No parentheses -> try field first (per Javadoc spec), fall back to method
-        JavaType.Variable fieldRefType = memberType(ref, qualifierType, this::fieldReferenceType);
         if (qualifier == null) {
-            return name.withType(qualifierType).withFieldType(fieldRefType);
+            return name.withType(qualifierType).withFieldType(memberType(ref, qualifierType, this::fieldReferenceType));
         }
+
+        // No parentheses -> try field first (per Javadoc spec), fall back to method. Both are tried on a class before
+        // its outer class, since a method hides an outer field of the same name here.
+        JavaType memberRefType = memberType(ref, qualifierType, (r, type) -> {
+            JavaType.Variable field = fieldReferenceType(r, type);
+            return field == null ? methodReferenceType(r, type) : field;
+        });
         return new J.MemberReference(
                 randomId(),
                 Space.EMPTY,
@@ -160,8 +165,8 @@ public class ReloadableJava17JavadocVisitor implements JavadocParser.References 
                 JContainer.empty(),
                 JLeftPadded.build(name),
                 null,
-                fieldRefType == null ? memberType(ref, qualifierType, this::methodReferenceType) : null,
-                fieldRefType
+                memberRefType instanceof JavaType.Method ? (JavaType.Method) memberRefType : null,
+                memberRefType instanceof JavaType.Variable ? (JavaType.Variable) memberRefType : null
         );
     }
 
