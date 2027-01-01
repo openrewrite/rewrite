@@ -33,11 +33,15 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeUtils;
 
+import java.lang.ref.WeakReference;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 import static org.openrewrite.java.tree.TypeUtils.fullyQualifiedNamesAreEqual;
@@ -272,6 +276,12 @@ public class ShortenFullyQualifiedTypeReferences extends Recipe {
      * public member types of the JDK and of dependencies, not those the project declares.
      */
     private static boolean isInheritedMemberType(Cursor cursor, String simpleName, String fullyQualifiedName) {
+        JavaSourceFile sourceFile = cursor.firstEnclosing(JavaSourceFile.class);
+        JavaSourceSet sourceSet = sourceFile == null ? null : sourceFile.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
+        Set<String> owners = sourceSet == null ? null : MemberTypes.of(sourceSet).get(simpleName);
+        if (owners == null) {
+            return false;
+        }
         Set<String> supertypes = new HashSet<>();
         Object child = null;
         for (Cursor c = cursor; c != null; c = c.getParent()) {
@@ -290,21 +300,45 @@ public class ShortenFullyQualifiedTypeReferences extends Recipe {
                 child = tree;
             }
         }
-        JavaSourceFile sourceFile = cursor.firstEnclosing(JavaSourceFile.class);
-        if (supertypes.isEmpty() || sourceFile == null) {
-            return false;
-        }
-        String suffix = "$" + simpleName;
-        for (JavaType.FullyQualified type : sourceFile.getMarkers().findFirst(JavaSourceSet.class)
-                .map(JavaSourceSet::getClasspath)
-                .orElseGet(java.util.Collections::emptyList)) {
-            String name = type.getFullyQualifiedName();
-            if (name.endsWith(suffix) && !fullyQualifiedNamesAreEqual(name, fullyQualifiedName) &&
-                supertypes.contains(name.substring(0, name.length() - suffix.length()))) {
+        for (String supertype : supertypes) {
+            if (owners.contains(supertype) && !fullyQualifiedNamesAreEqual(supertype + "$" + simpleName, fullyQualifiedName)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * The member types on a source set's classpath, each simple name with the types that declare it. Reading them
+     * takes a pass over the whole classpath, so that is done once per source set and not for every reference.
+     */
+    private static class MemberTypes {
+        private static final Map<JavaSourceSet, MemberTypes> BY_SOURCE_SET = Collections.synchronizedMap(new WeakHashMap<>());
+
+        // Source sets are equal by id, and keep that when a recipe changes their classpath
+        private final WeakReference<List<JavaType.FullyQualified>> classpath;
+        private final Map<String, Set<String>> ownersBySimpleName = new HashMap<>();
+
+        private MemberTypes(List<JavaType.FullyQualified> classpath) {
+            this.classpath = new WeakReference<>(classpath);
+            for (JavaType.FullyQualified type : classpath) {
+                String name = type.getFullyQualifiedName();
+                int simpleName = name.lastIndexOf('$') + 1;
+                if (simpleName > 0) {
+                    ownersBySimpleName.computeIfAbsent(name.substring(simpleName), k -> new HashSet<>())
+                            .add(name.substring(0, simpleName - 1));
+                }
+            }
+        }
+
+        static Map<String, Set<String>> of(JavaSourceSet sourceSet) {
+            MemberTypes memberTypes = BY_SOURCE_SET.get(sourceSet);
+            if (memberTypes == null || memberTypes.classpath.get() != sourceSet.getClasspath()) {
+                memberTypes = new MemberTypes(sourceSet.getClasspath());
+                BY_SOURCE_SET.put(sourceSet, memberTypes);
+            }
+            return memberTypes.ownersBySimpleName;
+        }
     }
 
     private static void addSupertypes(JavaType.@Nullable FullyQualified type, Set<String> supertypes) {
