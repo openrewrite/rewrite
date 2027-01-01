@@ -61,7 +61,7 @@ public class ReplaceMethodInvocationWithConstant extends Recipe {
         Cursor parentCursor = call.getParentTreeCursor();
         Object parent = parentCursor.getValue();
         if (parent instanceof J.Lambda) {
-            return returnsVoid(((J.Lambda) parent).getType());
+            return returnsVoid(TypeUtils.asFullyQualified(((J.Lambda) parent).getType()));
         }
         if (parent instanceof J.ForLoop.Control) {
             return ((J.ForLoop.Control) parent).getCondition() != call.getValue();
@@ -76,12 +76,16 @@ public class ReplaceMethodInvocationWithConstant extends Recipe {
                parent instanceof J.If || parent instanceof J.If.Else || parent instanceof Loop;
     }
 
-    private static boolean returnsVoid(@Nullable JavaType functionalInterface) {
-        JavaType.FullyQualified type = TypeUtils.asFullyQualified(functionalInterface);
-        return type != null && type.getMethods().stream()
-                .filter(method -> method.hasFlags(Flag.Abstract))
-                .findFirst()
-                .filter(method -> method.getReturnType() == JavaType.Primitive.Void)
-                .isPresent();
+    private static boolean returnsVoid(JavaType.@Nullable FullyQualified functionalInterface) {
+        if (functionalInterface == null) {
+            return false;
+        }
+        for (JavaType.Method method : functionalInterface.getMethods()) {
+            // A default method has both flags
+            if (method.hasFlags(Flag.Abstract) && !method.hasFlags(Flag.Default)) {
+                return method.getReturnType() == JavaType.Primitive.Void;
+            }
+        }
+        return functionalInterface.getInterfaces().stream().anyMatch(ReplaceMethodInvocationWithConstant::returnsVoid);
     }
 }

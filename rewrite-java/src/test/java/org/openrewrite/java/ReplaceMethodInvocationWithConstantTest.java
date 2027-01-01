@@ -155,6 +155,7 @@ class ReplaceMethodInvocationWithConstantTest implements RewriteTest {
           recipeSpec -> recipeSpec.recipe(REPLACE_WITH_INTEGER),
           java(
             """
+              import java.util.function.Consumer;
               import java.util.function.IntSupplier;
 
               class Test {
@@ -183,12 +184,14 @@ class ReplaceMethodInvocationWithConstantTest implements RewriteTest {
                               yield getValue();
                       };
                       Runnable statement = () -> getValue();
+                      Consumer<String> consumer = s -> getValue();
                       IntSupplier value = () -> getValue();
                       IntSupplier reference = this::getValue;
                   }
               }
               """,
             """
+              import java.util.function.Consumer;
               import java.util.function.IntSupplier;
 
               class Test {
@@ -217,6 +220,7 @@ class ReplaceMethodInvocationWithConstantTest implements RewriteTest {
                               yield 4711;
                       };
                       Runnable statement = () -> getValue();
+                      Consumer<String> consumer = s -> getValue();
                       IntSupplier value = () -> 4711;
                       IntSupplier reference = this::getValue;
                   }
