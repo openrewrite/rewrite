@@ -198,9 +198,8 @@ public class AddMethodParameter extends Recipe {
         }
 
         private TypeTree createTypeTree(String typeName) {
-            int arrayIndex = typeName.lastIndexOf('[');
-            if (arrayIndex != -1) {
-                TypeTree elementType = createTypeTree(typeName.substring(0, arrayIndex));
+            if (typeName.endsWith("]") && !typeName.startsWith("?")) {
+                TypeTree elementType = createTypeTree(typeName.substring(0, typeName.lastIndexOf('[')));
                 return new J.ArrayType(
                         randomId(),
                         Space.EMPTY,
@@ -212,11 +211,11 @@ public class AddMethodParameter extends Recipe {
                 );
             }
             int genericsIndex = typeName.indexOf('<');
-            if (genericsIndex != -1) {
+            if (genericsIndex != -1 && !typeName.startsWith("?")) {
                 TypeTree rawType = createTypeTree(typeName.substring(0, genericsIndex));
                 List<JRightPadded<Expression>> typeParameters = new ArrayList<>();
                 List<JavaType> typeArguments = new ArrayList<>();
-                for (String typeParam : typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')).split(",")) {
+                for (String typeParam : splitTypeArguments(typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')))) {
                     TypeTree typeArgument = createTypeTree(typeParam.trim());
                     typeParameters.add(JRightPadded.build((Expression) typeArgument));
                     typeArguments.add(typeArgumentType(typeArgument));
@@ -247,6 +246,15 @@ public class AddMethodParameter extends Recipe {
                         Markers.EMPTY,
                         null,
                         null
+                );
+            }
+            if (typeName.startsWith("?") && typeName.substring(1).trim().startsWith("super ")) {
+                return new J.Wildcard(
+                        randomId(),
+                        Space.EMPTY,
+                        Markers.EMPTY,
+                        new JLeftPadded<>(Space.SINGLE_SPACE, J.Wildcard.Bound.Super, Markers.EMPTY),
+                        createTypeTree(typeName.substring(typeName.indexOf("super") + "super".length() + 1).trim()).withPrefix(Space.SINGLE_SPACE)
                 );
             }
             if (typeName.startsWith("?") && typeName.contains("extends")) {
@@ -281,6 +289,28 @@ public class AddMethodParameter extends Recipe {
             }
             return typeTree;
         }
+    }
+
+    /**
+     * Splits {@code String, Map<String, Integer>} at the first comma, but not at the second.
+     */
+    private static List<String> splitTypeArguments(String typeArguments) {
+        List<String> split = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < typeArguments.length(); i++) {
+            char c = typeArguments.charAt(i);
+            if (c == '<') {
+                depth++;
+            } else if (c == '>') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                split.add(typeArguments.substring(start, i));
+                start = i + 1;
+            }
+        }
+        split.add(typeArguments.substring(start));
+        return split;
     }
 
     /**

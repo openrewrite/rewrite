@@ -2476,6 +2476,88 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void anonymousClassKeepsItsBody() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.Date <constructor>(int, int, int)",
+              "this(year, month, date, 0, 0)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1);
+              }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1, 0, 0) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1, 0, 0);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void anonymousClassIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.HashMap <constructor>(int)",
+              "HashMap.newHashMap(initialCapacity)",
+              Set.of("java.util.HashMap"),
+              null,
+              null)),
+          java(
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = new HashMap<String, String>(8);
+              }
+              """,
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = HashMap.newHashMap(8);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void superCallIsNotReplacedByThisCall() {
         //language=java
         rewriteRun(

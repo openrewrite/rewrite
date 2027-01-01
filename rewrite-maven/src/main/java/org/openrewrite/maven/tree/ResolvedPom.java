@@ -67,8 +67,8 @@ public class ResolvedPom implements Heavyweight {
     Iterable<String> activeProfiles = emptyList();
 
     /**
-     * The Maven version that builds the project. It picks the super POM. When null, the pom resolves as it does in
-     * Maven 3.9.
+     * The Maven version that builds the project. It picks the super POM and whether the dependency management of
+     * dependencies applies. When null, the pom resolves as it does in Maven 3.9.
      */
     @With
     @Nullable

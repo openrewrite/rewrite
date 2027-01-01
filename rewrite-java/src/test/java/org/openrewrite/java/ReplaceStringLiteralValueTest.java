@@ -61,4 +61,32 @@ class ReplaceStringLiteralValueTest implements RewriteTest {
         );
     }
 
+    @Test
+    void escapeNewValue() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ReplaceStringLiteralValue("apple", "say \"hi\""),
+            new ReplaceStringLiteralValue("pear", "C:\\Users"),
+            new ReplaceStringLiteralValue("plum", "first\nsecond"),
+            new ReplaceStringLiteralValue("grape", "already \\\"escaped\\\" \\u0041")),
+          java(
+            """
+              class Test {
+                  String quotes = "apple";
+                  String backslash = "pear";
+                  String lines = "plum";
+                  String escaped = "grape";
+              }
+              """,
+            """
+              class Test {
+                  String quotes = "say \\"hi\\"";
+                  String backslash = "C:\\\\Users";
+                  String lines = "first\\nsecond";
+                  String escaped = "already \\"escaped\\" \\u0041";
+              }
+              """
+          )
+        );
+    }
 }

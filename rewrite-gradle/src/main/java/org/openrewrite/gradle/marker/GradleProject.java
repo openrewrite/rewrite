@@ -125,6 +125,14 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     @Nullable
     GroupArtifactVersion publication;
 
+    /**
+     * Where this project's versions come from when a script doesn't write them itself. Null when that wasn't recorded,
+     * as on older LSTs. A version that isn't listed can still be in use.
+     */
+    @With
+    @Nullable
+    List<VersionSource> versionSources;
+
     public GradleBuildscript getBuildscript() {
         // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
         //noinspection ConstantValue
@@ -248,7 +256,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildscript,
                 springDependencyManagementPlugin,
                 buildFilePath,
-                publication
+                publication,
+                versionSources
         );
     }
 
@@ -361,7 +370,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildscript,
                 springDependencyManagementPlugin,
                 buildFilePath,
-                publication
+                publication,
+                versionSources
         );
 
         updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
@@ -410,7 +420,8 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 buildscript,
                 plugin,
                 buildFilePath,
-                publication
+                publication,
+                versionSources
         );
         ProjectResolution resolution = ProjectResolution.of(result, ctx);
         for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {

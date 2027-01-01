@@ -715,22 +715,25 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             final Javadoc.DocComment docComment = (Javadoc.DocComment) comment;
             // A `/**` comment's later lines align their `*` under the first `*`; `///` lines align with the first `///`.
             int marginColumn = docComment.getMarkers().findFirst(LineComment.class).isPresent() ? column : column + 1;
-            return docComment.withBody(ListUtils.map(docComment.getBody(), (i, jdoc) -> {
-                if(!(jdoc instanceof Javadoc.LineBreak)) {
-                    return jdoc;
+            return docComment.withBody(ListUtils.map(docComment.getBody(), jdoc -> {
+                if (jdoc instanceof Javadoc.Link) {
+                    Javadoc.Link link = (Javadoc.Link) jdoc;
+                    return link.withLabel(ListUtils.map(link.getLabel(), label -> indentLineBreak(label, marginColumn)));
                 }
-                Javadoc.LineBreak lineBreak = (Javadoc.LineBreak) jdoc;
-                String linebreak;
-                if(lineBreak.getMargin().charAt(0) == '\r') {
-                    linebreak = "\r\n";
-                } else {
-                    linebreak = "\n";
-                }
-                return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, marginColumn)));
+                return indentLineBreak(jdoc, marginColumn);
             }));
         }
 
         return comment;
+    }
+
+    private Javadoc indentLineBreak(Javadoc jdoc, int marginColumn) {
+        if (!(jdoc instanceof Javadoc.LineBreak)) {
+            return jdoc;
+        }
+        Javadoc.LineBreak lineBreak = (Javadoc.LineBreak) jdoc;
+        String linebreak = lineBreak.getMargin().charAt(0) == '\r' ? "\r\n" : "\n";
+        return lineBreak.withMargin(lineBreak.getMargin().replaceAll("^\\s+", indent(linebreak, marginColumn)));
     }
 
     private String indent(String whitespace, int shift) {

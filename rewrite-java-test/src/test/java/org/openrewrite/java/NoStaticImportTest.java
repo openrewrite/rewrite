@@ -54,6 +54,51 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepCallWhereTheDeclaringTypeIsNotAccessible() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("a.Hidden *()")),
+          java(
+            """
+              package a;
+
+              class Hidden {
+                  public static int count() { return 1; }
+              }
+              """
+          ),
+          java("package a; public class Middle extends Hidden { }"),
+          java("package a; public class Open extends Middle { }"),
+          java(
+            """
+              package b;
+
+              import a.Open;
+
+              class Other extends Open {
+                  int n = count();
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              class Same extends Open {
+                  int n = count();
+              }
+              """,
+            """
+              package a;
+
+              class Same extends Open {
+                  int n = Hidden.count();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void methodOfNestedType() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()"))
@@ -83,33 +128,56 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
-    void methodOfNestedTypeInTheSamePackage() {
+    void keepImportThatAFieldOrTypeNeeds() {
         rewriteRun(
-          spec -> spec.recipe(new NoStaticImport("p.Outer.Nested from()")),
+          spec -> spec.recipe(new NoStaticImport("a.Lib *()")),
           java(
             """
-              package p;
-              public class Outer {
-                  public static class Nested {
-                      public static Nested from() {
-                          return new Nested();
-                      }
-                  }
+              package a;
+
+              public class Lib {
+                  public static int count = 9;
+                  public static int count() { return 1; }
+                  public static int kind() { return 3; }
+                  public static class kind { public static int k = 4; }
               }
               """
           ),
           java(
             """
-              package p;
-              import static p.Outer.Nested.from;
+              import static a.Lib.count;
+              import static a.Lib.kind;
+
               class Test {
-                  Object o = from();
+                  int n = count() + count;
+                  int o = kind() + kind.k;
               }
               """,
             """
-              package p;
+              import a.Lib;
+
+              import static a.Lib.count;
+              import static a.Lib.kind;
+
               class Test {
-                  Object o = Outer.Nested.from();
+                  int n = Lib.count() + count;
+                  int o = Lib.kind() + kind.k;
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Lib.count;
+
+              class QualifiedField {
+                  int n = count() + a.Lib.count;
+              }
+              """,
+            """
+              import a.Lib;
+
+              class QualifiedField {
+                  int n = Lib.count() + Lib.count;
               }
               """
           )
@@ -423,5 +491,39 @@ class NoStaticImportTest implements RewriteTest {
                 """
               ));
         }
+    }
+
+    @Test
+    void methodOfNestedTypeInTheSamePackage() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("p.Outer.Nested from()")),
+          java(
+            """
+              package p;
+              public class Outer {
+                  public static class Nested {
+                      public static Nested from() {
+                          return new Nested();
+                      }
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+              import static p.Outer.Nested.from;
+              class Test {
+                  Object o = from();
+              }
+              """,
+            """
+              package p;
+              class Test {
+                  Object o = Outer.Nested.from();
+              }
+              """
+          )
+        );
     }
 }

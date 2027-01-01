@@ -199,7 +199,9 @@ func (q *SendQueue) sendList(after, before []any, id func(any) any, onChange fun
 			}
 			if !existed {
 				// New item
-				if asRef {
+				if isNilValue(a) {
+					q.Put(RpcObjectData{State: Delete})
+				} else if asRef {
 					q.add(AsRef(a), onChangeRun)
 				} else {
 					q.add(a, onChangeRun)
@@ -211,6 +213,8 @@ func (q *SendQueue) sendList(after, before []any, id func(any) any, onChange fun
 				}
 				if sameIdentity(aBefore, a) {
 					q.Put(RpcObjectData{State: NoChange})
+				} else if isNilValue(a) {
+					q.Put(RpcObjectData{State: Delete})
 				} else if asRef || isNilValue(aBefore) || !sameType(a, aBefore) {
 					// Type changed, or a ref-deduplicated item, which is always re-added
 					// rather than CHANGEd (see Send)
