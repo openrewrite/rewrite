@@ -1130,40 +1130,46 @@ public class KotlinPrinter<P> extends KotlinVisitor<PrintOutputCapture<P>> {
         private void visitArgumentsContainer(JContainer<Expression> argContainer, Space.Location argsLocation, PrintOutputCapture<P> p) {
             visitSpace(argContainer.getBefore(), argsLocation, p);
             List<JRightPadded<Expression>> args = argContainer.getPadding().getElements();
-            boolean omitParensOnMethod = argContainer.getMarkers().findFirst(OmitParentheses.class).isPresent();
             boolean indexedAccess = argContainer.getMarkers().findFirst(IndexedAccess.class).isPresent();
 
             int argCount = args.size();
             boolean isTrailingLambda = !args.isEmpty() && args.get(argCount - 1).getElement().getMarkers().findFirst(TrailingLambdaArgument.class).isPresent();
+            // The parser gives a call without parentheses at most one argument: a trailing lambda, or the right
+            // side of an infix call. Where a recipe has changed that, the call needs parentheses.
+            boolean omitParens = argContainer.getMarkers().findFirst(OmitParentheses.class).isPresent() &&
+                                 (argCount == 0 || argCount == 1 && !(args.get(0).getElement() instanceof J.Empty));
 
-            if (!omitParensOnMethod) {
+            if (!omitParens) {
                 p.append(indexedAccess ? '[' : '(');
             }
 
-            for (int i = 0; i < argCount; i++) {
+            int inParens = isTrailingLambda ? argCount - 1 : argCount;
+            boolean first = true;
+            for (int i = 0; i < inParens; i++) {
                 JRightPadded<Expression> arg = args.get(i);
-
-                // Print trailing lambda.
-                if (i == argCount - 1 && isTrailingLambda) {
-                    visitSpace(arg.getAfter(), JRightPadded.Location.METHOD_INVOCATION_ARGUMENT.getAfterLocation(), p);
-                    if (!omitParensOnMethod) {
-                        p.append(indexedAccess ? ']' : ')');
-                    }
-                    visit(arg.getElement(), p);
-                    break;
+                if (arg.getElement() instanceof J.Empty && inParens > 1) {
+                    // A recipe has added an argument to `foo() { }`
+                    continue;
                 }
-
-                if (i > 0 && omitParensOnMethod && !args.get(0).getElement().getMarkers().findFirst(OmitParentheses.class).isPresent()) {
-                    p.append(indexedAccess ? ']' : ')');
-                } else if (i > 0) {
+                if (!first) {
                     p.append(',');
                 }
-
+                first = false;
+                if (i < inParens - 1) {
+                    // A recipe can add an argument after a trailing comma
+                    arg = arg.withMarkers(arg.getMarkers().removeByType(TrailingComma.class));
+                }
                 visitRightPadded(arg, JRightPadded.Location.METHOD_INVOCATION_ARGUMENT, p);
             }
 
-            if (!omitParensOnMethod && !isTrailingLambda) {
+            if (isTrailingLambda) {
+                visitSpace(args.get(argCount - 1).getAfter(), JRightPadded.Location.METHOD_INVOCATION_ARGUMENT.getAfterLocation(), p);
+            }
+            if (!omitParens) {
                 p.append(indexedAccess ? ']' : ')');
+            }
+            if (isTrailingLambda) {
+                visit(args.get(argCount - 1).getElement(), p);
             }
         }
 
