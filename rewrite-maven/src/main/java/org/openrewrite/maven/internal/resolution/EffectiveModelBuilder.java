@@ -57,8 +57,6 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URL;
 import java.util.HashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Builds a pom's effective model with Maven's {@link DefaultModelBuilder}. Parents and BOMs come through
@@ -170,8 +168,6 @@ public class EffectiveModelBuilder {
 
         private static final String MAVEN_3_9_SUPER_POM = "META-INF/rewrite/maven-3.9/pom-4.0.0.xml";
 
-        private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+)\\.(\\d+)");
-
         // Each builder is shared by the whole process, as in Maven. Its parts keep no state and every input is on the
         // request, so it is thread-safe. Sharing it also means the super POM is read from the jar only once.
         private static final DefaultModelBuilder SHARED = new ModelBuilderFactory(false, false).newInstance();
@@ -191,7 +187,7 @@ public class EffectiveModelBuilder {
          * and caches the super POM before other threads use it.
          */
         public static DefaultModelBuilder shared(@Nullable String mavenVersion) {
-            return isMaven310OrLater(mavenVersion) ? SHARED : MAVEN_3_9;
+            return EffectiveSettings.isMaven310OrLater(mavenVersion) ? SHARED : MAVEN_3_9;
         }
 
         /**
@@ -200,16 +196,7 @@ public class EffectiveModelBuilder {
          * pass through such states between two recipe edits.
          */
         public static DefaultModelBuilder lenient(@Nullable String mavenVersion) {
-            return isMaven310OrLater(mavenVersion) ? LENIENT : MAVEN_3_9_LENIENT;
-        }
-
-        private static boolean isMaven310OrLater(@Nullable String mavenVersion) {
-            Matcher majorMinor = mavenVersion == null ? null : MAJOR_MINOR.matcher(mavenVersion.trim());
-            if (majorMinor == null || !majorMinor.find()) {
-                return false;
-            }
-            int major = Integer.parseInt(majorMinor.group(1));
-            return major > 3 || major == 3 && Integer.parseInt(majorMinor.group(2)) >= 10;
+            return EffectiveSettings.isMaven310OrLater(mavenVersion) ? LENIENT : MAVEN_3_9_LENIENT;
         }
 
         @Override
