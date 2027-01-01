@@ -16,14 +16,12 @@
 package org.openrewrite.java.isolated;
 
 
-import com.sun.source.doctree.DocCommentTree;
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
-import com.sun.tools.javac.tree.DCTree;
 import com.sun.tools.javac.tree.DocCommentTable;
 import com.sun.tools.javac.tree.EndPosTable;
 import com.sun.tools.javac.tree.JCTree;
@@ -40,6 +38,7 @@ import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
+import org.openrewrite.java.JavadocParser;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.*;
 import org.openrewrite.java.tree.*;
@@ -53,7 +52,6 @@ import java.lang.reflect.Field;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -1949,7 +1947,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             // The spacing of initialized enums such as `ONE   (1)` is handled in the `visitNewClass` method, so set it explicitly to “” here.
             String prefix = isEnum(t) ? "" : source.substring(cursor, endOfPrefix(t));
             cursor += prefix.length();
-            @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithCommentTree(prefix, (JCTree) t, docCommentTable.getCommentTree((JCTree) t)));
+            @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithDocComment(prefix, (JCTree) t));
             return j;
         } catch (Throwable ex) {
             reportJavaParsingException(ex);
@@ -2207,7 +2205,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
 
                 @SuppressWarnings("unchecked")
                 J.VariableDeclarations vars = visitVariables((List<VariableTree>) treeGroup,
-                        formatWithCommentTree(prefix, first, docCommentTable.getCommentTree(first)));
+                        formatWithDocComment(prefix, first));
                 JRightPadded<Statement> paddedVars = padRight(vars, semiDelim.apply(last));
                 cursor(max(endPos(last), cursor));
                 converted.add(paddedVars);
@@ -2649,22 +2647,21 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         return annotations;
     }
 
-    Space formatWithCommentTree(String prefix, JCTree tree, @Nullable DocCommentTree commentTree) {
+    Space formatWithDocComment(String prefix, JCTree tree) {
         Space fmt = format(prefix);
-        if (commentTree == null) {
+        Tokens.Comment docComment = docCommentTable.getComment(tree);
+        if (docComment == null) {
             return fmt;
         }
 
         // Check if this is a markdown-style (///) doc comment
-        boolean isMarkdown = commentTree instanceof DCTree.DCDocComment dcDoc &&
-                dcDoc.comment.getStyle() == Tokens.Comment.CommentStyle.JAVADOC_LINE;
-        if (isMarkdown) {
-            return formatWithMarkdownJavaDoc(tree, commentTree, fmt.getComments(), fmt);
+        if (docComment.getStyle() == Tokens.Comment.CommentStyle.JAVADOC_LINE) {
+            return formatWithMarkdownJavaDoc(tree, fmt.getComments(), fmt);
         }
-        return formatWithTraditionalJavaDoc(tree, commentTree, fmt.getComments(), fmt);
+        return formatWithTraditionalJavaDoc(tree, fmt.getComments(), fmt);
     }
 
-    private Space formatWithMarkdownJavaDoc(JCTree tree, DocCommentTree commentTree, List<Comment> comments, Space fmt) {
+    private Space formatWithMarkdownJavaDoc(JCTree tree, List<Comment> comments, Space fmt) {
         // Find the last consecutive group of single-line comments starting with '/'
         // (these are the /// lines parsed by Space.format() as TextComments)
         int last = -1;
@@ -2705,14 +2702,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         }
 
         String lastSuffix = comments.get(last).getSuffix();
-        Javadoc.DocComment javadoc = (Javadoc.DocComment) new ReloadableJava25JavadocVisitor(
-                context,
-                getCurrentPath(),
-                typeMapping,
-                src.toString(),
-                tree,
-                true
-        ).scan(commentTree, new ArrayList<>(1));
+        Javadoc.DocComment javadoc = parseJavadoc(src.toString(), tree);
         javadoc = javadoc.withMarkers(javadoc.getMarkers().addIfAbsent(new LineComment(randomId())));
         javadoc = javadoc.withSuffix(lastSuffix);
 
@@ -2735,7 +2725,11 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         return countOccurrences(whitespace, "\n") + countOccurrences(whitespace.replace("\r\n", ""), "\r");
     }
 
-    private Space formatWithTraditionalJavaDoc(JCTree tree, DocCommentTree commentTree, List<Comment> comments, Space fmt) {
+    private Javadoc.DocComment parseJavadoc(String source, JCTree tree) {
+        return new JavadocParser(source, new ReloadableJava25JavadocVisitor(context, getCurrentPath(), typeMapping, tree)).parse();
+    }
+
+    private Space formatWithTraditionalJavaDoc(JCTree tree, List<Comment> comments, Space fmt) {
         // Traditional /** ... */ javadoc
         int i;
         for (i = comments.size() - 1; i >= 0; i--) {
@@ -2745,23 +2739,9 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             }
         }
 
-        AtomicReference<Javadoc.DocComment> javadoc = new AtomicReference<>();
-        for (int j = 0; j < comments.size(); j++) {
-            if (i == j) {
-                javadoc.set((Javadoc.DocComment) new ReloadableJava25JavadocVisitor(
-                        context,
-                        getCurrentPath(),
-                        typeMapping,
-                        "/*" + ((TextComment) comments.get(j)).getText(),
-                        tree
-                ).scan(commentTree, new ArrayList<>(1)));
-                break;
-            }
-        }
-
         int javadocIndex = i;
         return fmt.withComments(ListUtils.map(fmt.getComments(), (j, c) ->
-                j == javadocIndex ? javadoc.get().withSuffix(c.getSuffix()) : c));
+                j == javadocIndex ? parseJavadoc("/*" + ((TextComment) c).getText(), tree).withSuffix(c.getSuffix()) : c));
     }
 
     private void addPossibleEmptyStatementsBeforeClosingBrace(List<JRightPadded<Statement>> converted) {

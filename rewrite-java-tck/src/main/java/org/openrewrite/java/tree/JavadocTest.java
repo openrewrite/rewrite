@@ -25,17 +25,19 @@ import org.openrewrite.Issue;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.java.JavaParser;
+import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MinimumJava11;
-import org.openrewrite.java.MinimumJava21;
 import org.openrewrite.java.MinimumJava25;
 import org.openrewrite.java.OrderImports;
 import org.openrewrite.java.format.AutoFormat;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -2387,6 +2389,13 @@ class JavadocTest implements RewriteTest {
               	 * {@return 42}
               	 */
               	int foo();
+
+              	/**
+              	 * {@return the {@code answer}} More text.
+              	 *
+              	 * @since 2.4
+              	 */
+              	int bar();
               }
               """
           )
@@ -3842,7 +3851,6 @@ class JavadocTest implements RewriteTest {
         );
     }
 
-    // Intentionally not gated by @MinimumJava21 so JDK 8/11/17 round-trip behavior is also covered.
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
     @ParameterizedTest
     @ValueSource(strings = {
@@ -3863,7 +3871,6 @@ class JavadocTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @MinimumJava21
     @Test
     void seeAnchorReference() {
         rewriteRun(
@@ -3884,7 +3891,6 @@ class JavadocTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @MinimumJava21
     @Test
     void localAnchorReference() {
         rewriteRun(
@@ -3906,7 +3912,6 @@ class JavadocTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @MinimumJava21
     @Test
     void changeTypeInAnchorReference() {
         rewriteRun(
@@ -3932,6 +3937,554 @@ class JavadocTest implements RewriteTest {
                   Collection<String> field;
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void inlineReturnWithoutClosingBrace() {
+        rewriteRun(
+          java(
+            """
+              interface Test {
+                  /**
+                   * {@return the answer
+                   *
+                   */
+                  int foo();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void serialFieldWithType() {
+        rewriteRun(
+          // The name of a serial field has no type.
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false)),
+          java(
+            """
+              import java.io.ObjectStreamField;
+
+              class Test implements java.io.Serializable {
+                  /**
+                   * Persistent fields.
+                   *
+                   * @serialField  value String
+                   *        The text, see {@link String#length()}.
+                   * @serialField count int
+                   */
+                  private static final ObjectStreamField[] serialPersistentFields = {};
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void inlineTagsWithoutTreeTypeOfTheirOwn() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * Reads {@systemProperty user.home} and {@value %04d Integer#MAX_VALUE}.
+               *
+               * @spec https://example.com/spec.html The specification
+               * @since 1
+               */
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.UnknownInline.class::isInstance)
+                  .singleElement()
+                  .satisfies(j -> assertThat(((Javadoc.UnknownInline) j).getName()).isEqualTo("systemProperty"));
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.InlinedValue.class);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
+
+    @Test
+    void escapedAtSigns() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * @@author is text, and so is {@@code x}.
+               * @@ -2269,7 +2269,7 @@
+               * Done.
+               *
+               * @author me
+               */
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Author.class::isInstance).hasSize(1);
+                assertThat(doc.getBody()).noneMatch(Javadoc.Literal.class::isInstance);
+            })
+          )
+        );
+    }
+
+    @Test
+    void surplusClosingBrace() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Defaults to {@code false}}.
+                   *
+                   * @param a {@link String}} text
+                   * @since 1
+                   */
+                  void m(int a) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unicodeEscapesInTagsAndMarkup() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * <td title="\\u0041">'\\u0020'</td> <code>'\\u005ct'</code> {@code \\u0000} to
+                   *    \\u007f, &#92;u0041 {@link String \\u00e4}
+                   *
+                   * @param \\u00e4b the \\u00fc name
+                   * @see "\\u00dcber"
+                   */
+                  void m(int a) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void malformedTagKeepsFollowingTags() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * {@link String#foo(} and {@value String#a b} and {@ x} and a < b & c
+                   *
+                   * @param
+                   * @throws 42 why
+                   * @see nothing "like" {@code this}
+                   * @inheritDoc {@link String}
+                   * @since 1
+                   */
+                  void m() {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getBody().getStatements().get(0).getComments().get(0);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Link.class);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void tagsInMarkdownCodeAreText() {
+        rewriteRun(
+          java(
+            """
+              /// Write `{@code x}` or ``a ` {@code y}``, unlike {@code z} and a lone ` {@code z}.
+              ///
+              /// ```
+              /// {@code x}
+              /// @Override
+              /// ```
+              ///
+              /// @since 1
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Literal.class::isInstance).hasSize(2);
+                assertThat(doc.getBody()).noneMatch(Javadoc.UnknownBlock.class::isInstance);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
+
+    @Test
+    void memberOfGenericInheritedOrOuterClass() {
+        rewriteRun(
+          java(
+            """
+              interface Source<T> {
+                  T read(T t);
+              }
+
+              interface BufferedSource<T> extends Source<T> {
+              }
+
+              class Base<T> {
+                  T value;
+
+                  void reset(T t) {
+                  }
+              }
+
+              /**
+               * {@link #own()} {@link #field} {@link #value} {@link #reset(Object)} {@link #read(Object)}
+               */
+              abstract class Test<T> extends Base<T> implements BufferedSource<T> {
+                  int field;
+
+                  void own() {
+                  }
+
+                  class Inner {
+                      /**
+                       * {@link #own()} {@link #field} {@link #reset} {@link #value}
+                       */
+                      void value() {
+                      }
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<String> members = new ArrayList<>();
+                new JavaVisitor<Integer>() {
+                    @Override
+                    public Space visitSpace(Space space, Space.Location loc, Integer p) {
+                        for (Comment comment : space.getComments()) {
+                            for (Javadoc javadoc : ((Javadoc.DocComment) comment).getBody()) {
+                                if (javadoc instanceof Javadoc.Link) {
+                                    J tree = ((Javadoc.Link) javadoc).getTreeReference().getTree();
+                                    JavaType.Method method = tree instanceof J.MethodInvocation ?
+                                      ((J.MethodInvocation) tree).getMethodType() : ((J.MemberReference) tree).getMethodType();
+                                    JavaType.Variable field = tree instanceof J.MemberReference ?
+                                      ((J.MemberReference) tree).getVariableType() : null;
+                                    members.add(method != null ?
+                                      String.join(".", method.getDeclaringType().getClassName(), method.getName()) :
+                                      String.join(".", TypeUtils.asFullyQualified(field.getOwner()).getClassName(), field.getName()));
+                                }
+                            }
+                        }
+                        return space;
+                    }
+                }.visit(cu, 0);
+                assertThat(members).containsExactly(
+                  "Test.own", "Test.field", "Base.value", "Base.reset", "Source.read",
+                  "Test.own", "Test.field", "Base.reset", "Test.Inner.value");
+            })
+          )
+        );
+    }
+
+    @Test
+    void annotatedTypeInReference() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+
+              /**
+               * {@link List<@Deprecated String>}
+               *
+               * @see List<@Deprecated String>
+               */
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void changeTypeInMarkdownLinks() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List], [the `size()`
+              /// of a list][List#size()], [java.util.List#toArray(Object\\[\\])], [List##anchor] and [List#missing].
+              ///
+              /// @see List
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [Collection], [the `size()`
+              /// of a list][Collection#size()], [java.util.Collection#toArray(Object\\[\\])], [Collection##anchor] and [Collection#missing].
+              ///
+              /// @see Collection
+              class Test {
+                  Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownLinkToOwnMember() {
+        rewriteRun(
+          java(
+            """
+              /// Calls [the other one][#copy(int\\[\\])].
+              class Test {
+                  void copy(int[] a) {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Link.class::isInstance)
+                  .singleElement()
+                  .satisfies(j -> {
+                      Javadoc.Link link = (Javadoc.Link) j;
+                      assertThat(link.getLabel()).singleElement()
+                        .satisfies(label -> assertThat(((Javadoc.Text) label).getText()).isEqualTo("the other one"));
+                      assertThat(((J.MethodInvocation) link.getTreeReference().getTree()).getMethodType()).isNotNull();
+                  });
+            })
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void changeTypeInCollapsedAndOwnMemberMarkdownLinks() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List][] and [#copy(List)].
+              class Test {
+                  void copy(List<String> a) {
+                  }
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [Collection][] and [#copy(Collection)].
+              class Test {
+                  void copy(Collection<String> a) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void autoFormatIndentsMarkdownLabel() {
+        rewriteRun(
+          spec -> spec.recipe(new AutoFormat(null)),
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                /// See [the list
+                /// of things][List].
+                List<String> field;
+              }
+              """,
+            """
+              import java.util.List;
+
+              class Test {
+                  /// See [the list
+                  /// of things][List].
+                  List<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownLabelEndsWithItsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// {@summary From [0} to n][List].
+              ///
+              /// A [label\\
+              ///
+              /// split][List] and [one
+              /// ~~~
+              /// x][List]
+              /// ~~~
+              ///
+              /// @see List
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// {@summary From [0} to n][Collection].
+              ///
+              /// A [label\\
+              ///
+              /// split][Collection] and [one
+              /// ~~~
+              /// x][List]
+              /// ~~~
+              ///
+              /// @see Collection
+              class Test {
+                  Collection<String> field;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).noneMatch(Javadoc.Erroneous.class::isInstance);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Link.class::isInstance)
+                  .hasSize(2)
+                  .allSatisfy(link -> assertThat(((Javadoc.Link) link).getLabel()).isEmpty());
+            })
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void changeTypeInMarkdownLinkToArrayAndInsideLabel() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List\\[\\]] and [the [List] type][String].
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [Collection\\[\\]] and [the [Collection] type][String].
+              class Test {
+                  Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownLinkDefinitionTakesPrecedenceOverType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List] and [java.util.List].
+              ///
+              /// [list]: https://example.com/list "Lists"
+              ///
+              /// [java.util.List]:
+              /// ~~~
+              /// code
+              /// ~~~
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [List] and [java.util.Collection].
+              ///
+              /// [list]: https://example.com/list "Lists"
+              ///
+              /// [java.util.Collection]:
+              /// ~~~
+              /// code
+              /// ~~~
+              class Test {
+                  Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void changeTypeToPrimitiveInMarkdownLinks() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.lang.Integer", "int", null))
+            // The parser makes a J.Identifier of a primitive type in a reference, and text of `[int]`.
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserShapedTrees(false).build()),
+          java(
+            """
+              /// See [Integer] and [String#valueOf(Integer)].
+              class Test {
+              }
+              """,
+            """
+              /// See [int] and [String#valueOf(int)].
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownBracketsThatAreNotReferences() {
+        rewriteRun(
+          java(
+            """
+              /// [Note] that a[0], [x], [#1], [#missing], [text][Missing], [], [String and
+              ///
+              /// String], [String](https://example.com), \\[String], `[String]` and {@code [String]} are text,
+              /// as are [@Deprecated String], [java.util.List<@Deprecated String>] and [String##a\\[0\\]].
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).noneMatch(Javadoc.Link.class::isInstance);
+            })
           )
         );
     }

@@ -18,6 +18,7 @@ package org.openrewrite.docker.tree;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.docker.Assertions.docker;
 
 class CommentTest implements RewriteTest {
@@ -88,6 +89,44 @@ class CommentTest implements RewriteTest {
               FROM 'ubuntu:22.04' # Trailing comment
               RUN apt-get update
               """
+          )
+        );
+    }
+
+    @Test
+    void commentThatLooksLikeDirective() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              # FULL=true
+              USER y
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getStages().getFirst().getInstructions()).hasSize(1)
+            )
+          )
+        );
+    }
+
+    @Test
+    void commentWithinContinuedCommand() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              RUN a; \\
+              # it's a comment
+                user add
+              USER y
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getStages().getFirst().getInstructions())
+                .satisfiesExactly(
+                  run -> assertThat(run).isInstanceOf(Docker.Run.class),
+                  user -> assertThat(user).isInstanceOf(Docker.User.class)
+                )
+            )
           )
         );
     }

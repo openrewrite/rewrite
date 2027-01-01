@@ -92,11 +92,11 @@ internal static class TypeAttribution
         IReadOnlyDictionary<SourceFile, RewriteTest.FreshParse> fresh)
     {
         var found = new StringBuilder();
-        foreach (var (_, after) in results)
+        foreach (var (before, after) in results)
         {
             if (after is CompilationUnit cu && fresh.TryGetValue(after, out var parse) && parse is { Unit: not null, Model: { } model } &&
-                Find(cu, model, owners: false).Where(d => !IsMadeFromItsName(d)).ToList() is { Count: > 0 } all &&
-                WithoutUnresolved(all, model) is { Count: > 0 } differences)
+                Find(cu, model, owners: false, unresolved: true).Where(d => !IsMadeFromItsName(d)).ToList() is { Count: > 0 } all &&
+                WithoutUnresolved(all, model, before) is { Count: > 0 } differences)
             {
                 found.Append(Describe(cu, differences));
             }
@@ -123,12 +123,31 @@ internal static class TypeAttribution
 
     /// <summary>
     /// Leaves out what the compiler can't tell of a file with an error, since a recipe can write code that needs a
-    /// reference the test doesn't have. An unresolved attribute, for one, leaves its arguments without a type.
+    /// reference the test doesn't have. An unresolved attribute, for one, leaves its arguments without a type. What
+    /// stays is a node that neither the compiler nor the recipe gives a type, unless the input has it too.
     /// </summary>
-    private static List<Difference> WithoutUnresolved(List<Difference> differences, SemanticModel model) =>
-        model.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error)
-            ? differences.Where(d => d.Expected != None && !d.Expected.Contains(Unresolved)).ToList()
-            : differences;
+    private static List<Difference> WithoutUnresolved(List<Difference> differences, SemanticModel model, SourceFile? before)
+    {
+        if (!model.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
+        {
+            // the compiler has no type for some code that compiles, such as a lambda or the constraint notnull
+            return differences.Where(d => !IsUntyped(d)).ToList();
+        }
+        var untyped = differences.Any(IsUntyped) && before is CompilationUnit cu ? UntypedNodes(cu) : [];
+        return differences.Where(d => IsUntyped(d)
+            ? !untyped.Contains((d.Node.Id, d.Property))
+            : d.Expected != None && !d.Expected.Contains(Unresolved)).ToList();
+    }
+
+    private static bool IsUntyped(Difference difference) => difference is { Actual: None or Unknown, Expected: Unresolved };
+
+    /// <summary>The first branch of a source with an <c>#if</c>, which is the only one with types.</summary>
+    private static CompilationUnit TypedBranch(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective directive }] ? directive.Branches[0].Element : cu;
+
+    private static HashSet<(Guid, string)> UntypedNodes(CompilationUnit cu) => Print(TypedBranch(cu)).Nodes
+        .SelectMany(n => TypedProperties.Of(n.Node).Where(p => p.Type is null or JavaType.Unknown).Select(p => (n.Node.Id, p.Property)))
+        .ToHashSet();
 
     private static string Describe(CompilationUnit cu, List<Difference> differences)
     {
@@ -137,7 +156,8 @@ internal static class TypeAttribution
         {
             var text = Whitespace.Replace(difference.Text.Trim(), " ");
             found.Append($"    {difference.Node.GetType().Name.Split('`')[0]} `{(text.Length > SnippetLength ? text[..SnippetLength] + "..." : text)}` " +
-                         $"has {difference.Actual} as {difference.Property} where the compiler has {difference.Expected}\n");
+                         $"has {difference.Actual} as {difference.Property}" +
+                         (IsUntyped(difference) ? ", and the compiler can't resolve it\n" : $" where the compiler has {difference.Expected}\n"));
         }
         if (differences.Count > MaxPerFile)
         {
@@ -151,12 +171,16 @@ internal static class TypeAttribution
     /// Whether to compare the owner of a variable, which a recipe that changes a method's signature leaves outdated on
     /// the method's parameters.
     /// </param>
-    public static List<Difference> Find(CompilationUnit cu, SemanticModel model, bool owners = true)
+    /// <param name="unresolved">
+    /// Whether to also find the nodes without a type that the compiler can't resolve. A namespace never has one.
+    /// </param>
+    public static List<Difference> Find(CompilationUnit cu, SemanticModel model, bool owners = true, bool unresolved = false)
     {
-        if (cu.Members is [{ Element: ConditionalDirective directive }])
+        var typedBranch = TypedBranch(cu);
+        if (typedBranch != cu)
         {
-            // only the first branch is typed, and its text has a comment where each directive was
-            cu = directive.Branches[0].Element;
+            // its text has a comment where each directive was
+            cu = typedBranch;
             var branch = CSharpSyntaxTree.ParseText(Print(cu).Printed.ToString(),
                 ((CSharpParseOptions)model.SyntaxTree.Options).WithPreprocessorSymbols(Array.Empty<string>()), model.SyntaxTree.FilePath);
             model = model.Compilation.ReplaceSyntaxTree(model.SyntaxTree, branch).GetSemanticModel(branch);
@@ -186,7 +210,7 @@ internal static class TypeAttribution
                 var actual = type is JavaType.Variable variable ? Variable(variable, owners) : Name(type);
                 var expected = compiler.Expected(node, parent, property);
                 // a type that a node takes from a child is checked on the child
-                if (!Same(actual, expected) && (stored || expected is not (None or Unmatched)))
+                if ((!Same(actual, expected) || unresolved && expected == Unresolved && !source.MayBeNamespace) && (stored || expected is not (None or Unmatched)))
                 {
                     var difference = new Difference(node, parent, property, actual, expected, source.Whole.LastOrDefault(), text[start..end]);
                     if (!Gaps.Any(gap => gap.Covers(difference)))
@@ -251,6 +275,10 @@ internal static class TypeAttribution
         public T? Ending<T>() where T : SyntaxNode =>
             Last.Parent!.AncestorsAndSelf().TakeWhile(n => n.Span.End == Last.Span.End && n.SpanStart >= First.SpanStart).OfType<T>().LastOrDefault();
 
+        /// <summary>Whether these tokens are in a using or what a dot follows, which may be a namespace.</summary>
+        public bool MayBeNamespace => First.Parent!.FirstAncestorOrSelf<UsingDirectiveSyntax>() != null ||
+                                      Last.GetNextToken().IsKind(SyntaxKind.DotToken);
+
         /// <summary>
         /// The innermost declaration these tokens are the part of that its node prints, which leaves out the attributes
         /// before it or the semicolon after it.
@@ -286,8 +314,7 @@ internal static class TypeAttribution
             (Identifier name, _) => TypeOfName(name, parent),
             (MemberReference, "VariableType") => Variable(Symbol),
             (MemberReference, "MethodType") => Method(Symbol as IMethodSymbol),
-            (MethodInvocation, "MethodType") => Method(Called()),
-            (NewClass, "ConstructorType") => Method(Called()),
+            (MethodInvocation, "MethodType") or (NewClass, "ConstructorType") => Called() is { } method ? Method(method) : NamesNothing ? Unresolved : None,
             (MethodInvocation or NewClass, _) when Called() is { } called => TypeOf(called.MethodKind == MethodKind.Constructor ? called.ContainingType : called.ReturnType),
             // the type of the node inside, which is checked there
             (NamedExpression or RefExpression or NullSafeExpression or CheckedExpression or StackAllocExpression or PositionalPattern, _) => None,
@@ -316,8 +343,12 @@ internal static class TypeAttribution
         };
 
         private string RawType() => source.Last.Parent is GenericNameSyntax generic && Bound(generic) is { } symbol
-            ? symbol is INamedTypeSymbol type ? Name(type.OriginalDefinition) : TypeOf(symbol)
+            ? NamedType(symbol) is { } type ? Name(type.OriginalDefinition) : TypeOf(symbol)
             : Unresolved;
+
+        /// <summary>The type a name stands for, which the name of an attribute binds to a constructor of.</summary>
+        private static INamedTypeSymbol? NamedType(ISymbol? symbol) =>
+            symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor ? constructor.ContainingType : symbol as INamedTypeSymbol;
 
         /// <summary>In <c>int[][]</c> the node of <c>int[]</c> has no syntax of its own.</summary>
         private string InnerArray(ArrayType node)
@@ -394,6 +425,14 @@ internal static class TypeAttribution
                   // the compiler reports no symbol for new Action(M)
                   (call is BaseObjectCreationExpressionSyntax && model.GetTypeInfo(call).Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } type ? type.InstanceConstructors.Single() : null);
         }
+
+        /// <summary>
+        /// Whether what is called doesn't resolve, unlike a nameof or a dynamic call, which has no method either. An error in
+        /// an argument isn't one of the call.
+        /// </summary>
+        private bool NamesNothing =>
+            (source.Ending<InvocationExpressionSyntax>()?.Expression ?? (SyntaxNode?)source.Ending<ObjectCreationExpressionSyntax>()?.Type) is { } named &&
+            model.GetDiagnostics(named.Span).Any(d => d.Severity == DiagnosticSeverity.Error && named.Span.Contains(d.Location.SourceSpan));
 
         /// <summary>The operators, conversions, indexers and constructors that a node calls and its source doesn't name.</summary>
         public IEnumerable<IMethodSymbol> CalledWithoutName(J node)
@@ -557,7 +596,7 @@ internal static class TypeAttribution
                 // the name of a call has the type of the method it calls, as in Java
                 return Method(Call(source.First));
             }
-            if (reference is GenericNameSyntax && symbol is INamedTypeSymbol generic)
+            if (reference is GenericNameSyntax && NamedType(symbol) is { } generic)
             {
                 return Name(generic.OriginalDefinition);
             }

@@ -20,7 +20,6 @@ import com.sun.source.tree.*;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
-import com.sun.tools.javac.tree.DCTree;
 import com.sun.tools.javac.tree.DocCommentTable;
 import com.sun.tools.javac.tree.EndPosTable;
 import com.sun.tools.javac.tree.JCTree;
@@ -34,6 +33,7 @@ import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
+import org.openrewrite.java.JavadocParser;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.marker.TrailingComma;
@@ -1731,7 +1731,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
             // The spacing of initialized enums such as `ONE   (1)` is handled in the `visitNewClass` method, so set it explicitly to “” here.
             String prefix = isEnum(t) ? "" : source.substring(cursor, endOfPrefix(t));
             cursor += prefix.length();
-            @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithCommentTree(prefix, (JCTree) t, docCommentTable.getCommentTree((JCTree) t)));
+            @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithDocComment(prefix, (JCTree) t));
             return j;
         } catch (Throwable ex) {
             // Rethrown through every enclosing convert(), so describe it once. A stack overflow's
@@ -1991,7 +1991,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
 
                 @SuppressWarnings("unchecked")
                 J.VariableDeclarations vars = visitVariables((List<VariableTree>) treeGroup,
-                        formatWithCommentTree(prefix, first, docCommentTable.getCommentTree(first)));
+                        formatWithDocComment(prefix, first));
                 JRightPadded<Statement> paddedVars = padRight(vars, semiDelim.apply(last));
                 cursor(max(endPos(last), cursor));
                 converted.add(paddedVars);
@@ -2428,9 +2428,9 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
         return annotations;
     }
 
-    Space formatWithCommentTree(String prefix, JCTree tree, DCTree.@Nullable DCDocComment commentTree) {
+    Space formatWithDocComment(String prefix, JCTree tree) {
         Space fmt = format(prefix);
-        if (commentTree != null) {
+        if (docCommentTable.hasComment(tree)) {
             List<Comment> comments = fmt.getComments();
             int i;
             for (i = comments.size() - 1; i >= 0; i--) {
@@ -2440,23 +2440,12 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
                 }
             }
 
-            AtomicReference<Javadoc.DocComment> javadoc = new AtomicReference<>();
-            for (int j = 0; j < comments.size(); j++) {
-                if (i == j) {
-                    javadoc.set((Javadoc.DocComment) new ReloadableJava11JavadocVisitor(
-                            context,
-                            getCurrentPath(),
-                            typeMapping,
-                            "/*" + ((TextComment) comments.get(j)).getText(),
-                            tree
-                    ).scan(commentTree, new ArrayList<>(1)));
-                    break;
-                }
-            }
-
             int javadocIndex = i;
             return fmt.withComments(ListUtils.map(fmt.getComments(), (j, c) ->
-                    j == javadocIndex ? javadoc.get().withSuffix(c.getSuffix()) : c));
+                    j == javadocIndex ? new JavadocParser(
+                            "/*" + ((TextComment) c).getText(),
+                            new ReloadableJava11JavadocVisitor(context, getCurrentPath(), typeMapping, docCommentTable, tree)
+                    ).parse().withSuffix(c.getSuffix()) : c));
         }
 
         return fmt;
