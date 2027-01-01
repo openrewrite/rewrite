@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.tree;
 
+import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -4192,6 +4193,25 @@ class JavadocTest implements RewriteTest {
                   "Test.own", "Test.field", "Base.reset", "Test.Inner.value");
             })
           )
+        );
+    }
+
+    @Test
+    void methodParametersInSecondDeclarationOfClass() {
+        @Language("java")
+        String source = """
+          class Test {
+              /**
+               * {@link java.lang.String#valueOf(int)}
+               */
+              int field;
+          }
+          """;
+        rewriteRun(
+          // javac attributes only the first declaration.
+          spec -> spec.typeValidationOptions(TypeValidation.none()),
+          java(source, spec -> spec.path("one/Test.java")),
+          java(source, spec -> spec.path("two/Test.java"))
         );
     }
 

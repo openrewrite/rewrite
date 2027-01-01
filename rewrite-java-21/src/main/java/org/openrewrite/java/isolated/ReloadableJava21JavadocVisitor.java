@@ -208,15 +208,7 @@ public class ReloadableJava21JavadocVisitor implements JavadocParser.References 
     }
 
     private Expression qualifier(JCTree type) {
-        if (!resolveWithoutCompleting(type)) {
-            try {
-                attr.attribType(type, symbol);
-            } catch (NullPointerException ignored) {
-                // best effort, can result in:
-                // java.lang.NullPointerException: Cannot read field "info" because "env" is null
-                //   at com.sun.tools.javac.comp.Attr.attribType(Attr.java:404)
-            }
-        }
+        attribType(type);
         return (Expression) javaVisitor.scan(type, Space.EMPTY);
     }
 
@@ -324,8 +316,8 @@ public class ReloadableJava21JavadocVisitor implements JavadocParser.References 
                     for (int i = 0; i < ref.paramTypes.size(); i++) {
                         JCTree param = ref.paramTypes.get(i);
                         JavaType testParamType = parameterTypes.get(i);
-                        Type paramType = resolveWithoutCompleting(param) ? param.type : attr.attribType(param, symbol);
-                        if (!paramTypeMatches(testParamType, paramType)) {
+                        Type paramType = attribType(param);
+                        if (paramType == null || !paramTypeMatches(testParamType, paramType)) {
                             continue nextMethod;
                         }
                     }
@@ -334,6 +326,21 @@ public class ReloadableJava21JavadocVisitor implements JavadocParser.References 
             }
         }
         return null;
+    }
+
+    /**
+     * @return The type, or {@code null} when javac has no scope to look up names in, as for the second of two sources
+     * that declare the same class.
+     */
+    private @Nullable Type attribType(JCTree type) {
+        if (resolveWithoutCompleting(type)) {
+            return type.type;
+        }
+        try {
+            return attr.attribType(type, symbol);
+        } catch (NullPointerException ignored) {
+            return null;
+        }
     }
 
     /**
