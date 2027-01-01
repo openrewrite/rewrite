@@ -3639,4 +3639,38 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepSpacesAndSymbolsInArrayElements() {
+        rewriteRun(
+          spec -> spec.recipe(new AddOrUpdateAnnotationAttribute("org.example.Foo", "strings", "home=${user.home}, a + b", null, null, true)),
+          java(
+            """
+              package org.example;
+              public @interface Foo {
+                  String name() default "";
+                  String[] strings() default {};
+                  int[] numbers() default {};
+                  Class<?>[] classes() default {};
+              }
+              """
+          ),
+          java(
+            """
+              import org.example.Foo;
+
+              @Foo(strings = {"x"})
+              class A {
+              }
+              """,
+            """
+              import org.example.Foo;
+
+              @Foo(strings = {"x", "home=${user.home}", "a + b"})
+              class A {
+              }
+              """
+          )
+        );
+    }
 }
