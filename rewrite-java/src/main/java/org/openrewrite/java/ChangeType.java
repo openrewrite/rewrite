@@ -593,7 +593,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                                 !originalType.getPackageName().equals(((JavaType.FullyQualified) targetType).getPackageName())) {
                             return qualifiedName((JavaType.FullyQualified) targetType, ident.getPrefix());
                         }
-                        if (((JavaType.FullyQualified) targetType).getOwningClass() != null) {
+                        if (isInnerClassInScope(iType)) {
+                            String name = ((JavaType.FullyQualified) targetType).getFullyQualifiedName();
+                            ident = ident.withSimpleName(name.substring(name.lastIndexOf('$') + 1));
+                        } else if (((JavaType.FullyQualified) targetType).getOwningClass() != null) {
                             JavaType.FullyQualified target = (JavaType.FullyQualified) targetType;
                             return hasNoConflictingName(sf) || annotated ?
                                     name(target.getClassName(), target, ident.getPrefix()) :
@@ -620,6 +623,39 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             }
             ident = ident.withType(updateType(ident.getType()));
             return visitAndCast(ident, ctx, super::visitIdentifier);
+        }
+
+        /**
+         * Whether the identifier names an inner class of a generic class whose members are in scope, and the target is
+         * in the same class. There {@code Inner} means {@code Outer<T>.Inner}, and {@code Outer.Inner} is the raw type.
+         */
+        private boolean isInnerClassInScope(JavaType.@Nullable FullyQualified type) {
+            JavaType.FullyQualified owner = type == null ? null : type.getOwningClass();
+            JavaType.FullyQualified targetOwner = ((JavaType.FullyQualified) targetType).getOwningClass();
+            if (owner == null || targetOwner == null || type.hasFlags(Flag.Static) ||
+                !TypeUtils.isOfClassType(targetOwner, owner.getFullyQualifiedName())) {
+                return false;
+            }
+            boolean inScope = false;
+            Object child = null;
+            for (Iterator<Object> path = getCursor().getPath(J.class::isInstance); path.hasNext(); ) {
+                Object tree = path.next();
+                if (tree instanceof J.ClassDeclaration && child instanceof J.Block) {
+                    J.ClassDeclaration enclosing = (J.ClassDeclaration) tree;
+                    inScope |= TypeUtils.isAssignableTo(owner.getFullyQualifiedName(), enclosing.getType());
+                }
+                child = tree;
+            }
+            return inScope && isInGenericClass(type);
+        }
+
+        private boolean isInGenericClass(JavaType.FullyQualified type) {
+            for (JavaType.FullyQualified t = type; t.getOwningClass() != null && !t.hasFlags(Flag.Static); t = t.getOwningClass()) {
+                if (!t.getOwningClass().getTypeParameters().isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static boolean isDeclarationName(Object parent, J.Identifier ident) {

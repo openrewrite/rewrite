@@ -5311,4 +5311,53 @@ class ChangeTypeTest implements RewriteTest {
         Statement field = cu.getClasses().getFirst().getBody().getStatements().get(index);
         return ((J.VariableDeclarations) field).getTypeAsFullyQualified();
     }
+
+    @Test
+    void innerClassOfGenericClass() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Outer$Inner", "a.Outer$Renamed", false)),
+          java(
+            """
+              package a;
+
+              class Outer<T> {
+                  class Inner {
+                      T value;
+                  }
+
+                  static class Sub extends Outer<String> {
+                      String get(Inner inner) {
+                          return inner.value;
+                      }
+                  }
+
+                  T get() {
+                      Inner inner = new Inner();
+                      return inner.value;
+                  }
+              }
+              """,
+            """
+              package a;
+
+              class Outer<T> {
+                  class Renamed {
+                      T value;
+                  }
+
+                  static class Sub extends Outer<String> {
+                      String get(Renamed inner) {
+                          return inner.value;
+                      }
+                  }
+
+                  T get() {
+                      Renamed inner = new Renamed();
+                      return inner.value;
+                  }
+              }
+              """
+          )
+        );
+    }
 }
