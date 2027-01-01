@@ -21,9 +21,12 @@ import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Markers;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.emptyList;
 
@@ -77,7 +80,7 @@ public class NoStaticImport extends Recipe {
 
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
-                    if (!getAfterVisit().contains(op)) {
+                    if (!getAfterVisit().contains(op) && !isCalledOutsideClass(method.getSimpleName())) {
                         doAfterVisit(op);
                     }
 
@@ -112,6 +115,26 @@ public class NoStaticImport extends Recipe {
                             null));
                 }
                 return m;
+            }
+
+            /**
+             * A call outside a class, such as in a Groovy script, keeps its name and so still needs the import.
+             */
+            private boolean isCalledOutsideClass(String name) {
+                return new JavaIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, AtomicBoolean found) {
+                        return classDecl;
+                    }
+
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean found) {
+                        if (method.getSelect() == null && name.equals(method.getSimpleName())) {
+                            found.set(true);
+                        }
+                        return super.visitMethodInvocation(method, found);
+                    }
+                }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
             }
         });
     }
