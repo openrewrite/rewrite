@@ -25,6 +25,7 @@ import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.lang.reflect.Field;
@@ -140,8 +141,20 @@ public class ReplaceStringLiteralWithConstant extends Recipe {
                     .imports(owningType)
                     .build()
                     .apply(getCursor(), literal.getCoordinates().replace())
-                    .withPrefix(literal.getPrefix());
+                    .withPrefix(followsKeyword(literal) ? Space.SINGLE_SPACE : literal.getPrefix());
             return constant instanceof J.FieldAccess ? attributed((J.FieldAccess) constant) : constant;
+        }
+
+        /**
+         * Whether nothing separates the literal from a keyword, as in {@code return"a"}, which a name can't follow.
+         */
+        private boolean followsKeyword(J.Literal literal) {
+            if (!literal.getPrefix().isEmpty()) {
+                return false;
+            }
+            Object parent = getCursor().getParentTreeCursor().getValue();
+            return parent instanceof J.Return || parent instanceof J.Yield ||
+                   parent instanceof J.Case && ((J.Case) parent).getCaseLabels().stream().findFirst().filter(literal::isScope).isPresent();
         }
 
         /**

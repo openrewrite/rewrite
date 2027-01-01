@@ -402,4 +402,59 @@ class ReplaceStringLiteralWithConstantTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void literalRightAfterAKeyword() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceStringLiteralWithConstant("x", "p.K.V")),
+          //language=java
+          java(
+            """
+              package p;
+              public class K {
+                  public static final String V = "x";
+              }
+              """
+          ),
+          //language=java
+          java(
+            """
+              package p;
+              class Test {
+                  String m(String s) {
+                      switch (s) {
+                          case"x":
+                              return"x";
+                          case "y","x y":
+                              return("x");
+                          default:
+                              return switch (s) {
+                                  case "z": yield"x";
+                                  default: yield "x";
+                              };
+                      }
+                  }
+              }
+              """,
+            """
+              package p;
+              class Test {
+                  String m(String s) {
+                      switch (s) {
+                          case K.V:
+                              return K.V;
+                          case "y","x y":
+                              return(K.V);
+                          default:
+                              return switch (s) {
+                                  case "z": yield K.V;
+                                  default: yield K.V;
+                              };
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }
