@@ -87,6 +87,34 @@ class ChangeTypeTest implements RewriteTest {
     }
 
     @Test
+    void changeTypeOfVararg() {
+        rewriteRun(
+          kotlin(
+            """
+              package a.b
+              class Original
+              """
+          ),
+          kotlin(
+            """
+              import a.b.Original
+
+              fun direct(vararg xs: Original) = xs.size
+              fun nullable(vararg xs: Original?) = xs.size
+              fun list(vararg xs: List<Original>) = xs.size
+              """,
+            """
+              import x.y.Target
+
+              fun direct(vararg xs: Target) = xs.size
+              fun nullable(vararg xs: Target?) = xs.size
+              fun list(vararg xs: List<Target>) = xs.size
+              """
+          )
+        );
+    }
+
+    @Test
     void changeEscapedType() {
         rewriteRun(
           kotlin(

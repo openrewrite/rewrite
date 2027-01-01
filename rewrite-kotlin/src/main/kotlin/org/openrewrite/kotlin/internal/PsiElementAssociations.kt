@@ -84,7 +84,15 @@ class PsiElementAssociations(val typeMapping: KotlinTypeMapping, val file: FirFi
                 data: MutableMap<PsiElement, MutableList<FirInfo>>
             ) {
                 super.visitResolvedTypeRef(resolvedTypeRef, data)
-                if (resolvedTypeRef.psi is KtTypeReference) {
+                val psiType = resolvedTypeRef.psi
+                if (psiType is KtTypeReference && (psiType.parent as? KtParameter)?.isVarArg == true) {
+                    // `vararg x: T` has the type `Array<out T>`, but the source names only `T`
+                    val elementType = resolvedTypeRef.coneType.arrayElementType()
+                    if (elementType != null) {
+                        visitType(elementType, psiType, data)
+                        typeMap[psiType] = elementType
+                    }
+                } else if (resolvedTypeRef.psi is KtTypeReference) {
                     if (resolvedTypeRef.coneType is ConeClassLikeType) {
                         if (resolvedTypeRef.coneType.typeArguments.isNotEmpty() && resolvedTypeRef.psi is KtTypeReference) {
                             visitType(resolvedTypeRef.coneType, resolvedTypeRef.psi as KtTypeReference, data)
