@@ -1331,8 +1331,9 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             String gav = (String) ((J.Literal) firstArg).getValue();
             if (gav != null) {
                 Dependency dep = DependencyNotation.parse(gav);
-                if (dep != null && !newVersion.equals(dep.getVersion())) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(newVersion));
+                String version = dep == null ? newVersion : keepStrictShorthand(dep.getVersion(), newVersion);
+                if (dep != null && !version.equals(dep.getVersion())) {
+                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(version));
                     updated = m.withArguments(ListUtils.mapFirst(m.getArguments(),
                             arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, DependencyNotation.toStringNotation(updatedDep))));
                 } else if (dep == null && isMultiComponentDefinition(m.getArguments())) {
@@ -1524,13 +1525,22 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                                                           List<? extends Expression> quoteFrom) {
         if (declaredVersion instanceof J.Literal) {
             J.Literal literal = (J.Literal) declaredVersion;
-            J.Literal updated = ChangeStringLiteral.withStringValue(literal, newVersion);
+            J.Literal updated = ChangeStringLiteral.withStringValue(literal,
+                    keepStrictShorthand(literal.getValue() instanceof String ? (String) literal.getValue() : null, newVersion));
             return updated == literal ? null : updated;
         }
         String quote = quoteOf(quoteFrom);
         String quotedVersion = quote + newVersion + quote;
         return new J.Literal(randomId(), declaredVersion.getPrefix(), declaredVersion.getMarkers(),
                 newVersion, quotedVersion, null, JavaType.Primitive.String);
+    }
+
+    /**
+     * {@code 1.0!!} is Gradle's shorthand for a strict version, which stays strict when its version changes.
+     */
+    private static String keepStrictShorthand(@Nullable String declaredVersion, String newVersion) {
+        return declaredVersion != null && declaredVersion.endsWith("!!") && !newVersion.contains("!!") ?
+                newVersion + "!!" : newVersion;
     }
 
     private static List<Expression> insertBeforeTrailingClosure(List<Expression> arguments, Expression argument) {

@@ -814,43 +814,50 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                 Map<GroupArtifact, Map<String, String>> projectRequiredUpdates = gradleProject != null ? stillRequiredUpdates(acc, gradleProject) : emptyMap();
                 Map<String, GroupArtifact> bomProperties = gradleProject != null ? acc.bomPropertiesPerProject.getOrDefault(getGradleProjectKey(gradleProject), emptyMap()) : emptyMap();
                 if (projectRequiredUpdates.keySet().stream().anyMatch(ga -> dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) && !bomProperties.containsValue(ga))) {
-                    cu = (JavaSourceFile) Preconditions.check(
-                            not(new JavaIsoVisitor<ExecutionContext>() {
-                                @Override
-                                public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                                    if (tree instanceof G.CompilationUnit) {
-                                        return new UsesMethod<>(CONSTRAINTS_MATCHER).visit(tree, ctx);
-                                    }
-                                    // Kotlin is not type attributed, so do things more manually
-                                    return super.visit(tree, ctx);
-                                }
-
-                                @Override
-                                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                                    J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                                    if ("constraints".equals(m.getSimpleName()) && withinBlock(getCursor(), "dependencies")) {
-                                        return SearchResult.found(m);
-                                    }
-                                    return m;
-                                }
-                            }),
-                            new AddConstraintsBlock(cu instanceof K.CompilationUnit)
-                    ).visitNonNull(cu, ctx);
-
-                    for (Map.Entry<GroupArtifact, Map<String, String>> update : projectRequiredUpdates.entrySet()) {
-                        if (!dependencyMatcher.matches(update.getKey().getGroupId(), update.getKey().getArtifactId()) || bomProperties.containsValue(update.getKey())) {
-                            continue;
-                        }
-                        Map<String, String> configs = update.getValue();
-                        for (Map.Entry<String, String> config : configs.entrySet()) {
-                            cu = (JavaSourceFile) new AddConstraint(cu instanceof K.CompilationUnit, config.getKey(), new GroupArtifactVersion(update.getKey().getGroupId(),
-                                    update.getKey().getArtifactId(), config.getValue()), gradleProject, because).visitNonNull(cu, ctx);
-                        }
-                    }
-
                     // Spring dependency management plugin stomps on constraints. Use an alternative mechanism it does not override
                     if (SpringBomProperty.isPluginApplied(gradleProject)) {
-                        cu = (JavaSourceFile) new DependencyConstraintToRule().getVisitor().visitNonNull(cu, ctx);
+                        Map<GroupArtifact, String> versions = new LinkedHashMap<>();
+                        projectRequiredUpdates.forEach((ga, configs) -> {
+                            if (dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) && !bomProperties.containsValue(ga)) {
+                                // One rule cannot carry a different version per configuration
+                                versions.put(ga, Collections.max(configs.values(), (v1, v2) -> new LatestRelease(null).compare(null, v1, v2)));
+                            }
+                        });
+                        cu = DependencyConstraintToRule.useRules(cu, versions, because, ctx);
+                    } else {
+                        cu = (JavaSourceFile) Preconditions.check(
+                                not(new JavaIsoVisitor<ExecutionContext>() {
+                                    @Override
+                                    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+                                        if (tree instanceof G.CompilationUnit) {
+                                            return new UsesMethod<>(CONSTRAINTS_MATCHER).visit(tree, ctx);
+                                        }
+                                        // Kotlin is not type attributed, so do things more manually
+                                        return super.visit(tree, ctx);
+                                    }
+
+                                    @Override
+                                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                                        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+                                        if ("constraints".equals(m.getSimpleName()) && withinBlock(getCursor(), "dependencies")) {
+                                            return SearchResult.found(m);
+                                        }
+                                        return m;
+                                    }
+                                }),
+                                new AddConstraintsBlock(cu instanceof K.CompilationUnit)
+                        ).visitNonNull(cu, ctx);
+
+                        for (Map.Entry<GroupArtifact, Map<String, String>> update : projectRequiredUpdates.entrySet()) {
+                            if (!dependencyMatcher.matches(update.getKey().getGroupId(), update.getKey().getArtifactId()) || bomProperties.containsValue(update.getKey())) {
+                                continue;
+                            }
+                            Map<String, String> configs = update.getValue();
+                            for (Map.Entry<String, String> config : configs.entrySet()) {
+                                cu = (JavaSourceFile) new AddConstraint(cu instanceof K.CompilationUnit, config.getKey(), new GroupArtifactVersion(update.getKey().getGroupId(),
+                                        update.getKey().getArtifactId(), config.getValue()), gradleProject, because).visitNonNull(cu, ctx);
+                            }
+                        }
                     }
                 }
                 cu = overrideBomProperties(cu, bomProperties, ctx);

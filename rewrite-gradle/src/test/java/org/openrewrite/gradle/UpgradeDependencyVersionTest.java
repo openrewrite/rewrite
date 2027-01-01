@@ -1892,4 +1892,56 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             );
         }
     }
+
+    @Test
+    void upgradesStrictShorthandConstraint() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                  constraints {
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8!!'
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                  constraints {
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3!!'
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsStrictShorthandOnDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8!!'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3!!'
+              }
+              """
+          )
+        );
+    }
 }
