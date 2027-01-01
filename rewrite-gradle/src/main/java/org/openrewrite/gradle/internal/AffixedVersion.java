@@ -27,6 +27,7 @@ import org.openrewrite.maven.tree.GroupArtifact;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -112,6 +113,19 @@ public class AffixedVersion {
     }
 
     /**
+     * @return a version as one of the variable's values with text around it, or null if it doesn't contain any.
+     */
+    public static @Nullable AffixedVersion of(GroupArtifact ga, String variable, Set<String> values, String version) {
+        for (String value : values) {
+            int at = value.isEmpty() ? -1 : version.indexOf(value);
+            if (at >= 0) {
+                return new AffixedVersion(ga, version.substring(0, at), variable, version.substring(at + value.length()));
+            }
+        }
+        return null;
+    }
+
+    /**
      * @return the version this comes to when the variable has the given value.
      */
     public String withValue(String value) {
@@ -140,7 +154,7 @@ public class AffixedVersion {
         if (tree instanceof K.StringTemplate) {
             return text(((K.StringTemplate) tree).getStrings(), cursor);
         }
-        String name = VersionSource.nameOf(tree, cursor);
+        String name = VersionRead.nameOf(tree, cursor);
         if (name != null) {
             return "${" + name + "}";
         }
