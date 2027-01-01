@@ -1459,35 +1459,28 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
                         heredocStartCount++;
                         seenFirstHeredocStart = true;
                     }
-                    // Add whitespace prefix if any
-                    Space tokenPrefix = prefix(tn.getSymbol());
-                    preambleBuilder.append(tokenPrefix.getWhitespace());
-                    preambleBuilder.append(tn.getText());
-                    skip(tn.getSymbol());
+                    appendSource(preambleBuilder, tn.getSymbol());
                 } else if (child instanceof DockerParser.PreambleElementContext) {
                     DockerParser.PreambleElementContext elemCtx = (DockerParser.PreambleElementContext) child;
                     Token token = elemCtx.getStart();
-                    Space tokenPrefix = prefix(token);
 
                     // For single heredoc COPY/ADD, extract destination from first element after HEREDOC_START
                     // The destination is NOT included in the preamble - it's stored separately
                     if (extractDestination && seenFirstHeredocStart && heredocStartCount == 1 && destination == null) {
                         // This is the destination path for COPY/ADD
-                        destination = createArgumentFromPreambleElement(elemCtx, tokenPrefix);
+                        destination = createArgumentFromPreambleElement(elemCtx, prefix(token));
                         skip(token);
                     } else {
                         // Add to preamble (not a destination)
-                        preambleBuilder.append(tokenPrefix.getWhitespace());
-                        preambleBuilder.append(token.getText());
-                        skip(token);
+                        appendSource(preambleBuilder, token);
                     }
                 }
             }
 
             String preamble = preambleBuilder.toString();
 
-            // Skip the NEWLINE after the preamble
-            if (c.NEWLINE() != null) {
+            // The printer writes a lone "\n" here; anything else before the line end goes into the first body's prefix
+            if (c.NEWLINE() != null && source.startsWith("\n", cursor)) {
                 skip(c.NEWLINE().getSymbol());
             }
 
@@ -1538,7 +1531,7 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
         skip(ctx.heredocEnd().UNQUOTED_TEXT().getSymbol());
 
         // The opening marker is "<<" + closing (we reconstruct it for the model)
-        String opening = "<<" + closing;
+        String opening = "<<" + closing.trim();
 
         return new Docker.HeredocBody(randomId(), prefix, Markers.EMPTY, opening, contentLines, closing);
     }
@@ -1645,6 +1638,15 @@ public class DockerParserVisitor extends DockerParserBaseVisitor<Docker> {
         if (token != null) {
             advanceCursor(token.getStopIndex() + 1);
         }
+    }
+
+    /**
+     * Consume the source up to the end of the token, with the whitespace, comments and line continuations before it.
+     */
+    private void appendSource(StringBuilder text, Token token) {
+        int start = cursor;
+        skip(token);
+        text.append(source, start, cursor);
     }
 
     private <C extends ParserRuleContext, T> T convert(C ctx, BiFunction<C, Space, T> conversion) {
