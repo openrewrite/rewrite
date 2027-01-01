@@ -25,6 +25,7 @@ import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 import org.openrewrite.test.SourceSpec;
 
 import java.util.Collection;
@@ -95,6 +96,43 @@ class MethodParamPadTest implements RewriteTest {
               }
               """,
             autoFormatIsIdempotent()
+          )
+        );
+    }
+
+    @Test
+    void keepAnnotationOnArrayDimension() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+              }
+
+              class Test {
+                  Object[] m(Object... o) {
+                      return m (new int @A [2]);
+                  }
+              }
+              """,
+            """
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+              }
+
+              class Test {
+                  Object[] m(Object... o) {
+                      return m(new int @A [2]);
+                  }
+              }
+              """
           )
         );
     }

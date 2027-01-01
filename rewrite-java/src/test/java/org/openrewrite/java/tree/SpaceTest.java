@@ -48,6 +48,15 @@ class SpaceTest {
     }
 
     @Test
+    void newWhitespaceDoesntDeleteText() {
+        // the prefix of the dimension in `new int @A [2]`
+        var s = Space.build(" @A ", emptyList());
+        assertThat(s.withWhitespace("")).isSameAs(s);
+        assertThat(s.withWhitespace("\n  ")).isSameAs(s);
+        assertThat(s.withWhitespace("  @A").getWhitespace()).isEqualTo("  @A");
+    }
+
+    @Test
     void singleLineComment() {
         var cf = Space.format("""
                  \s

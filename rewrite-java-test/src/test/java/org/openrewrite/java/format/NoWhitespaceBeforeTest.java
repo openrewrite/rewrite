@@ -101,6 +101,43 @@ class NoWhitespaceBeforeTest implements RewriteTest {
 
     @DisabledOnOs(value = OS.WINDOWS, disabledReason = "java.nio.file.Path does not allow leading or trailing spaces on Windows")
     @Test
+    void keepAnnotationOnArrayDimension() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+              }
+
+              class Test {
+                  Object[] m(Object... o) {
+                      return m (new int @A [2] , 1);
+                  }
+              }
+              """,
+            """
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+              }
+
+              class Test {
+                  Object[] m(Object... o) {
+                      return m(new int @A [2], 1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void packages() {
         rewriteRun(
           spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),

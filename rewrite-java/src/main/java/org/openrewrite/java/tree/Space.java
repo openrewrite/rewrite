@@ -126,7 +126,14 @@ public class Space {
         return build(whitespace, comments);
     }
 
+    /**
+     * A parser puts text that it has no tree element for into the whitespace, such as the annotation in
+     * {@code new int @A [2]}. New whitespace must not delete that text, so this space then stays as it is.
+     */
     public Space withWhitespace(String whitespace) {
+        if (holdsText(this.whitespace) && !holdsText(whitespace)) {
+            return this;
+        }
         if (comments.isEmpty() && whitespace.isEmpty()) {
             return Space.EMPTY;
         } else if (comments.isEmpty() && " ".equals(whitespace)) {
@@ -136,6 +143,17 @@ public class Space {
             return this;
         }
         return build(whitespace, comments);
+    }
+
+    private static boolean holdsText(@Nullable String whitespace) {
+        if (whitespace != null) {
+            for (int i = 0; i < whitespace.length(); i++) {
+                if (!Character.isWhitespace(whitespace.charAt(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public boolean isEmpty() {
