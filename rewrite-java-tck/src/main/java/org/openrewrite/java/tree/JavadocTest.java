@@ -4124,4 +4124,83 @@ class JavadocTest implements RewriteTest {
           )
         );
     }
+
+    @MinimumJava25
+    @Test
+    void changeTypeInMarkdownLinks() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /// See [List], [the `size()`
+              /// of a list][List#size()], [java.util.List#toArray(Object\\[\\])], [List##anchor] and [List#missing].
+              ///
+              /// @see List
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /// See [Collection], [the `size()`
+              /// of a list][Collection#size()], [java.util.Collection#toArray(Object\\[\\])], [Collection##anchor] and [Collection#missing].
+              ///
+              /// @see Collection
+              class Test {
+                  Collection<String> field;
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownLinkToOwnMember() {
+        rewriteRun(
+          java(
+            """
+              /// Calls [the other one][#copy(int\\[\\])].
+              class Test {
+                  void copy(int[] a) {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Link.class::isInstance)
+                  .singleElement()
+                  .satisfies(j -> {
+                      Javadoc.Link link = (Javadoc.Link) j;
+                      assertThat(link.getLabel()).singleElement()
+                        .satisfies(label -> assertThat(((Javadoc.Text) label).getText()).isEqualTo("the other one"));
+                      assertThat(((J.MethodInvocation) link.getTreeReference().getTree()).getMethodType()).isNotNull();
+                  });
+            })
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void markdownBracketsThatAreNotReferences() {
+        rewriteRun(
+          java(
+            """
+              /// [Note] that a[0], [x], [#1], [#missing], [text][Missing], [], [String and
+              ///
+              /// String], [String](https://example.com), \\[String], `[String]` and {@code [String]} are text.
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).noneMatch(Javadoc.Link.class::isInstance);
+            })
+          )
+        );
+    }
 }

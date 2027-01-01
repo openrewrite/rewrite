@@ -21,6 +21,7 @@ import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.java.marker.JavadocParameterName;
 import org.openrewrite.java.marker.LeadingBrace;
 import org.openrewrite.java.marker.LineComment;
+import org.openrewrite.java.marker.MarkdownLink;
 import org.openrewrite.java.marker.Varargs;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Marker;
@@ -169,6 +170,17 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
     @Override
     public Javadoc visitLink(Javadoc.Link link, PrintOutputCapture<P> p) {
         beforeSyntax(link, p);
+        if (isMarkdown(link)) {
+            p.append('[');
+            if (!link.getLabel().isEmpty()) {
+                visit(link.getLabel(), p);
+                p.append("][");
+            }
+            visit(link.getTreeReference(), p);
+            p.append(']');
+            afterSyntax(link, p);
+            return link;
+        }
         p.append(link.isPlain() ? "{@linkplain" : "{@link");
         visit(link.getSpaceBeforeTree(), p);
         visit(link.getTreeReference(), p);
@@ -176,6 +188,10 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
         visit(link.getEndBrace(), p);
         afterSyntax(link, p);
         return link;
+    }
+
+    private static boolean isMarkdown(Javadoc.Link link) {
+        return link.getMarkers().findFirst(MarkdownLink.class).isPresent();
     }
 
     @Override
@@ -441,9 +457,12 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
                 p.append("...");
             } else if (arrayType.getDimension() != null) {
                 visitSpace(arrayType.getDimension().getBefore(), Space.Location.DIMENSION_PREFIX, p);
-                p.append('[');
+                // Markdown takes unescaped brackets in a link for the link's own.
+                Javadoc.Link link = getCursor().firstEnclosing(Javadoc.Link.class);
+                String escape = link != null && isMarkdown(link) ? "\\" : "";
+                p.append(escape).append('[');
                 visitSpace(arrayType.getDimension().getElement(), Space.Location.DIMENSION, p);
-                p.append(']');
+                p.append(escape).append(']');
             }
             afterSyntax(arrayType, p);
             return arrayType;

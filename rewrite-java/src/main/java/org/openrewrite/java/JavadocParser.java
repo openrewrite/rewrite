@@ -19,9 +19,12 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.LeadingBrace;
+import org.openrewrite.java.marker.MarkdownLink;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Javadoc;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 
 import java.util.*;
@@ -275,6 +278,18 @@ public class JavadocParser {
                     }
                     pos++;
                     break;
+                case '[': {
+                    int start = pos;
+                    Javadoc link = markdown ? markdownLink() : null;
+                    if (link == null) {
+                        pos = start + 1;
+                    } else {
+                        emit(out, textStart, start);
+                        out.add(link);
+                        textStart = pos;
+                    }
+                    break;
+                }
                 case '`':
                     if (markdown) {
                         codeSpan();
@@ -1004,6 +1019,84 @@ public class JavadocParser {
     }
 
     /**
+     * @return The link that starts here, or {@code null} when the brackets do not refer to a known type or member.
+     */
+    private @Nullable Javadoc markdownLink() {
+        int start = pos + 1;
+        int end = closingBracket();
+        if (end <= start || text.startsWith("(", end + 1)) {
+            return null;
+        }
+        List<Javadoc> label = new ArrayList<>();
+        if (text.startsWith("[", end + 1)) {
+            emit(label, start, end);
+            pos = end + 1;
+            start = pos + 1;
+            end = closingBracket();
+        }
+        J reference = end < 0 ? null : markdownReference(text.substring(start, end));
+        if (reference == null) {
+            return null;
+        }
+        pos = end + 1;
+        return new Javadoc.Link(randomId(), Markers.EMPTY.add(new MarkdownLink(randomId())), false, emptyList(), null,
+                new Javadoc.Reference(randomId(), Markers.EMPTY, reference, emptyList()), label, emptyList());
+    }
+
+    /**
+     * @return The position of the bracket that closes the one at the current position, or -1 when the paragraph ends
+     * first or a tag starts, which has no place in the label of a link.
+     */
+    private int closingBracket() {
+        int depth = 0;
+        while (pos < text.length()) {
+            char c = text.charAt(pos);
+            if (c == '`') {
+                codeSpan();
+                continue;
+            } else if (c == '\\') {
+                pos++;
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']' && --depth == 0) {
+                return pos;
+            } else if (isInlineTag(pos) || isBlockTag(pos) || c == '\n' && isBlankLine(pos + 1)) {
+                return -1;
+            }
+            pos++;
+        }
+        return -1;
+    }
+
+    private @Nullable J markdownReference(String source) {
+        String reference = source.replace("\\[", "[").replace("\\]", "]");
+        boolean bracketsAreEscaped = reference.replace("[", "\\[").replace("]", "\\]").equals(source);
+        if (!bracketsAreEscaped || source.indexOf('\n') >= 0) {
+            return null;
+        }
+        J tree = parseReference(reference, References.Kind.TYPE_OR_MEMBER);
+        Expression qualifier;
+        if (tree instanceof J.MethodInvocation) {
+            J.MethodInvocation method = (J.MethodInvocation) tree;
+            if (method.getMethodType() != null) {
+                return tree;
+            }
+            qualifier = method.getSelect();
+        } else if (tree instanceof J.MemberReference) {
+            J.MemberReference member = (J.MemberReference) tree;
+            if (member.getMethodType() != null || member.getVariableType() != null) {
+                return tree;
+            }
+            qualifier = member.getContaining();
+        } else {
+            qualifier = tree instanceof Expression ? (Expression) tree : null;
+        }
+        // `[#word]` can be plain text, so the enclosing class has to have such a member.
+        boolean isOwnMember = reference.startsWith("#") && !reference.startsWith("##");
+        return isOwnMember || qualifier == null || TypeUtils.asFullyQualified(qualifier.getType()) == null ? null : tree;
+    }
+
+    /**
      * Skips the code block when the current line opens one, since tags in code are text.
      */
     private void skipFencedCode() {
@@ -1012,6 +1105,11 @@ public class JavadocParser {
         if (length > 0) {
             pos = fencedCodeEnd(open, length);
         }
+    }
+
+    private boolean isBlankLine(int lineStart) {
+        int i = skipHorizontalWhitespace(text, lineStart);
+        return i == text.length() || text.charAt(i) == '\n';
     }
 
     private int lineEnd(int i) {
@@ -1070,8 +1168,7 @@ public class JavadocParser {
                 }
                 i += run - 1;
             } else if (c == '\n') {
-                int next = skipHorizontalWhitespace(text, i + 1);
-                if (next == text.length() || text.charAt(next) == '\n') {
+                if (isBlankLine(i + 1)) {
                     return;
                 }
             }
