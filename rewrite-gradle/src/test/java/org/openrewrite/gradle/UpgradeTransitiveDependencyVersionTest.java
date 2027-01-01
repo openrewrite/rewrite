@@ -2481,4 +2481,59 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void raisesBomPropertyThatOverridesAnUpgradedPlatform() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("io.dropwizard.metrics", "*", "4.2.40", null),
+            new UpgradeTransitiveDependencyVersion("io.dropwizard.metrics", "*", "4.2.40", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              dependencies {
+                  implementation platform('io.dropwizard.metrics:metrics-bom:4.1.29')
+                  implementation 'io.dropwizard:dropwizard-metrics:2.0.28'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['metrics4.version'] = '4.2.40'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              dependencies {
+                  implementation platform('io.dropwizard.metrics:metrics-bom:4.2.40')
+                  implementation 'io.dropwizard:dropwizard-metrics:2.0.28'
+              }
+              """
+          )
+        );
+    }
 }
