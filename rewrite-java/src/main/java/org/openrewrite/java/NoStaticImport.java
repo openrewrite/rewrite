@@ -19,6 +19,7 @@ import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
@@ -60,9 +61,17 @@ public class NoStaticImport extends Recipe {
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (methodMatcher.matches(m) && m.getSelect() == null && m.getMethodType() != null) {
+                // An inherited instance method is called by its name alone too, and has no qualified form
+                if (methodMatcher.matches(m) && m.getSelect() == null && m.getMethodType() != null &&
+                    m.getMethodType().hasFlags(Flag.Static)) {
                     // Do not replace calls to super() in constructors
                     if ("super".equals(m.getName().getSimpleName())) {
+                        return m;
+                    }
+
+                    J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
+                    // Do not replace when we can not determine the enclosing class, such as in build.gradle files
+                    if (enclosingClass == null || enclosingClass.getType() == null) {
                         return m;
                     }
 
@@ -72,11 +81,8 @@ public class NoStaticImport extends Recipe {
                         doAfterVisit(op);
                     }
 
-                    J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
                     // Do not replace if method is in java.lang.Object
                     if ("java.lang.Object".equals(receiverType.getFullyQualifiedName()) ||
-                            // Do not replace when we can not determine the enclosing class, such as in build.gradle files
-                            enclosingClass == null || enclosingClass.getType() == null ||
                             // Do not replace if receiverType is the same as surrounding class
                             enclosingClass.getType().equals(receiverType) ||
                             // Do not replace if method is in a wrapping outer class; not looking up more than one level
@@ -88,14 +94,21 @@ public class NoStaticImport extends Recipe {
                         return m;
                     }
 
-                    // Change method invocation to use fully qualified name
+                    // Change method invocation to use the name that the import of the type brings in
+                    String className = receiverType.getClassName();
                     maybeAddImport(receiverType.getFullyQualifiedName());
+                    if (receiverType.getOwningClass() != null) {
+                        // Importing a nested type also shortens `Outer.Nested`, which can leave the import of `Outer` unused
+                        maybeRemoveImport(receiverType.getOwningClass());
+                    }
                     m = m.withSelect(new J.Identifier(Tree.randomId(),
                             Space.EMPTY,
                             Markers.EMPTY,
                             emptyList(),
-                            receiverType.getClassName(),
-                            receiverType,
+                            className.substring(className.lastIndexOf('.') + 1),
+                            // The name of a generic type before a static call has no type arguments
+                            receiverType instanceof JavaType.Parameterized ?
+                                    ((JavaType.Parameterized) receiverType).getType() : receiverType,
                             null));
                 }
                 return m;
