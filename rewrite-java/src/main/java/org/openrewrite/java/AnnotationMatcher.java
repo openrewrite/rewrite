@@ -160,7 +160,8 @@ public class AnnotationMatcher {
                 name.equals(((JavaType.Method) elementValue.getElement()).getName())) {
                 Object value = elementValue.getValue();
                 return value instanceof List ?
-                        ((List<?>) value).stream().anyMatch(v -> valueMatches(v, matchText)) :
+                        // An array element that can't be resolved is null, which is not the string "null"
+                        ((List<?>) value).stream().anyMatch(v -> v != null && valueMatches(v, matchText)) :
                         valueMatches(value, matchText);
             }
         }
