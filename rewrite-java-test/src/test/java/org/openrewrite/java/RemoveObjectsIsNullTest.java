@@ -444,4 +444,64 @@ class RemoveObjectsIsNullTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void wildcardOfAnUnboundedTypeArgument() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Iterator;
+              import java.util.Objects;
+              import java.util.function.Consumer;
+
+              class Chain<E> {
+                  Iterator<? extends E> up;
+                  Consumer<? super E> down;
+
+                  static boolean field(Chain<?> chain) {
+                      return Objects.isNull(chain.up) || Objects.isNull(chain.down);
+                  }
+
+                  static boolean sameDirection(Chain<? extends Number> chain) {
+                      return Objects.isNull(chain.up) || Objects.isNull(chain.down);
+                  }
+
+                  static boolean otherDirection(Chain<? super Integer> chain) {
+                      return Objects.isNull(chain.up) || Objects.isNull(chain.down);
+                  }
+
+                  static boolean call(Chain<?> chain) {
+                      return Objects.isNull(chain.up.next());
+                  }
+              }
+              """,
+            """
+              import java.util.Iterator;
+              import java.util.function.Consumer;
+
+              class Chain<E> {
+                  Iterator<? extends E> up;
+                  Consumer<? super E> down;
+
+                  static boolean field(Chain<?> chain) {
+                      return ((chain.up) == null) || ((chain.down) == null);
+                  }
+
+                  static boolean sameDirection(Chain<? extends Number> chain) {
+                      return ((chain.up) == null) || ((chain.down) == null);
+                  }
+
+                  static boolean otherDirection(Chain<? super Integer> chain) {
+                      return ((chain.up) == null) || ((chain.down) == null);
+                  }
+
+                  static boolean call(Chain<?> chain) {
+                      return (chain.up.next()) == null;
+                  }
+              }
+              """
+          )
+        );
+    }
 }

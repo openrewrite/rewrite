@@ -235,7 +235,8 @@ public class Substitutions {
                 // wildcards cannot be used as type parameters on method invocations as in `foo.<?> bar()`
                 return "java.lang.Object";
             } else {
-                return toDenotableTypeName(genericType.getBounds().get(0));
+                JavaType bound = genericType.getBounds().get(0);
+                return bound instanceof JavaType.GenericTypeVariable ? getTypeName(bound) : toDenotableTypeName(bound);
             }
         }
         if (type instanceof JavaType.FullyQualified) {
@@ -294,6 +295,10 @@ public class Substitutions {
             String variance = genericType.getVariance() == JavaType.GenericTypeVariable.Variance.COVARIANT ? "? extends " : "? super ";
             String bound = toDenotableTypeName(genericType.getBounds().get(0), recursiveTypes);
             boolean recursive = recursiveTypes.remove(genericType);
+            if (bound.startsWith("?")) {
+                // `? extends E` of a `Foo<?>` has a wildcard as its bound, and Java has no `? extends ?`
+                return !recursive && bound.startsWith(variance) ? bound : "?";
+            }
             return recursive ? "?" : variance + bound;
         }
         return TypeUtils.toString(type);
