@@ -137,6 +137,10 @@ public class ReorderMethodArguments extends Recipe {
 
         private MethodCall visitMethodCall(MethodCall m) {
             if (methodMatcher.matches(m) && m.getMethodType() != null) {
+                if (asList(newParameterNames).equals(m.getMethodType().getParameterNames())) {
+                    // an earlier cycle already reordered this call, which `oldParameterNames` don't tell
+                    return m;
+                }
                 @SuppressWarnings("ConstantConditions") List<String> paramNames =
                         oldParameterNames == null || oldParameterNames.length == 0 ?
                                 m.getMethodType().getParameterNames() :
