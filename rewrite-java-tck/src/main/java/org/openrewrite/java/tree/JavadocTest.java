@@ -3959,4 +3959,180 @@ class JavadocTest implements RewriteTest {
           )
         );
     }
+
+    @MinimumJava21
+    @Test
+    void serialFieldWithType() {
+        rewriteRun(
+          // The name of a serial field has no type.
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false)),
+          java(
+            """
+              import java.io.ObjectStreamField;
+
+              class Test implements java.io.Serializable {
+                  /**
+                   * Persistent fields.
+                   *
+                   * @serialField  value String
+                   *        The text, see {@link String#length()}.
+                   * @serialField count int
+                   */
+                  private static final ObjectStreamField[] serialPersistentFields = {};
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava21
+    @Test
+    void inlineTagsWithoutTreeTypeOfTheirOwn() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * Reads {@systemProperty user.home} and {@value %04d Integer#MAX_VALUE}.
+               *
+               * @spec https://example.com/spec.html The specification
+               * @since 1
+               */
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.UnknownInline.class::isInstance)
+                  .singleElement()
+                  .satisfies(j -> assertThat(((Javadoc.UnknownInline) j).getName()).isEqualTo("systemProperty"));
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.InlinedValue.class);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
+
+    @MinimumJava21
+    @Test
+    void escapedAtSigns() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * @@author is text, and so is {@@code x}.
+               * @@ -2269,7 +2269,7 @@
+               * Done.
+               *
+               * @author me
+               */
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Author.class::isInstance).hasSize(1);
+                assertThat(doc.getBody()).noneMatch(Javadoc.Literal.class::isInstance);
+            })
+          )
+        );
+    }
+
+    @MinimumJava21
+    @Test
+    void surplusClosingBrace() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Defaults to {@code false}}.
+                   *
+                   * @param a {@link String}} text
+                   * @since 1
+                   */
+                  void m(int a) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava21
+    @Test
+    void unicodeEscapesInTagsAndMarkup() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * <td title="\\u0041">'\\u0020'</td> <code>'\\u005ct'</code> {@code \\u0000} to
+                   *    \\u007f, &#92;u0041 {@link String \\u00e4}
+                   *
+                   * @param \\u00e4b the \\u00fc name
+                   * @see "\\u00dcber"
+                   */
+                  void m(int a) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @MinimumJava21
+    @Test
+    void malformedTagKeepsFollowingTags() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * {@link String#foo(} and {@value String#a b} and {@ x} and a < b & c
+                   *
+                   * @param
+                   * @throws 42 why
+                   * @see nothing "like" {@code this}
+                   * @inheritDoc {@link String}
+                   * @since 1
+                   */
+                  void m() {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getBody().getStatements().get(0).getComments().get(0);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Link.class);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
+
+    @MinimumJava25
+    @Test
+    void tagsInMarkdownCodeAreText() {
+        rewriteRun(
+          java(
+            """
+              /// Write `{@code x}` or ``a ` {@code y}``, unlike {@code z} and a lone ` {@code z}.
+              ///
+              /// ```
+              /// {@code x}
+              /// @Override
+              /// ```
+              ///
+              /// @since 1
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                assertThat(doc.getBody()).filteredOn(Javadoc.Literal.class::isInstance).hasSize(2);
+                assertThat(doc.getBody()).noneMatch(Javadoc.UnknownBlock.class::isInstance);
+                assertThat(doc.getBody()).hasAtLeastOneElementOfType(Javadoc.Since.class);
+            })
+          )
+        );
+    }
 }
