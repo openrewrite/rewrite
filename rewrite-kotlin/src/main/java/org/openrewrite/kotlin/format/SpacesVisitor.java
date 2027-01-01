@@ -757,17 +757,29 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
         J.VariableDeclarations.NamedVariable v = super.visitVariable(variable, p);
         boolean hasReceiverType = v.getMarkers().findFirst(Extension.class).isPresent();
 
-        if (v.getPadding().getInitializer() != null && !hasReceiverType) {
-            v = v.getPadding().withInitializer(spaceBefore(v.getPadding().getInitializer(), style.getAroundOperators().getAssignment()));
-        }
         if (v.getPadding().getInitializer() != null) {
+            J.VariableDeclarations declaration = getCursor().firstEnclosing(J.VariableDeclarations.class);
+            boolean delegate = declaration != null && declaration.getMarkers().findFirst(By.class).isPresent();
+            boolean assignment = style.getAroundOperators().getAssignment();
+            if (!hasReceiverType) {
+                v = v.getPadding().withInitializer(spaceBefore(v.getPadding().getInitializer(),
+                        assignment || delegate || declaration != null && endsWithAngleBracket(declaration.getTypeExpression())));
+            }
+            // A receiver type follows `fun` or `val`, and a delegate follows `by`. Neither can do without its space.
             v = v.getPadding().withInitializer(
                     v.getPadding().getInitializer().withElement(
-                            spaceBefore(v.getPadding().getInitializer().getElement(), style.getAroundOperators().getAssignment())
+                            spaceBefore(v.getPadding().getInitializer().getElement(), assignment || delegate || hasReceiverType)
                     )
             );
         }
         return v;
+    }
+
+    /**
+     * Without a space, the `> =` of `val x: List<Int> = xs` becomes the operator `>=`.
+     */
+    private boolean endsWithAngleBracket(@Nullable TypeTree type) {
+        return type != null && type.printTrimmed(getCursor()).endsWith(">");
     }
 
     @Override
