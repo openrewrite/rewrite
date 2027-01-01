@@ -17,9 +17,14 @@ package org.openrewrite.kotlin;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.kotlin.style.ImportLayoutStyle;
+import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static java.util.Collections.emptySet;
+import static java.util.Collections.singletonList;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class OrderImportsTest implements RewriteTest {
@@ -59,6 +64,23 @@ class OrderImportsTest implements RewriteTest {
             """
               import java.util.*
               import java.util.regex.Pattern
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepImportsThatTheLayoutHasNoPlaceFor() {
+        rewriteRun(
+          spec -> spec.parser(KotlinParser.builder().styles(singletonList(new NamedStyles(randomId(), "test", "test", "test", emptySet(),
+            singletonList(ImportLayoutStyle.builder().importPackage("java.util.*").build()))))),
+          kotlin(
+            """
+              import java.util.Date
+              import java.io.File
+
+              val a = Date()
+              val b = File("b")
               """
           )
         );

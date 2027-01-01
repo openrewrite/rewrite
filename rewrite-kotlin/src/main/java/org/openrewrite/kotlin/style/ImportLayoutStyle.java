@@ -343,6 +343,9 @@ public class ImportLayoutStyle implements KotlinStyle {
                     continue nextImport;
                 }
             }
+
+            // The layout has no place for this import, and leaving it out would delete it
+            return originalImports;
         }
 
         int importIndex = 0;
