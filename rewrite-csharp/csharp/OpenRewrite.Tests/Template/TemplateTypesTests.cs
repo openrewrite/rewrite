@@ -106,6 +106,43 @@ public class TemplateTypesTests : RewriteTest
     }
 
     [Fact]
+    public void AnAttributeBindsTheConstructorOfACapturedNameof()
+    {
+        var name = Capture.Expression();
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Attribute($"Obsolete({name})"),
+                CSharpTemplate.Attribute($"System.ComponentModel.Description({name})")))),
+            CSharp("""
+                [System.Obsolete(nameof(C))]
+                class C { }
+                """, """
+                [System.ComponentModel.Description(nameof(C))]
+                class C { }
+                """));
+    }
+
+    [Fact]
+    public void AGenericAttributeHasTheTypeItCaptures()
+    {
+        const string mark = "class MarkAttribute<T> : System.Attribute { }";
+        var type = Capture.Type();
+        RewriteRun(
+            spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(
+                CSharpPattern.Attribute($"System.ComponentModel.TypeConverter(typeof({type}))"),
+                CSharpTemplate.Attribute($"Mark<{type}>", context: [mark])))),
+            CSharp($$"""
+                [System.ComponentModel.TypeConverter(typeof(C))]
+                class C { }
+                {{mark}}
+                """, $$"""
+                [Mark<C>]
+                class C { }
+                {{mark}}
+                """));
+    }
+
+    [Fact]
     public void AMemberAndItsThisBelongToTheClassTheyAreAddedTo() =>
         RewriteRun(
             spec => spec.SetRecipe(new Applies(new AddMember(CSharpTemplate.ClassMember($"public object Me(int count) => count > 0 ? this : null;"))))
