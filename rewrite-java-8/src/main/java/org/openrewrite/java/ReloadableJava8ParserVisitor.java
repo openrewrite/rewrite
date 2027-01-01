@@ -2234,7 +2234,8 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
                 continue;
             }
             char c = source.charAt(i);
-            if (c == '/' && source.length() > i + 1 && !inComment && !inMultilineComment) {
+            boolean keywordBeforeComment = !word.get().isEmpty() && (source.startsWith("/*", i) || source.startsWith("//", i));
+            if (c == '/' && source.length() > i + 1 && !inComment && !inMultilineComment && !keywordBeforeComment) {
                 char next = source.charAt(i + 1);
                 if (next == '*') {
                     inMultilineComment = true;
@@ -2250,8 +2251,8 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
             } else if (inComment && (c == '\n' || c == '\r')) {
                 inComment = false;
             } else if (!inMultilineComment && !inComment) {
-                // Modifiers end at whitespace, at a type parameter list's `<`, or at an adjacent annotation's `@`
-                if (Character.isWhitespace(c) || c == '<' || (noSpace = (i + 1 < source.length() && source.charAt(i + 1) == '@'))) {
+                // Modifiers end at whitespace, a comment, a type parameter list's `<`, or an adjacent annotation's `@`
+                if (Character.isWhitespace(c) || c == '<' || keywordBeforeComment || (noSpace = (i + 1 < source.length() && source.charAt(i + 1) == '@'))) {
                     if (noSpace) {
                         word.getAndUpdate(w -> w + c);
                         noSpace = false;
