@@ -24,6 +24,7 @@ import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 
 import java.util.LinkedHashSet;
@@ -93,7 +94,7 @@ public class ChangeMethodTargetToVariable extends Recipe {
         @Override
         public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
             J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-            if (methodMatcher.matches(m)) {
+            if (methodMatcher.matches(m) && !isOnVariable(m)) {
 
                 JavaType.Method methodType = null;
                 if (m.getMethodType() != null) {
@@ -117,6 +118,15 @@ public class ChangeMethodTargetToVariable extends Recipe {
                         .withName(m.getName().withType(methodType));
             }
             return m;
+        }
+
+        private boolean isOnVariable(J.MethodInvocation m) {
+            if (!(m.getSelect() instanceof J.Identifier)) {
+                return false;
+            }
+            J.Identifier select = (J.Identifier) m.getSelect();
+            return select.getSimpleName().equals(variableName) &&
+                   (select.getFieldType() != null || TypeUtils.isOfClassType(select.getType(), ChangeMethodTargetToVariable.this.variableType));
         }
     }
 }
