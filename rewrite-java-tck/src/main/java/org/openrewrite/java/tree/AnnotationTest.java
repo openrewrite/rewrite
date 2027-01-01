@@ -801,6 +801,24 @@ class AnnotationTest implements RewriteTest {
         );
     }
 
+    @Test
+    void annotatedPrimitiveVarargs() {
+        rewriteRun(
+          java(
+            """
+              package com.example;
+
+              import org.jspecify.annotations.NonNull;
+
+              class Test {
+                  void method(int @NonNull ... args) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/3881")
     @Test
     void multipleParametersWithAnnotatedVarargs() {
