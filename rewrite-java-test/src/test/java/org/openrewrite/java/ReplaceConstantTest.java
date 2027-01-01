@@ -253,4 +253,44 @@ class ReplaceConstantTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepReceiverThatIsEvaluated() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("a.Lib", "MAX", "5")),
+          java("package a; public class Lib { public static final int MAX = 5; }"),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  int calls;
+                  Lib lib;
+                  Lib next(int i) {
+                      calls++;
+                      return lib;
+                  }
+                  int first = next(Lib.MAX).MAX;
+                  int second = lib.MAX;
+                  int third = a.Lib.MAX;
+              }
+              """,
+            """
+              import a.Lib;
+
+              class Test {
+                  int calls;
+                  Lib lib;
+                  Lib next(int i) {
+                      calls++;
+                      return lib;
+                  }
+                  int first = next(5).MAX;
+                  int second = 5;
+                  int third = 5;
+              }
+              """
+          )
+        );
+    }
 }
