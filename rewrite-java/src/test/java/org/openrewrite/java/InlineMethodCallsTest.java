@@ -2476,7 +2476,7 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
-    void superCallOfInlinedConstructorStaysSuperCall() {
+    void superCallIsNotReplacedByThisCall() {
         //language=java
         rewriteRun(
           spec -> spec.recipe(new InlineMethodCalls(
@@ -2484,9 +2484,7 @@ class InlineMethodCallsTest implements RewriteTest {
               "this(String.valueOf(number))",
               null,
               null,
-              null))
-            // The template can not attribute the constructor of `Id` without a classpath that holds it
-            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
+              null)),
           java(
             """
               class Id {
@@ -2499,6 +2497,10 @@ class InlineMethodCallsTest implements RewriteTest {
 
                   Id(String id) {
                       this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
                   }
               }
 
@@ -2524,15 +2526,72 @@ class InlineMethodCallsTest implements RewriteTest {
                   Id(String id) {
                       this.id = id;
                   }
+
+                  static Id one() {
+                      return new Id(String.valueOf(1));
+                  }
               }
 
               class Named extends Id {
                   Named(int number) {
-                      super(String.valueOf(number));
+                      super(number);
                   }
 
                   Named(String name) {
                       super(name);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void thisCallIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "Id.of(number)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return Id.of(1);
                   }
               }
               """

@@ -144,6 +144,10 @@ public class InlineMethodCalls extends Recipe {
                 if (parameterNamesDiffer(methodType.getParameterNames())) {
                     return null;
                 }
+                if (methodCall instanceof J.MethodInvocation &&
+                        !canReplaceConstructorCall(((J.MethodInvocation) methodCall).getSimpleName())) {
+                    return null;
+                }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
                 if (templateString == null ||
                         !evaluatesOnce(templateString, methodCall, methodType, arguments, spreadVarargs)) {
@@ -381,6 +385,13 @@ public class InlineMethodCalls extends Recipe {
                 return applied;
             }
 
+            /// A constructor starts with a call to another constructor. `this(...)` in the replacement stands for one of the
+            /// same class, so it can not replace a subclass's `super(...)`, and nothing else can replace either call.
+            private boolean canReplaceConstructorCall(String name) {
+                return !"super".equals(name) &&
+                       (!"this".equals(name) || CONSTRUCTOR_DELEGATION.matcher(replacement).find());
+            }
+
             private boolean isConstructorToConstructor(MethodCall original) {
                 return original instanceof J.NewClass && CONSTRUCTOR_DELEGATION.matcher(replacement).find();
             }
@@ -507,11 +518,6 @@ public class InlineMethodCalls extends Recipe {
                     TypeTree clazz = ((J.NewClass) original).getClazz();
                     String className = clazz == null ? methodType.getDeclaringType().getClassName() : clazz.printTrimmed(getCursor());
                     templateString = "new " + className + CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("");
-                } else if (original instanceof J.MethodInvocation &&
-                        "super".equals(((J.MethodInvocation) original).getSimpleName()) &&
-                        CONSTRUCTOR_DELEGATION.matcher(replacement).find()) {
-                    // A subclass calls the constructor, so it has to call the other constructor of its superclass too
-                    templateString = CONSTRUCTOR_DELEGATION.matcher(replacement).replaceFirst("super");
                 } else if (original instanceof J.MethodInvocation &&
                         ((J.MethodInvocation) original).getSelect() == null &&
                         replacement.trim().startsWith("this.")) {
