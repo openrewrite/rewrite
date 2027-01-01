@@ -20,12 +20,15 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.*;
+import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.RecordedVersions;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
+import org.openrewrite.gradle.internal.VersionRead;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.trait.GradlePlugin;
@@ -50,13 +53,16 @@ import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
+import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
+import static java.util.Collections.singleton;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
@@ -155,6 +161,18 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
          * The plugins of each version catalog, and the versions selected for them once a build file needs them.
          */
         Map<CatalogPlugins, @Nullable Map<String, String>> catalogs = new LinkedHashMap<>();
+
+        /**
+         * Where the markers of the build's projects say versions come from.
+         */
+        RecordedVersions recorded = new RecordedVersions();
+
+        /**
+         * Files that hold a catalog if a marker says so, as their names don't.
+         */
+        Map<Path, CatalogPlugins> possibleCatalogs = new LinkedHashMap<>();
+
+        AtomicBoolean recordedVersionsUsed = new AtomicBoolean();
     }
 
     @Value
@@ -162,6 +180,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         Map<String, String> versions;
         Map<String, String> versionRefs;
         Set<String> libraryVersionRefs;
+
+        /**
+         * The versions that none of the catalog's entries refer to, named as scripts read them.
+         */
+        Map<String, String> unreferenced;
 
         static CatalogPlugins of(VersionCatalog catalog) {
             Map<String, String> declarations = catalog.getVersionDeclarations();
@@ -182,7 +205,14 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     libraryVersionRefs.add(library.getVersionRef());
                 }
             }
-            return new CatalogPlugins(versions, versionRefs, libraryVersionRefs);
+            Map<String, String> unreferenced = new LinkedHashMap<>();
+            declarations.forEach((alias, version) -> {
+                String name = catalogVersion(catalog, alias);
+                if (name != null && !versionRefs.containsValue(alias) && !libraryVersionRefs.contains(alias)) {
+                    unreferenced.put(name, version);
+                }
+            });
+            return new CatalogPlugins(versions, versionRefs, libraryVersionRefs, unreferenced);
         }
 
         /**
@@ -195,6 +225,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     .allMatch(other -> !ref.equals(other.getValue()) ||
                                        Objects.equals(selected.get(pluginId), selected.get(other.getKey())));
         }
+    }
+
+    private static @Nullable String catalogVersion(VersionCatalog catalog, String alias) {
+        return catalog.getTree() instanceof Toml.Document ?
+                VersionRead.catalogVersion(((Toml.Document) catalog.getTree()).getSourcePath(), alias) : null;
     }
 
     @Override
@@ -221,6 +256,9 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     gradleSettings = tree.getMarkers().findFirst(GradleSettings.class).orElse(null);
                     if (gradleProject != null && (acc.projectRepositories.get() == null || ":".equals(gradleProject.getPath()))) {
                         acc.projectRepositories.set(ProjectRepositories.of(gradleProject));
+                    }
+                    if (gradleProject != null) {
+                        acc.recorded.scan((SourceFile) tree, gradleProject);
                     }
                     if (gradleSettings != null) {
                         acc.settingsRepositories.set(ProjectRepositories.of(gradleSettings));
@@ -331,21 +369,14 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         TreeVisitor<?, ExecutionContext> gradleVisitor =
                 Preconditions.check(Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()), javaVisitor);
         TreeVisitor<?, ExecutionContext> catalogVisitor = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
-            CatalogPlugins plugins = CatalogPlugins.of(catalog);
-            acc.catalogs.put(plugins, null);
-            DependencyPlan plan = DependencyPlan.current(ctx);
-            if (plan != null) {
-                SourceFile file = catalog.getCursor().firstEnclosingOrThrow(SourceFile.class);
-                plugins.getVersions().keySet().forEach(id -> plan.declares(file, DependencyPlan.PLUGIN, markerArtifact(id),
-                        plugins.getVersionRefs().containsKey(id) ? file.getSourcePath() + "#" + plugins.getVersionRefs().get(id) : null));
-            }
+            addCatalog(scanCatalog(catalog, ctx), acc);
             return catalog.getTree();
         });
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return isGradleProperties(sourceFile) || catalogVisitor.isAcceptable(sourceFile, ctx) ||
-                        gradleVisitor.isAcceptable(sourceFile, ctx);
+                        gradleVisitor.isAcceptable(sourceFile, ctx) || sourceFile instanceof Toml.Document;
             }
 
             @Override
@@ -368,6 +399,10 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     if (catalogVisitor.isAcceptable(sourceFile, ctx)) {
                         catalogVisitor.visit(sourceFile, ctx);
                     }
+                    VersionCatalog possible = RecordedVersions.possibleCatalog(sourceFile);
+                    if (possible != null) {
+                        acc.possibleCatalogs.put(sourceFile.getSourcePath(), scanCatalog(possible, ctx));
+                    }
                     if (gradleVisitor.isAcceptable(sourceFile, ctx)) {
                         gradleVisitor.visit(sourceFile, ctx);
                     }
@@ -378,6 +413,75 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 return tree;
             }
         };
+    }
+
+    private static CatalogPlugins scanCatalog(VersionCatalog catalog, ExecutionContext ctx) {
+        CatalogPlugins plugins = CatalogPlugins.of(catalog);
+        DependencyPlan plan = DependencyPlan.current(ctx);
+        if (plan != null) {
+            SourceFile file = catalog.getCursor().firstEnclosingOrThrow(SourceFile.class);
+            plugins.getVersions().keySet().forEach(id -> plan.declares(file, DependencyPlan.PLUGIN, markerArtifact(id),
+                    plugins.getVersionRefs().containsKey(id) ? file.getSourcePath() + "#" + plugins.getVersionRefs().get(id) : null));
+        }
+        return plugins;
+    }
+
+    private static void addCatalog(CatalogPlugins catalog, DependencyVersionState acc) {
+        acc.catalogs.put(catalog, null);
+        catalog.getUnreferenced().forEach((name, version) ->
+                acc.propertyValues.computeIfAbsent(name, k -> new HashSet<>()).add(version));
+    }
+
+    /**
+     * Adds the plugins that only a marker traces to a property or catalog version, once everything is scanned.
+     */
+    private void useRecordedVersions(DependencyVersionState acc, ExecutionContext ctx) {
+        if (!acc.recordedVersionsUsed.compareAndSet(false, true)) {
+            return;
+        }
+        acc.possibleCatalogs.forEach((file, catalog) -> {
+            if (acc.recorded.isCatalog(file)) {
+                addCatalog(catalog, acc);
+            }
+        });
+        acc.recorded.getUses().forEach((name, dependencies) -> dependencies.forEach((ga, uses) -> {
+            String pluginId = RecordedVersions.pluginId(ga);
+            RecordedVersions.Use use = uses.iterator().next();
+            if (pluginId == null || !acc.propertyValues.getOrDefault(name, emptySet()).contains(use.getVersion())) {
+                return;
+            }
+            acc.pluginIdsByVariable.computeIfAbsent(name, k -> new HashSet<>()).add(pluginId);
+            if (!StringUtils.matchesGlob(pluginId, pluginIdPattern) || acc.versionPropNameToPluginId.containsKey(name)) {
+                return;
+            }
+            acc.scannedVersions.computeIfAbsent(pluginId, k -> new LinkedHashSet<>()).add(use.getVersion());
+            acc.scannedRepositories.putIfAbsent(pluginId, use.getRepositories());
+            if (!isSuperseded(acc, pluginId, ctx)) {
+                try {
+                    if (acc.pluginIdToNewVersion.get(pluginId) == null) {
+                        acc.pluginIdToNewVersion.put(pluginId, selectVersion(pluginId, use.getVersion(), use.getRepositories(), ctx));
+                    }
+                    acc.versionPropNameToPluginId.put(name, pluginId);
+                } catch (MavenDownloadingException ignored) {
+                    // The version stays as it is
+                }
+            }
+        }));
+    }
+
+    /**
+     * Whether everything recorded to use a version is published at a new one.
+     */
+    private static boolean isPublishedForAll(String name, String currentVersion, String version, DependencyVersionState acc, ExecutionContext ctx) {
+        for (Map.Entry<GroupArtifact, Set<RecordedVersions.Use>> user : acc.recorded.getUses(name).entrySet()) {
+            RecordedVersions.Use use = user.getValue().iterator().next();
+            AffixedVersion written = AffixedVersion.of(user.getKey(), name, singleton(currentVersion), use.getVersion());
+            if (written == null || !VersionSelector.isPublished(new GroupArtifactVersion(user.getKey().getGroupId(), user.getKey().getArtifactId(), written.withValue(version)),
+                    new MavenPomDownloader(ctx), use.getRepositories().forConfiguration(use.getConfigurationName()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isGradleProperties(SourceFile sourceFile) {
@@ -496,7 +600,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         for (Map.Entry<String, Set<String>> variable : acc.pluginIdsByVariable.entrySet()) {
             if (variable.getValue().contains(pluginId) &&
                 acc.propertyValues.getOrDefault(variable.getKey(), emptySet()).contains(version)) {
-                return upgradedProperty(variable.getKey(), version, acc);
+                return upgradedProperty(variable.getKey(), version, acc, ctx);
             }
         }
         if (acc.settingsPluginVersions.getOrDefault(pluginId, emptySet()).contains(version)) {
@@ -517,19 +621,21 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         return null;
     }
 
-    private @Nullable String upgradedProperty(String property, String currentVersion, DependencyVersionState acc) {
+    private @Nullable String upgradedProperty(String property, String currentVersion, DependencyVersionState acc, ExecutionContext ctx) {
         String resolvedVersion = acc.pluginIdToNewVersion.get(acc.versionPropNameToPluginId.get(property));
         if (StringUtils.isBlank(newVersion) || resolvedVersion == null || StringUtils.isBlank(currentVersion)) {
             return null;
         }
         VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
         return versionComparator == null ? null :
-                versionComparator.upgrade(currentVersion, singletonList(resolvedVersion)).orElse(null);
+                versionComparator.upgrade(currentVersion, singletonList(resolvedVersion))
+                        .filter(v -> isPublishedForAll(property, currentVersion, v, acc, ctx))
+                        .orElse(null);
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
-        TreeVisitor<?, ExecutionContext> updateVersionCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) ->
+        TreeVisitor<?, ExecutionContext> updateVersionCatalog = acc.recorded.catalogVisitor((catalog, ctx) ->
                 upgradeVersionCatalog(catalog, catalogRepositories(acc), acc, ctx));
         PropertiesVisitor<ExecutionContext> propertiesVisitor = new PropertiesVisitor<ExecutionContext>() {
             @Override
@@ -540,7 +646,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             @Override
             public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
                 if (acc.versionPropNameToPluginId.containsKey(entry.getKey())) {
-                    String upgraded = upgradedProperty(entry.getKey(), entry.getValue().getText(), acc);
+                    String upgraded = upgradedProperty(entry.getKey(), entry.getValue().getText(), acc, ctx);
                     if (upgraded != null) {
                         return entry.withValue(entry.getValue().withText(upgraded));
                     }
@@ -693,6 +799,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     if (plan != null) {
                         plan.settle();
                     }
+                    useRecordedVersions(acc, ctx);
                     acc.pluginIdToNewVersion.keySet().removeIf(id -> isSuperseded(acc, id, ctx));
                     if (!acc.bootVersions.isEmpty() && isSuperseded(acc, "org.springframework.boot", ctx)) {
                         acc.bootVersions.clear();
@@ -716,8 +823,18 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
     private Tree upgradeVersionCatalog(VersionCatalog catalog, @Nullable ProjectRepositories repositories,
                                        DependencyVersionState acc, ExecutionContext ctx) {
         List<MavenDownloadingException> failures = new ArrayList<>();
-        Map<String, String> selectedVersions = selectVersions(CatalogPlugins.of(catalog).getVersions(), repositories, failures, acc, ctx);
-        Tree tree = catalog.withPluginVersions(selectedVersions).getTree();
+        CatalogPlugins plugins = CatalogPlugins.of(catalog);
+        Map<String, String> selectedVersions = selectVersions(plugins.getVersions(), repositories, failures, acc, ctx);
+        VersionCatalog upgraded = catalog.withPluginVersions(selectedVersions);
+        for (Map.Entry<String, String> declared : catalog.getVersionDeclarations().entrySet()) {
+            String name = catalogVersion(catalog, declared.getKey());
+            String version = name == null || !plugins.getUnreferenced().containsKey(name) ? null :
+                    upgradedProperty(name, declared.getValue(), acc, ctx);
+            if (version != null) {
+                upgraded = upgraded.withVersionDeclarationValue(declared.getKey(), version);
+            }
+        }
+        Tree tree = upgraded.getTree();
         if (!tree.getMarkers().findFirst(Markup.Warn.class).isPresent()) {
             for (MavenDownloadingException failure : failures) {
                 tree = failure.warn(tree);
