@@ -286,13 +286,15 @@ export class RpcSendQueue {
                 const anAfter = after[i];
                 const beforePos = positions === undefined ? -1 : positions[i];
                 const onChangeRun = onChange ? () => onChange(anAfter) : undefined;
-                if (beforePos === -1) {
+                if (beforePos !== -1 && before![beforePos] === anAfter) {
+                    this.put({state: RpcObjectState.NO_CHANGE});
+                } else if (anAfter === undefined || anAfter === null) {
+                    this.put({state: RpcObjectState.DELETE});
+                } else if (beforePos === -1) {
                     this.add(anAfter, onChangeRun);
                 } else {
                     const aBefore = before![beforePos];
-                    if (aBefore === anAfter) {
-                        this.put({state: RpcObjectState.NO_CHANGE});
-                    } else if (anAfter !== undefined && (isRef(anAfter) || this.typesAreDifferent(anAfter, aBefore))) {
+                    if (isRef(anAfter) || this.typesAreDifferent(anAfter, aBefore)) {
                         // Type changed - treat as ADD. Ref-deduplicated items are also always
                         // re-added rather than CHANGEd (see send()).
                         this.add(anAfter, onChangeRun);
