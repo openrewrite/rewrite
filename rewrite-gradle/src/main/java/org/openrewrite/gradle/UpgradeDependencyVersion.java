@@ -24,6 +24,7 @@ import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.PinnedVersion;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.internal.SpringBomProperty;
@@ -191,6 +192,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * The tools that scripts give a {@code toolVersion}.
          */
         Set<CatalogLibrary> tools = new LinkedHashSet<>();
+
+        /**
+         * The versions that {@code force} and {@code eachDependency} rules give dependencies.
+         */
+        Set<CatalogLibrary> pins = new LinkedHashSet<>();
+
+        /**
+         * By the version a rule gives several dependencies, those that only move together.
+         */
+        Map<String, Set<Set<GroupArtifact>>> pinnedTogether = new HashMap<>();
+
+        /**
+         * What each variable is set from, when that is another variable.
+         */
+        Map<String, Set<String>> variableAliases = new HashMap<>();
 
         /**
          * The libraries that take their version from each version of a catalog file, named as scripts read it.
@@ -555,8 +571,47 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     acc.declaredExtProperties.addAll(SpringBomProperty.declaredProperties((JavaSourceFile) tree));
                     recordVariableValues((JavaSourceFile) tree, ctx);
+                    recordVariableAliases((JavaSourceFile) tree);
                 }
                 return super.visit(tree, ctx);
+            }
+
+            private void recordVariableAliases(JavaSourceFile script) {
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Integer p) {
+                        record(variable.getSimpleName(), variable.getInitializer());
+                        return super.visitVariable(variable, p);
+                    }
+
+                    @Override
+                    public J.Assignment visitAssignment(J.Assignment assignment, Integer p) {
+                        record(ExtraProperty.Matcher.assignedProperty(getCursor()), assignment.getAssignment());
+                        return super.visitAssignment(assignment, p);
+                    }
+
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                        String property = ExtraProperty.Matcher.assignedProperty(getCursor());
+                        if (property != null && method.getArguments().size() == 2) {
+                            record(property, method.getArguments().get(1));
+                        }
+                        return super.visitMethodInvocation(method, p);
+                    }
+
+                    private void record(@Nullable String variable, @Nullable Expression value) {
+                        if (variable == null || value == null) {
+                            return;
+                        }
+                        String read = VersionRead.nameOf(value, getCursor());
+                        if (read == null && (value instanceof J.Identifier || value instanceof J.FieldAccess)) {
+                            read = ExtraProperty.Matcher.referenceName(value.printTrimmed(getCursor()));
+                        }
+                        if (read != null && !read.equals(variable)) {
+                            acc.variableAliases.computeIfAbsent(variable, k -> new LinkedHashSet<>()).add(read);
+                        }
+                    }
+                }.visit(script, 0);
             }
 
             private void recordVariableValues(JavaSourceFile script, ExecutionContext ctx) {
@@ -623,7 +678,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             public @Nullable J postVisit(J tree, ExecutionContext ctx) {
                 GradleDependency library = libraryInMap(tree, getCursor());
                 if (library != null) {
-                    scanLibraryInMap(library, new GroupArtifact(library.getDeclaredGroupId(), library.getDeclaredArtifactId()), ctx);
+                    scanLibraryInMap(library, acc.catalogLibraries, ctx);
+                }
+                GradleDependency forced = forcedModule(tree, getCursor());
+                if (forced != null) {
+                    scanLibraryInMap(forced, acc.pins, ctx);
+                }
+                PinnedVersion pinned = PinnedVersion.of(tree, getCursor());
+                if (pinned != null) {
+                    Set<GroupArtifact> artifacts = pinnedArtifacts(pinned, gradleProject);
+                    if (pinned.getVersion() != null && artifacts.size() > 1) {
+                        acc.pinnedTogether.computeIfAbsent(pinned.getVersion(), k -> new LinkedHashSet<>()).add(artifacts);
+                    }
+                    for (GroupArtifact ga : artifacts) {
+                        scanLibrary(ga, pinned.getVersion(), pinned.getVariable(), acc.pins, ctx);
+                    }
                 }
                 ToolVersion tool = ToolVersion.of(tree, getCursor());
                 if (tool != null) {
@@ -634,7 +703,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return super.postVisit(tree, ctx);
             }
 
-            private void scanLibraryInMap(GradleDependency library, GroupArtifact ga, ExecutionContext ctx) {
+            private void scanLibraryInMap(GradleDependency library, Set<CatalogLibrary> libraries, ExecutionContext ctx) {
+                GroupArtifact ga = new GroupArtifact(library.getDeclaredGroupId(), library.getDeclaredArtifactId());
                 AffixedVersion affixed = AffixedVersion.of(library.getTree(), library.getCursor());
                 if (affixed != null) {
                     recordDeclaration(ga, library.getConfigurationName(), false, null, null, affixed);
@@ -642,7 +712,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return;
                 }
                 String variable = versionVariable(library);
-                scanLibrary(ga, variable == null ? library.getDeclaredVersion() : null, variable, acc.catalogLibraries, ctx);
+                scanLibrary(ga, variable == null ? library.getDeclaredVersion() : null, variable, libraries, ctx);
             }
 
             private void scanLibrary(GroupArtifact ga, @Nullable String version, @Nullable String variable,
@@ -992,8 +1062,50 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (!(tree instanceof G.MapEntry) || !(cursor.getParentTreeCursor().getValue() instanceof G.MapLiteral)) {
             return null;
         }
-        Expression notation = ((G.MapEntry) tree).getValue();
-        if (!(notation instanceof G.GString) &&
+        return library(((G.MapEntry) tree).getValue(), cursor);
+    }
+
+    /**
+     * A module given to {@code resolutionStrategy.force}, read like a declared dependency.
+     */
+    private static @Nullable GradleDependency forcedModule(@Nullable J tree, Cursor cursor) {
+        if (!(tree instanceof Expression)) {
+            return null;
+        }
+        Object call = cursor.getParentTreeCursor().getValue();
+        if (!(call instanceof J.MethodInvocation) || !"force".equals(((J.MethodInvocation) call).getSimpleName())) {
+            return null;
+        }
+        Expression select = ((J.MethodInvocation) call).getSelect();
+        boolean inStrategy = select == null ?
+                cursor.getPathAsStream(J.MethodInvocation.class::isInstance)
+                        .anyMatch(m -> "resolutionStrategy".equals(((J.MethodInvocation) m).getSimpleName())) :
+                select instanceof J.Identifier && "resolutionStrategy".equals(((J.Identifier) select).getSimpleName()) ||
+                select instanceof J.FieldAccess && "resolutionStrategy".equals(((J.FieldAccess) select).getSimpleName());
+        return inStrategy ? library((Expression) tree, cursor) : null;
+    }
+
+    /**
+     * What a rule pins. For a whole group, that is what the project resolves from it.
+     */
+    private static Set<GroupArtifact> pinnedArtifacts(PinnedVersion pinned, @Nullable GradleProject project) {
+        Set<GroupArtifact> artifacts = new LinkedHashSet<>();
+        if (pinned.getArtifactIds() != null) {
+            pinned.getArtifactIds().forEach(name -> artifacts.add(new GroupArtifact(pinned.getGroupId(), name)));
+        } else if (project != null) {
+            for (GradleDependencyConfiguration conf : project.getConfigurations()) {
+                for (ResolvedDependency resolved : conf.isCanBeResolved() ? conf.getResolved() : Collections.<ResolvedDependency>emptyList()) {
+                    if (pinned.getGroupId().equals(resolved.getGroupId())) {
+                        artifacts.add(new GroupArtifact(resolved.getGroupId(), resolved.getArtifactId()));
+                    }
+                }
+            }
+        }
+        return artifacts;
+    }
+
+    private static @Nullable GradleDependency library(Expression notation, Cursor cursor) {
+        if (!(notation instanceof G.GString) && !(notation instanceof K.StringTemplate) &&
             !(notation instanceof J.Literal && ((J.Literal) notation).getValue() instanceof String)) {
             return null;
         }
@@ -1260,13 +1372,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             if (requesting != null) {
                 constrained = constrained.changePluginDeclaredVersions(movedTools(requesting, acc, scope, ctx), is.getMavenRepositories(), ctx);
             }
-            return moved.isEmpty() ? constrained : constrained.upgradeDirectDependencies(moved, is.getMavenRepositories(), ctx);
+            if (!moved.isEmpty()) {
+                constrained = constrained.upgradeDirectDependencies(moved, is.getMavenRepositories(), ctx);
+            }
+            return withMovedPins(constrained, is.getMavenRepositories(), acc, scope, ctx);
         }, ctx);
         updated = updated.mapBuildscriptConfigurations(conf -> {
             GradleDependencyConfiguration requesting = was.getBuildscript().getConfiguration(conf.getName());
             List<GroupArtifactVersion> moved = requesting == null ? emptyList() :
                     movedElsewhere(buildFile, requesting, acc, scope, ctx);
-            return moved.isEmpty() ? conf : conf.upgradeDirectDependencies(moved, is.getBuildscript().getMavenRepositories(), ctx);
+            return withMovedPins(moved.isEmpty() ? conf : conf.upgradeDirectDependencies(moved, is.getBuildscript().getMavenRepositories(), ctx),
+                    is.getBuildscript().getMavenRepositories(), acc, scope, ctx);
         }, ctx);
         if (was.getSpringDependencyManagementPlugin() != null) {
             for (GradleDependencyConfiguration conf : was.getBuildscript().getConfigurations()) {
@@ -1368,6 +1484,30 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
         }
         return moved;
+    }
+
+    /**
+     * The marker records a pin as a strict constraint when it differs from the version that is requested.
+     */
+    private GradleDependencyConfiguration withMovedPins(GradleDependencyConfiguration conf, List<MavenRepository> repositories,
+                                                        DependencyVersionState acc, UpgradeScope scope, ExecutionContext ctx) {
+        return acc.pins.isEmpty() ? conf : conf.mapConstraints(constraint -> {
+            String pinned = constraint.getStrictVersion();
+            GroupArtifact ga = new GroupArtifact(constraint.getGroupId(), constraint.getArtifactId());
+            String version = StringUtils.isBlank(pinned) ? null : movedLibrary(acc.pins, ga, pinned, acc, scope, ctx);
+            if (version == null) {
+                return constraint;
+            }
+            for (Set<GroupArtifact> together : acc.pinnedTogether.getOrDefault(pinned, emptySet())) {
+                for (GroupArtifact other : together.contains(ga) ? together : Collections.<GroupArtifact>emptySet()) {
+                    if (!version.equals(movedLibrary(acc.pins, other, pinned, acc, scope, ctx))) {
+                        return constraint;
+                    }
+                }
+            }
+            Dependency requested = conf.findRequestedDependency(constraint.getGroupId(), constraint.getArtifactId());
+            return requested != null && version.equals(requested.getVersion()) ? null : constraint.withStrictVersion(version);
+        }, repositories, ctx);
     }
 
     /**
@@ -1552,7 +1692,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 versions.addAll(acc.variableValues.getOrDefault(acc.source(declaration.getVersionVariable()), emptySet()));
             }
         }
-        for (Set<CatalogLibrary> libraries : asList(acc.catalogLibraries, acc.tools)) {
+        for (Set<CatalogLibrary> libraries : asList(acc.catalogLibraries, acc.tools, acc.pins)) {
             for (CatalogLibrary library : libraries) {
                 if (!ga.equals(library.getGa())) {
                     continue;
@@ -1560,7 +1700,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (library.getVersion() != null) {
                     versions.add(library.getVersion());
                 } else if (library.getVersionVariable() != null) {
-                    versions.addAll(acc.variableValues.getOrDefault(library.getVersionVariable(), emptySet()));
+                    versions.addAll(acc.variableValues.getOrDefault(acc.source(library.getVersionVariable()), emptySet()));
                 }
             }
         }
@@ -1939,6 +2079,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         variables.addAll(acc.affixedDeclarations.keySet());
         variables.removeAll(acc.variableValues.keySet());
         for (String variable : variables) {
+            String setFrom = setFrom(variable, acc);
+            if (setFrom != null) {
+                acc.variableSources.put(variable, setFrom);
+                continue;
+            }
             Set<GroupArtifact> users = new LinkedHashSet<>(acc.variableNames.getOrDefault(variable, emptyMap()).keySet());
             acc.affixedDeclarations.getOrDefault(variable, emptySet()).forEach(declaration -> users.add(declaration.getGa()));
             Set<String> sources = new HashSet<>();
@@ -1959,6 +2104,22 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 acc.affixedDeclarations.computeIfAbsent(source, k -> new LinkedHashSet<>()).addAll(acc.affixedDeclarations.get(variable));
             }
         });
+    }
+
+    /**
+     * Follows a variable that is set from another one to the one with a value. Null when it is set from several.
+     */
+    private static @Nullable String setFrom(String variable, DependencyVersionState acc) {
+        Set<String> followed = new HashSet<>();
+        String name = variable;
+        while (followed.add(name) && !acc.variableValues.containsKey(name)) {
+            Set<String> aliases = acc.variableAliases.getOrDefault(name, emptySet());
+            if (aliases.size() != 1) {
+                return null;
+            }
+            name = aliases.iterator().next();
+        }
+        return acc.variableValues.containsKey(name) ? name : null;
     }
 
     /**
@@ -2451,6 +2612,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             if (tool != null) {
                 return updateToolVersion(tool, ctx);
             }
+            PinnedVersion pinned = PinnedVersion.of(tree, getCursor());
+            if (pinned != null) {
+                return updatePinnedVersion(pinned, ctx);
+            }
+            GradleDependency forced = forcedModule(tree, getCursor());
+            if (forced != null) {
+                return updateLibraryInMap(forced, ctx);
+            }
             GradleDependency library = libraryInMap(tree, getCursor());
             return library == null ? tree : ((G.MapEntry) tree).withValue(updateLibraryInMap(library, ctx));
         }
@@ -2469,6 +2638,32 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
             }
             return tool.getTree();
+        }
+
+        /**
+         * The rule moves when everything it pins can move to the same version.
+         */
+        private J updatePinnedVersion(PinnedVersion pinned, ExecutionContext ctx) {
+            String version = pinned.getVersion();
+            Set<GroupArtifact> artifacts = pinnedArtifacts(pinned, gradleProject);
+            if (artifacts.isEmpty() || !isSingleVersion(version)) {
+                return pinned.getTree();
+            }
+            for (GroupArtifact ga : artifacts) {
+                if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) || !scope.includesCatalogLibrary(ga)) {
+                    return pinned.getTree();
+                }
+            }
+            Set<@Nullable String> selected = new HashSet<>();
+            try {
+                for (GroupArtifact ga : artifacts) {
+                    selected.add(selectVersion(acc, ga, version, scannedRepositories(acc, ga), ctx));
+                }
+            } catch (MavenDownloadingException e) {
+                return Markup.warn(pinned.getTree(), e);
+            }
+            String newVersion = selected.size() == 1 ? selected.iterator().next() : null;
+            return newVersion == null || newVersion.equals(version) ? pinned.getTree() : pinned.withVersion(newVersion);
         }
 
         private Expression updateLibraryInMap(GradleDependency library, ExecutionContext ctx) {

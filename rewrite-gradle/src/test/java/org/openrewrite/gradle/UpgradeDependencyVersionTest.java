@@ -2098,4 +2098,315 @@ class UpgradeDependencyVersionTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void versionVariableSetFromGradlePropertyByName() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          properties(
+            "caffeineBase=2.8.8",
+            "caffeineBase=2.9.3",
+            spec -> spec.path("gradle.properties")
+          ),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              ext { caffeineVersion = caffeineBase }
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfReleaseTrain() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.cloud:spring-cloud-dependencies:Hoxton.SR9')
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.cloud:spring-cloud-dependencies:Hoxton.SR12')
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesResolutionStrategyForce() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesResolutionStrategyForceKotlin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force("com.github.ben-manes.caffeine:caffeine:2.8.8")
+                  }
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force("com.github.ben-manes.caffeine:caffeine:2.9.3")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesEachDependencyUseVersionRule() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.github.ben-manes.caffeine' && details.requested.name == 'caffeine') {
+                          details.useVersion('2.8.8')
+                      }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.github.ben-manes.caffeine' && details.requested.name == 'caffeine') {
+                          details.useVersion('2.9.3')
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void forcedVersionThatDiffersFromTheRequestedOne() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.0'
+              }
+              configurations.all {
+                  resolutionStrategy.force 'com.github.ben-manes.caffeine:caffeine:2.8.8', 'org.slf4j:slf4j-api:1.7.30'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              configurations.all {
+                  resolutionStrategy.force 'com.github.ben-manes.caffeine:caffeine:2.9.3', 'org.slf4j:slf4j-api:1.7.30'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void leavesNewerForcedVersionAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              configurations.all {
+                  resolutionStrategy.force 'com.github.ben-manes.caffeine:caffeine:3.0.0', 'org.slf4j:slf4j-api:1.7.30'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              configurations.all {
+                  resolutionStrategy.force 'com.github.ben-manes.caffeine:caffeine:3.0.0', 'org.slf4j:slf4j-api:1.7.30'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesRuleForWholeGroup() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.dropwizard.metrics", "*", "4.2.9", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-jvm:4.2.0'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'io.dropwizard.metrics') {
+                          details.useVersion '4.2.1'
+                      }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-jvm:4.2.9'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'io.dropwizard.metrics') {
+                          details.useVersion '4.2.9'
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void leavesRuleForWholeGroupWhenOnlyPartOfItMoves() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.dropwizard.metrics", "metrics-jvm", "4.2.9", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-jvm:4.2.0'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'io.dropwizard.metrics') {
+                          details.useVersion '4.2.1'
+                      }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-jvm:4.2.9'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'io.dropwizard.metrics') {
+                          details.useVersion '4.2.1'
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void forcedVersionFromVariable() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              def caffeineVersion = '2.8.8'
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+              }
+              configurations.all {
+                  resolutionStrategy.force "com.github.ben-manes.caffeine:caffeine:$caffeineVersion", 'org.slf4j:slf4j-api:1.7.30'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              def caffeineVersion = '2.9.3'
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$caffeineVersion"
+              }
+              configurations.all {
+                  resolutionStrategy.force "com.github.ben-manes.caffeine:caffeine:$caffeineVersion", 'org.slf4j:slf4j-api:1.7.30'
+              }
+              """
+          )
+        );
+    }
 }
