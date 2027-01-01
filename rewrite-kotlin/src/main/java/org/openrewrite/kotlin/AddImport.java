@@ -133,7 +133,8 @@ public class AddImport<P> extends KotlinIsoVisitor<P> {
 
                 if (member == null) {
                     return i.getPackageName().equals(packageName) &&
-                           (ending.equals(typeName) || "*".equals(ending));
+                           // `import java.util.Objects.*` has the package `java.util` too, but brings in only members of `Objects`
+                           (ending.equals(typeName) || "*".equals(ending) && !i.isStatic());
                 }
                 return i.getPackageName().equals(fullyQualifiedName) &&
                        (ending.equals(member) || "*".equals(ending));

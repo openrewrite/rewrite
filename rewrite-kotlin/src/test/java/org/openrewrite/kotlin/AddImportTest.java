@@ -672,4 +672,24 @@ public class AddImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void addTypeBesideWildcardImportOfItsMembers() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util", "Objects", null, null, false))),
+          kotlin(
+            """
+              import java.util.Objects.*
+
+              class A
+              """,
+            """
+              import java.util.Objects
+              import java.util.Objects.*
+
+              class A
+              """
+          )
+        );
+    }
 }
