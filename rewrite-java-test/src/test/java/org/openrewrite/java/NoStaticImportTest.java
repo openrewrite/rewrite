@@ -54,35 +54,6 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
-    void methodOfNestedType() {
-        rewriteRun(
-          spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()"))
-            // The recipe changes the unqualified spelling only
-            .recipeQualityValidation(RecipeQualityValidation.builder().matchByTypeNotName(false).build()),
-          java(
-            """
-              import java.util.Comparator;
-              import java.util.Map;
-
-              import static java.util.Map.Entry.comparingByKey;
-
-              class Test {
-                  Comparator<Map.Entry<String, String>> c = comparingByKey();
-              }
-              """,
-            """
-              import java.util.Comparator;
-              import java.util.Map.Entry;
-
-              class Test {
-                  Comparator<Entry<String, String>> c = Entry.comparingByKey();
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void keepCallWhereTheDeclaringTypeIsNotAccessible() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("a.Hidden *()")),
@@ -121,6 +92,35 @@ class NoStaticImportTest implements RewriteTest {
 
               class Same extends Open {
                   int n = Hidden.count();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void methodOfNestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()"))
+            // The recipe changes the unqualified spelling only
+            .recipeQualityValidation(RecipeQualityValidation.builder().matchByTypeNotName(false).build()),
+          java(
+            """
+              import java.util.Comparator;
+              import java.util.Map;
+
+              import static java.util.Map.Entry.comparingByKey;
+
+              class Test {
+                  Comparator<Map.Entry<String, String>> c = comparingByKey();
+              }
+              """,
+            """
+              import java.util.Comparator;
+              import java.util.Map.Entry;
+
+              class Test {
+                  Comparator<Entry<String, String>> c = Entry.comparingByKey();
               }
               """
           )
