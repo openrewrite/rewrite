@@ -92,4 +92,88 @@ class ReplaceConstantTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void escapeDollarSign() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("java.io.File", "separator", "\"a$b\"")),
+          kotlin(
+            """
+              import java.io.File
+
+              class Test {
+                  val b = 1
+                  val s = File.separator
+              }
+              """,
+            """
+              class Test {
+                  val b = 1
+                  val s = "a\\$b"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void octalEscape() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("java.io.File", "separator", "\"\\57\"")),
+          kotlin(
+            """
+              import java.io.File
+
+              class Test {
+                  val s = File.separator
+              }
+              """,
+            """
+              class Test {
+                  val s = "\\u002f"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void octalNumber() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("java.util.zip.ZipEntry", "DEFLATED", "010")),
+          kotlin(
+            """
+              import java.util.zip.ZipEntry
+
+              class Test {
+                  val i = ZipEntry.DEFLATED
+              }
+              """,
+            """
+              class Test {
+                  val i = 8
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doubleWithSuffix() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("java.lang.Math", "PI", "3.14d")),
+          kotlin(
+            """
+              class Test {
+                  val d = java.lang.Math.PI
+              }
+              """,
+            """
+              class Test {
+                  val d = 3.14
+              }
+              """
+          )
+        );
+    }
 }

@@ -63,6 +63,8 @@ public class ReplaceConstant extends Recipe {
 
     String description = "Replace a named constant with a literal value when you wish to remove the old constant. A `String` literal must include escaped quotes.";
 
+    private static final String DECIMAL = "-?\\d+\\.\\d+";
+
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         JavaVisitor<ExecutionContext> replacementVisitor = new JavaVisitor<ExecutionContext>() {
@@ -109,6 +111,14 @@ public class ReplaceConstant extends Recipe {
                     return reference;
                 }
                 Expression replacement = literal;
+                if (replacement instanceof J.Literal && (isKotlin() || isGroovy())) {
+                    J.Literal l = (J.Literal) replacement;
+                    String source = isKotlin() ? kotlinSource(l) : groovySource(l);
+                    if (source == null) {
+                        return reference;
+                    }
+                    replacement = l.withValueSource(source);
+                }
                 // `a-MAX` would become `a--5`
                 if (prefix.isEmpty() && replacement instanceof J.Literal && isNegative((J.Literal) replacement) && followsMinus()) {
                     replacement = new J.Parentheses<>(Tree.randomId(), Space.EMPTY, Markers.EMPTY, JRightPadded.build(replacement.withPrefix(Space.EMPTY)));
@@ -117,8 +127,83 @@ public class ReplaceConstant extends Recipe {
             }
 
             private boolean isKotlin() {
-                return "org.openrewrite.kotlin.tree.K$CompilationUnit".equals(
-                        getCursor().firstEnclosingOrThrow(JavaSourceFile.class).getClass().getName());
+                return isIn("org.openrewrite.kotlin.tree.K$CompilationUnit");
+            }
+
+            private boolean isGroovy() {
+                return isIn("org.openrewrite.groovy.tree.G$CompilationUnit");
+            }
+
+            private boolean isIn(String sourceFileType) {
+                return sourceFileType.equals(getCursor().firstEnclosingOrThrow(JavaSourceFile.class).getClass().getName());
+            }
+
+            /**
+             * The literal as Kotlin writes the same value, or null where it has no literal for it. Kotlin reads `$name`
+             * in a string as a variable, and has no octal escapes or numbers and no suffix for a `double`.
+             */
+            private @Nullable String kotlinSource(J.Literal literal) {
+                String source = requireNonNull(literal.getValueSource());
+                Object value = literal.getValue();
+                if (value instanceof String || value instanceof Character) {
+                    return quotedSource(source);
+                } else if (value instanceof Double) {
+                    return source.matches(DECIMAL) ? source : value.toString();
+                } else if (value instanceof Float) {
+                    return source.matches(DECIMAL + "[fF]") ? source : value + "f";
+                } else if (value instanceof Long) {
+                    return value + "L";
+                }
+                return value instanceof Integer ? value.toString() : source;
+            }
+
+            /**
+             * The literal as Groovy writes the same value, or null where it has no literal for it. Groovy reads `$name`
+             * in a string as a variable, `'a'` as a string and `1.5` as a `BigDecimal`.
+             */
+            private @Nullable String groovySource(J.Literal literal) {
+                String source = requireNonNull(literal.getValueSource());
+                Object value = literal.getValue();
+                if (value instanceof Character) {
+                    return null;
+                } else if (value instanceof String) {
+                    return quotedSource(source);
+                } else if (value instanceof Double) {
+                    return (source.matches(DECIMAL) ? source : value) + "d";
+                }
+                return source;
+            }
+
+            private @Nullable String quotedSource(String source) {
+                if (source.startsWith("\"\"\"")) {
+                    return null;
+                }
+                StringBuilder quoted = new StringBuilder();
+                for (int i = 0; i < source.length(); i++) {
+                    char c = source.charAt(i);
+                    if (c == '$') {
+                        quoted.append("\\$");
+                    } else if (c != '\\') {
+                        quoted.append(c);
+                    } else {
+                        char escaped = source.charAt(++i);
+                        if (escaped == 'f') {
+                            quoted.append("\\u000c");
+                        } else if (escaped == 's') {
+                            quoted.append(' ');
+                        } else if (escaped >= '0' && escaped <= '7') {
+                            int end = i + 1;
+                            while (end < i + (escaped <= '3' ? 3 : 2) && source.charAt(end) >= '0' && source.charAt(end) <= '7') {
+                                end++;
+                            }
+                            quoted.append(String.format("\\u%04x", Integer.parseInt(source.substring(i, end), 8)));
+                            i = end - 1;
+                        } else {
+                            quoted.append(c).append(escaped);
+                        }
+                    }
+                }
+                return quoted.toString();
             }
 
             private boolean isNegative(J.Literal literal) {
