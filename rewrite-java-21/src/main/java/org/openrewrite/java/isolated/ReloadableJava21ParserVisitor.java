@@ -2296,7 +2296,7 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         int delimIndex = cursor;
         for (; delimIndex < source.length() - untilDelim.length() + 1; delimIndex++) {
             if (inSingleLineComment) {
-                if (source.charAt(delimIndex) == '\n') {
+                if (source.charAt(delimIndex) == '\n' || source.charAt(delimIndex) == '\r') {
                     inSingleLineComment = false;
                 }
             } else {
