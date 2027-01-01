@@ -30,6 +30,7 @@ import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.MinimumJava21;
 import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import java.util.Arrays;
 import java.util.List;
@@ -498,6 +499,30 @@ class AnnotationTest implements RewriteTest {
                             }
                     );
                 })
+          )
+        );
+    }
+
+    @Test
+    void unresolvedConstantInArrayElementValueIsNull() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.none()),
+          java(
+            """
+              @interface Names {
+                  String[] first();
+                  String[] last();
+              }
+
+              @Names(first = {Missing.NAME, "a"}, last = {"a", Missing.NAME})
+              class Test {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Annotation names = (JavaType.Annotation) cu.getClasses().get(1).getType().getAnnotations().get(0);
+                assertThat(names.getValues()).extracting(JavaType.Annotation.ElementValue::getValue)
+                  .containsExactly(Arrays.asList(null, "a"), Arrays.asList("a", null));
+            })
           )
         );
     }

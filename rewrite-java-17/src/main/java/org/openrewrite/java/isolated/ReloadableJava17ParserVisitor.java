@@ -362,7 +362,7 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                         Markers.EMPTY
                 ),
                 type == J.Case.Type.Rule ?
-                        padRight(convert(node.getBody()), statementDelim(node.getBody())) :
+                        padRight(convert(node.getBody()), caseBodyDelim(node.getBody())) :
                         null
         );
     }
@@ -956,14 +956,19 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                 char c = valueSource.charAt(j);
                 if (c == '\\' && j < valueSource.length() - 1 && (j == 0 || valueSource.charAt(j - 1) != '\\')) {
                     if (valueSource.charAt(j + 1) == 'u' && j < valueSource.length() - 5) {
-                        String codePoint = valueSource.substring(j + 2, j + 6);
-                        int codePointNumeric = Integer.parseInt(codePoint, 16);
+                        int digits = j + 2;
+                        while (valueSource.charAt(digits) == 'u') {
+                            digits++;
+                        }
+                        // The printer writes one `u`, so the code point keeps any further ones
+                        String codePoint = valueSource.substring(j + 2, digits + 4);
+                        int codePointNumeric = Integer.parseInt(valueSource.substring(digits, digits + 4), 16);
                         if (codePointNumeric >= SURR_FIRST && codePointNumeric <= SURR_LAST) {
                             if (unicodeEscapes == null) {
                                 unicodeEscapes = new ArrayList<>(1);
                             }
                             unicodeEscapes.add(new J.Literal.UnicodeEscape(i, codePoint));
-                            j += 5;
+                            j = digits + 3;
                             continue;
                         }
                     }
@@ -2028,6 +2033,13 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
         }
 
         return JContainer.build(typeArgPrefix, params, Markers.EMPTY);
+    }
+
+    /**
+     * Any expression can be the body of a switch expression's rule, also one that isn't a statement on its own.
+     */
+    private Space caseBodyDelim(Tree body) {
+        return body instanceof JCExpression && !(body instanceof JCErroneous) ? sourceBefore(";") : statementDelim(body);
     }
 
     private Space statementDelim(@Nullable Tree t) {

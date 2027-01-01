@@ -54,6 +54,51 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepCallWhereTheDeclaringTypeIsNotAccessible() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("a.Hidden *()")),
+          java(
+            """
+              package a;
+
+              class Hidden {
+                  public static int count() { return 1; }
+              }
+              """
+          ),
+          java("package a; public class Middle extends Hidden { }"),
+          java("package a; public class Open extends Middle { }"),
+          java(
+            """
+              package b;
+
+              import a.Open;
+
+              class Other extends Open {
+                  int n = count();
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              class Same extends Open {
+                  int n = count();
+              }
+              """,
+            """
+              package a;
+
+              class Same extends Open {
+                  int n = Hidden.count();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void methodOfNestedType() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("java.util.Map.Entry comparingByKey()"))
@@ -76,6 +121,63 @@ class NoStaticImportTest implements RewriteTest {
 
               class Test {
                   Comparator<Entry<String, String>> c = Entry.comparingByKey();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepImportThatAFieldOrTypeNeeds() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("a.Lib *()")),
+          java(
+            """
+              package a;
+
+              public class Lib {
+                  public static int count = 9;
+                  public static int count() { return 1; }
+                  public static int kind() { return 3; }
+                  public static class kind { public static int k = 4; }
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Lib.count;
+              import static a.Lib.kind;
+
+              class Test {
+                  int n = count() + count;
+                  int o = kind() + kind.k;
+              }
+              """,
+            """
+              import a.Lib;
+
+              import static a.Lib.count;
+              import static a.Lib.kind;
+
+              class Test {
+                  int n = Lib.count() + count;
+                  int o = Lib.kind() + kind.k;
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Lib.count;
+
+              class QualifiedField {
+                  int n = count() + a.Lib.count;
+              }
+              """,
+            """
+              import a.Lib;
+
+              class QualifiedField {
+                  int n = Lib.count() + Lib.count;
               }
               """
           )

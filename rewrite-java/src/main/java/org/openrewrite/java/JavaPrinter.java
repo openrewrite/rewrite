@@ -470,12 +470,8 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
                                                 c == Cursor.ROOT_VALUE
                                 )
                                 .getValue();
-                if (aSwitch instanceof SwitchExpression) {
-                    Case aCase = getCursor().getValue();
-                    if (!(aCase.getBody() instanceof Block || s instanceof Block)) {
-                        p.append(';');
-                    }
-                    return;
+                if (aSwitch instanceof SwitchExpression && s instanceof Expression) {
+                    p.append(';');
                 }
             }
 

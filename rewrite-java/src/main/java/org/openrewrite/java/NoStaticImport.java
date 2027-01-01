@@ -24,6 +24,7 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -79,8 +80,13 @@ public class NoStaticImport extends Recipe {
                     }
 
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+                    // A public subclass can offer the methods of a type that this file can't name
+                    if (!receiverType.getPackageName().isEmpty() && !UseStaticImport.isImportable(receiverType, getCursor())) {
+                        return m;
+                    }
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
-                    if (!getAfterVisit().contains(op) && !isCalledOutsideClass(method.getSimpleName())) {
+                    if (!getAfterVisit().contains(op) && !importsUsedFieldOrType(receiverType, method.getSimpleName()) &&
+                            !isCalledOutsideClass(method.getSimpleName())) {
                         doAfterVisit(op);
                     }
 
@@ -133,6 +139,34 @@ public class NoStaticImport extends Recipe {
                             found.set(true);
                         }
                         return super.visitMethodInvocation(method, found);
+                    }
+                }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
+            }
+
+            /**
+             * A static import brings in every static member of the name, so a field or nested type of the method's name
+             * still needs it.
+             */
+            private boolean importsUsedFieldOrType(JavaType.FullyQualified owner, String name) {
+                return new JavaIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean found) {
+                        // The name after the dot is qualified
+                        visit(fieldAccess.getTarget(), found);
+                        return fieldAccess;
+                    }
+
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean found) {
+                        if (name.equals(identifier.getSimpleName())) {
+                            JavaType.Variable field = identifier.getFieldType();
+                            JavaType.FullyQualified type = TypeUtils.asFullyQualified(identifier.getType());
+                            JavaType usedFrom = field != null ? field.getOwner() : type == null ? null : type.getOwningClass();
+                            if (TypeUtils.isOfClassType(usedFrom, owner.getFullyQualifiedName())) {
+                                found.set(true);
+                            }
+                        }
+                        return identifier;
                     }
                 }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
             }
