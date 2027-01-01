@@ -634,7 +634,12 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             if (targetType != null) {
                 if (fieldAccess.getTarget() instanceof J.FieldAccess) {
                     J.FieldAccess target = (J.FieldAccess) fieldAccess.getTarget();
-                    if (target.isFullyQualifiedClassReference(targetType.getFullyQualifiedName())) {
+                    // The import is for this one field, and another variable of its name can hide it here
+                    if (fieldAccess.getSimpleName().equals(var.getName()) &&
+                            target.isFullyQualifiedClassReference(targetType.getFullyQualifiedName()) &&
+                            !Scope.at(getCursor()).lookup(var.getName())
+                                    .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
+                                    .isPresent()) {
                         return fieldAccess.getName().withPrefix(fieldAccess.getPrefix());
                     }
                 }

@@ -1496,6 +1496,66 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
       """;
 
     @Test
+    void keepQualifierOfOtherConstantWhenAddingStaticImport() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.net.HttpURLConnection.HTTP_SERVER_ERROR", "java.net.HttpURLConnection.HTTP_INTERNAL_ERROR")),
+          java(
+            """
+              import static java.net.HttpURLConnection.HTTP_SERVER_ERROR;
+
+              class Test {
+                  int error = HTTP_SERVER_ERROR;
+                  int ok = java.net.HttpURLConnection.HTTP_OK;
+              }
+              """,
+            """
+              import static java.net.HttpURLConnection.HTTP_INTERNAL_ERROR;
+
+              class Test {
+                  int error = HTTP_INTERNAL_ERROR;
+                  int ok = java.net.HttpURLConnection.HTTP_OK;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepQualifierWhereFieldHidesStaticImport() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.net.HttpURLConnection.HTTP_SERVER_ERROR", "java.net.HttpURLConnection.HTTP_INTERNAL_ERROR")),
+          java(
+            """
+              import static java.net.HttpURLConnection.HTTP_SERVER_ERROR;
+
+              class A {
+                  int error = HTTP_SERVER_ERROR;
+              }
+
+              class B {
+                  static final int HTTP_INTERNAL_ERROR = 7;
+                  int error = HTTP_SERVER_ERROR;
+              }
+              """,
+            """
+              import java.net.HttpURLConnection;
+
+              import static java.net.HttpURLConnection.HTTP_INTERNAL_ERROR;
+
+              class A {
+                  int error = HTTP_INTERNAL_ERROR;
+              }
+
+              class B {
+                  static final int HTTP_INTERNAL_ERROR = 7;
+                  int error = HttpURLConnection.HTTP_INTERNAL_ERROR;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void instanceName() {
         assertThat(new ReplaceConstantWithAnotherConstant(
           "com.fasterxml.jackson.core.JsonParser.Feature.ALLOW_COMMENTS",
