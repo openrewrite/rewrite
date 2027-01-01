@@ -119,10 +119,10 @@ public class UseStaticImport extends Recipe {
     }
 
     /**
-     * Whether a static import can name the type. It can't name a type of the unnamed package, nor a type that is not
+     * Whether an import can name the type. It can't name a type of the unnamed package, nor a type that is not
      * public in another package, whose methods a public subclass may still offer.
      */
-    private static boolean isImportable(JavaType.FullyQualified type, Cursor cursor) {
+    static boolean isImportable(JavaType.FullyQualified type, Cursor cursor) {
         if (type.getPackageName().isEmpty()) {
             return false;
         }

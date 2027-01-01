@@ -83,6 +83,51 @@ class NoStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepCallWhereTheDeclaringTypeIsNotAccessible() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("a.Hidden *()")),
+          java(
+            """
+              package a;
+
+              class Hidden {
+                  public static int count() { return 1; }
+              }
+              """
+          ),
+          java("package a; public class Middle extends Hidden { }"),
+          java("package a; public class Open extends Middle { }"),
+          java(
+            """
+              package b;
+
+              import a.Open;
+
+              class Other extends Open {
+                  int n = count();
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              class Same extends Open {
+                  int n = count();
+              }
+              """,
+            """
+              package a;
+
+              class Same extends Open {
+                  int n = Hidden.count();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeLocalImports() {
         rewriteRun(
           spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
