@@ -31,15 +31,70 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
     public <T extends J> J visitParentheses(J.Parentheses<T> parens, P p) {
         if (scope.isScope(parens) && isUnwrappable(getCursor()) && !(parens.getTree() instanceof J.SwitchExpression)) {
             J tree = parens.getTree().withPrefix(parens.getPrefix());
-            if (tree.getPrefix().isEmpty()) {
-                Object parent = getCursor().getParentOrThrow().getValue();
-                if (parent instanceof J.Return || parent instanceof J.Throw) {
-                    tree = tree.withPrefix(Space.SINGLE_SPACE);
-                }
+            if (tree.getPrefix().isEmpty() && joinsPrecedingToken(getCursor())) {
+                tree = tree.withPrefix(Space.SINGLE_SPACE);
             }
             return tree;
         }
         return super.visitParentheses(parens, p);
+    }
+
+    /**
+     * @param parensScope The cursor of parentheses with no space before them.
+     * @return Whether their content would join the token before them if only the parentheses were removed, as in
+     * {@code return(a) ? b : c}, {@code case(1):} and {@code a-(-1)}.
+     */
+    public static boolean joinsPrecedingToken(Cursor parensScope) {
+        J content = ((J.Parentheses<?>) parensScope.getValue()).getTree();
+        Cursor cursor = parensScope;
+        while (true) {
+            J child = cursor.getValue();
+            cursor = cursor.getParentTreeCursor();
+            Object parent = cursor.getValue();
+            if (parent instanceof J.Return || parent instanceof J.Throw || parent instanceof J.Yield ||
+                parent instanceof J.Assert || parent instanceof J.If.Else) {
+                return true;
+            } else if (parent instanceof J.Case) {
+                return ((J.Case) parent).getCaseLabels().stream().anyMatch(child::isScope);
+            } else if (parent instanceof J.DoWhileLoop) {
+                return child.isScope(((J.DoWhileLoop) parent).getBody());
+            } else if (parent instanceof J.Binary && child.isScope(((J.Binary) parent).getRight())) {
+                return ((J.Binary) parent).getOperator() == J.Binary.Type.Subtraction &&
+                       content instanceof J.Literal && ((J.Literal) content).getValueSource() != null &&
+                       ((J.Literal) content).getValueSource().startsWith("-");
+            } else if (!(parent instanceof J) || !((J) parent).getPrefix().isEmpty() || !startsWith((J) parent, child)) {
+                return false;
+            }
+        }
+    }
+
+    private static boolean startsWith(J tree, J child) {
+        J first = null;
+        if (tree instanceof J.Ternary) {
+            first = ((J.Ternary) tree).getCondition();
+        } else if (tree instanceof J.Binary) {
+            first = ((J.Binary) tree).getLeft();
+        } else if (tree instanceof J.InstanceOf) {
+            first = ((J.InstanceOf) tree).getExpression();
+        } else if (tree instanceof J.MethodInvocation) {
+            first = ((J.MethodInvocation) tree).getSelect();
+        } else if (tree instanceof J.FieldAccess) {
+            first = ((J.FieldAccess) tree).getTarget();
+        } else if (tree instanceof J.ArrayAccess) {
+            first = ((J.ArrayAccess) tree).getIndexed();
+        } else if (tree instanceof J.MemberReference) {
+            first = ((J.MemberReference) tree).getContaining();
+        } else if (tree instanceof J.Assignment) {
+            first = ((J.Assignment) tree).getVariable();
+        } else if (tree instanceof J.AssignmentOperation) {
+            first = ((J.AssignmentOperation) tree).getVariable();
+        } else if (tree instanceof J.Unary) {
+            J.Unary.Type operator = ((J.Unary) tree).getOperator();
+            if (operator == J.Unary.Type.PostIncrement || operator == J.Unary.Type.PostDecrement) {
+                first = ((J.Unary) tree).getExpression();
+            }
+        }
+        return first != null && child.isScope(first);
     }
 
     public static boolean isUnwrappable(Cursor parensScope) {
@@ -54,6 +109,9 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
             parent instanceof J.TypeCast ||
             parent instanceof J.WhileLoop) {
             return false;
+        } else if (parent instanceof J.InstanceOf) {
+            // `(a)instanceof B` has no space that would keep `a` and `instanceof` apart
+            return !((J.InstanceOf) parent).getPadding().getExpression().getAfter().isEmpty();
         } else if (parent instanceof J.DoWhileLoop) {
             return !(parensScope.getValue() == ((J.DoWhileLoop) parent).getWhileCondition());
         } else if (parent instanceof J.Unary) {

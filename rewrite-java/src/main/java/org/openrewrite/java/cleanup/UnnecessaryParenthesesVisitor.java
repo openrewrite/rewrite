@@ -236,7 +236,11 @@ public class UnnecessaryParenthesesVisitor<P> extends JavaVisitor<P> {
             Space treePrefix = tree.getPrefix().getWhitespace().contains("\n") ?
                     tree.getPrefix().withWhitespace("") :
                     tree.getPrefix();
-            mi = mi.withSelect(tree.withPrefix(mergeSpace(mi.getSelect().getPrefix(), treePrefix, true)));
+            Space prefix = mergeSpace(mi.getSelect().getPrefix(), treePrefix, true);
+            if (prefix.isEmpty() && UnwrapParentheses.joinsPrecedingToken(new Cursor(getCursor(), parentheses))) {
+                prefix = Space.SINGLE_SPACE;
+            }
+            mi = mi.withSelect(tree.withPrefix(prefix));
         }
         JContainer<Expression> args = mi.getPadding().getArguments();
         return mi.getPadding().withArguments(args.getPadding().withElements(ListUtils.map(args.getPadding().getElements(), arg -> {
