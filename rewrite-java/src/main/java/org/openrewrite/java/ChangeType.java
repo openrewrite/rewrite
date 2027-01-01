@@ -642,7 +642,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 Object tree = path.next();
                 if (tree instanceof J.ClassDeclaration && child instanceof J.Block) {
                     J.ClassDeclaration enclosing = (J.ClassDeclaration) tree;
-                    inScope |= TypeUtils.isAssignableTo(owner.getFullyQualifiedName(), enclosing.getType());
+                    // a class renamed by an earlier recipe doesn't tell its superclass, but its declaration does
+                    inScope |= TypeUtils.isAssignableTo(owner.getFullyQualifiedName(), enclosing.getType()) ||
+                               enclosing.getExtends() != null &&
+                               TypeUtils.isAssignableTo(owner.getFullyQualifiedName(), enclosing.getExtends().getType());
                 }
                 child = tree;
             }

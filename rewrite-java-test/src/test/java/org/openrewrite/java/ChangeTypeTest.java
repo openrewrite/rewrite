@@ -5366,6 +5366,7 @@ class ChangeTypeTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipes(
             new ChangeType("a.Outer", "a.Renamed", false),
+            new ChangeType("a.Sub", "a.RenamedSub", false),
             new ChangeType("a.Renamed$Inner", "a.Renamed$RenamedInner", false))
             // the type of a renamed class has no type parameters
             .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(RecipeQualityValidation.ParserTypes.Erasure).build()),
@@ -5382,6 +5383,12 @@ class ChangeTypeTest implements RewriteTest {
                       return inner.value;
                   }
               }
+
+              class Sub extends Outer<String> {
+                  String getString(Inner inner) {
+                      return inner.value;
+                  }
+              }
               """,
             """
               package a;
@@ -5392,6 +5399,12 @@ class ChangeTypeTest implements RewriteTest {
                   }
 
                   T get(RenamedInner inner) {
+                      return inner.value;
+                  }
+              }
+
+              class RenamedSub extends Renamed<String> {
+                  String getString(RenamedInner inner) {
                       return inner.value;
                   }
               }
