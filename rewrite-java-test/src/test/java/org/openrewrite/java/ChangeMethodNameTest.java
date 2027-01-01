@@ -78,6 +78,59 @@ class ChangeMethodNameTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepMethodOfAnonymousClassInsideMatchingClass() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("Names first()", "getFirst", null, null)),
+          java(
+            """
+              interface View {
+                  String first();
+              }
+
+              class Names {
+                  String name = "a";
+
+                  String first() {
+                      return name;
+                  }
+
+                  View view() {
+                      return new View() {
+                          @Override
+                          public String first() {
+                              return Names.this.first();
+                          }
+                      };
+                  }
+              }
+              """,
+            """
+              interface View {
+                  String first();
+              }
+
+              class Names {
+                  String name = "a";
+
+                  String getFirst() {
+                      return name;
+                  }
+
+                  View view() {
+                      return new View() {
+                          @Override
+                          public String first() {
+                              return Names.this.getFirst();
+                          }
+                      };
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/605")
     @SuppressWarnings({"ConstantConditions", "RedundantOperationOnEmptyContainer"})
     @Test

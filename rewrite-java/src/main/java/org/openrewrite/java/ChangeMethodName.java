@@ -126,10 +126,10 @@ public class ChangeMethodName extends Recipe {
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                 J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
 
-                J.NewClass newClass = getCursor().firstEnclosing(J.NewClass.class);
-                J.ClassDeclaration classDecl = getCursor().firstEnclosing(J.ClassDeclaration.class);
-                boolean methodMatches = newClass != null && methodMatcher.matches(method, newClass) ||
-                                        classDecl != null && methodMatcher.matches(method, classDecl);
+                // Only the class that declares the method counts, and not the ones around it
+                Object declaring = getCursor().dropParentUntil(p -> p instanceof J.NewClass || p instanceof J.ClassDeclaration || p == Cursor.ROOT_VALUE).getValue();
+                boolean methodMatches = declaring instanceof J.NewClass && methodMatcher.matches(method, (J.NewClass) declaring) ||
+                                        declaring instanceof J.ClassDeclaration && methodMatcher.matches(method, (J.ClassDeclaration) declaring);
                 if (methodMatches && !declaresSiblingWithNewName(method)) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
