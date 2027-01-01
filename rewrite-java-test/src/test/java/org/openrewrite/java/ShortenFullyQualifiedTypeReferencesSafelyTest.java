@@ -184,6 +184,34 @@ class ShortenFullyQualifiedTypeReferencesSafelyTest implements RewriteTest {
     }
 
     @Test
+    void keepQualifiedTypeWhenStaticImportMaySupplyAMemberTypeOfItsName() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(
+            """
+              package a;
+              public class Lists {
+                  public static class List {}
+                  public static List List() {
+                      return new List();
+                  }
+              }
+              """
+          )),
+          java(
+            """
+              import static a.Lists.List;
+
+              class T {
+                  Object made = List();
+                  java.util.List<?> field;
+                  Object value = java.util.List.of();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepQualifiedTypeWhenDependencyMaySupplyAnInheritedMemberType() {
         rewriteRun(
           spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(
