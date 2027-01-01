@@ -2421,7 +2421,8 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                 continue;
             }
             char c = source.charAt(i);
-            if (c == '/' && source.length() > i + 1 && !inComment && !inMultilineComment) {
+            boolean keywordBeforeComment = keywordStartIdx != -1 && (source.startsWith("/*", i) || source.startsWith("//", i));
+            if (c == '/' && source.length() > i + 1 && !inComment && !inMultilineComment && !keywordBeforeComment) {
                 char next = source.charAt(i + 1);
                 if (next == '*') {
                     inMultilineComment = true;
@@ -2437,10 +2438,10 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
             } else if (inComment && (c == '\n' || c == '\r')) {
                 inComment = false;
             } else if (!inMultilineComment && !inComment) {
-                // Modifiers end at whitespace, at a type parameter list's `<`, or at an adjacent annotation's `@`
+                // Modifiers end at whitespace, a comment, a type parameter list's `<`, or an adjacent annotation's `@`
                 boolean beforeAnnotation = !Character.isWhitespace(c) && c != '<' &&
                         i + 1 < source.length() && source.charAt(i + 1) == '@';
-                if (Character.isWhitespace(c) || c == '<' || beforeAnnotation) {
+                if (Character.isWhitespace(c) || c == '<' || keywordBeforeComment || beforeAnnotation) {
                     if (keywordStartIdx != -1) {
                         Modifier matching = MODIFIER_BY_KEYWORD.get(source.substring(keywordStartIdx, beforeAnnotation ? i + 1 : i));
                         keywordStartIdx = -1;
