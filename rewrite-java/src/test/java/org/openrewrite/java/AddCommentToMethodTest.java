@@ -211,4 +211,53 @@ class AddCommentToMethodTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void closingTagInComment() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethod(" all of a/**//b ", "foo.Foo bar()", true)),
+          java(
+            """
+              package foo;
+
+              class Foo {
+                  void bar() {}
+              }
+              """,
+            """
+              package foo;
+
+              class Foo {
+                  /* all of a/**b */
+                  void bar() {}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void backslashBeforeU() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethod(" see C:\\users", "foo.Foo bar()", false)),
+          java(
+            """
+              package foo;
+
+              class Foo {
+                  void bar() {}
+              }
+              """,
+            """
+              package foo;
+
+              class Foo {
+                  // see C:\\\\users
+                  void bar() {}
+              }
+              """
+          )
+        );
+    }
+
 }
