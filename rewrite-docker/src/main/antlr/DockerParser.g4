@@ -193,11 +193,11 @@ heredoc
     : heredocPreamble NEWLINE heredocBody+
     ;
 
-// Shell command preamble containing heredoc marker(s) and optional shell commands
+// Shell command preamble containing heredoc marker(s) and optional shell commands, before or after a marker
 // For single heredoc: just "<<EOF" or "<<EOF /dest" (for COPY/ADD)
 // For multi heredoc: "<<EOF1 cat >file1 && <<EOF2 cat >file2"
 heredocPreamble
-    : HEREDOC_START preambleElement* ( HEREDOC_START preambleElement* )*
+    : ( preambleElement* HEREDOC_START )+ preambleElement*
     ;
 
 // Elements that can appear in the heredoc preamble (shell command text, destination paths)
