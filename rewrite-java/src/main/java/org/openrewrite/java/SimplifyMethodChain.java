@@ -79,11 +79,13 @@ public class SimplifyMethodChain extends Recipe {
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
 
                 Expression select = m;
+                Expression next = m;
                 for (MethodMatcher matcher : matchers) {
+                    select = next;
                     if (!(select instanceof J.MethodInvocation) || !matcher.matches((J.MethodInvocation) select)) {
                         return m;
                     }
-                    select = m.getSelect();
+                    next = ((J.MethodInvocation) select).getSelect();
                 }
 
                 if (select instanceof J.MethodInvocation) {

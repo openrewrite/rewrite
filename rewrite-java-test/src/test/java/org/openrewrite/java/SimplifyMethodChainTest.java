@@ -60,4 +60,56 @@ class SimplifyMethodChainTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void simplifyThreeCalls() {
+        rewriteRun(
+          spec -> spec.recipe(new SimplifyMethodChain(
+            List.of("A b()", "B c()", "C d()"), "d2", false)),
+          java(
+            """
+              class A {
+                  static B b() { return new B(); }
+                  static D d2() { return new D(); }
+              }
+
+              class B {
+                  C c() { return new C(); }
+              }
+
+              class C {
+                  D d() { return new D(); }
+              }
+
+              class D {
+              }
+
+              class Test {
+                  D d = A.b().c().d();
+              }
+              """,
+            """
+              class A {
+                  static B b() { return new B(); }
+                  static D d2() { return new D(); }
+              }
+
+              class B {
+                  C c() { return new C(); }
+              }
+
+              class C {
+                  D d() { return new D(); }
+              }
+
+              class D {
+              }
+
+              class Test {
+                  D d = A.d2();
+              }
+              """
+          )
+        );
+    }
 }
