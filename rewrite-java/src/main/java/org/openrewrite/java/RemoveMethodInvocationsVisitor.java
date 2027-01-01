@@ -60,6 +60,9 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
         }
 
         J j = removeMethods(m, 0, isLambdaBody(), new Stack<>());
+        if (j == null && needsBody()) {
+            j = J.Block.createEmptyBlock();
+        }
         //noinspection DataFlowIssue allow returning null to remove the element
         return j == null ? null : j.withPrefix(m.getPrefix());
     }
@@ -99,7 +102,7 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
                 } else {
                     if (isStatement) {
                         return null;
-                    } else if (isLambdaBody) {
+                    } else if (isLambdaBody && !isLambdaWithValue()) {
                         return J.Block.createEmptyBlock();
                     } else {
                         return m.getSelect();
@@ -131,7 +134,56 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
                                                 p instanceof J.Return ||
                                                 p instanceof JContainer ||
                                                 p == Cursor.ROOT_VALUE
-        ).getValue() instanceof J.Block;
+        ).getValue() instanceof J.Block && isStatementPosition();
+    }
+
+    /**
+     * Whether the call stands where a statement does, so that nothing uses its value. A condition is
+     * also below a block, but can't be removed from it.
+     */
+    private boolean isStatementPosition() {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        if (parent instanceof J.ForLoop.Control) {
+            return ((J.ForLoop.Control) parent).getCondition() != getCursor().getValue();
+        }
+        if (parent instanceof J.Case) {
+            return ((J.Case) parent).getGuard() != getCursor().getValue() && !isSwitchExpressionRule();
+        }
+        return parent instanceof J.Block || needsBody();
+    }
+
+    /**
+     * Whether the call is the whole body of a tree. Without a body, that tree would take the next statement as its own.
+     */
+    private boolean needsBody() {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        return parent instanceof J.If || parent instanceof J.If.Else || parent instanceof J.Label ||
+               parent instanceof J.Lambda || parent instanceof Loop ||
+               parent instanceof J.Case && ((J.Case) parent).getType() == J.Case.Type.Rule;
+    }
+
+    private boolean isSwitchExpressionRule() {
+        Cursor parent = getCursor().getParentTreeCursor();
+        return ((J.Case) parent.getValue()).getType() == J.Case.Type.Rule &&
+               parent.getParentTreeCursor().getParentTreeCursor().getValue() instanceof J.SwitchExpression;
+    }
+
+    private boolean isLambdaWithValue() {
+        return returnsValue(TypeUtils.asFullyQualified(
+                getCursor().getParentTreeCursor().<J.Lambda>getValue().getType()));
+    }
+
+    private static boolean returnsValue(JavaType.@Nullable FullyQualified functionalInterface) {
+        if (functionalInterface == null) {
+            return false;
+        }
+        for (JavaType.Method method : functionalInterface.getMethods()) {
+            // A default method has both flags
+            if (method.hasFlags(Flag.Abstract) && !method.hasFlags(Flag.Default)) {
+                return method.getReturnType() != JavaType.Primitive.Void;
+            }
+        }
+        return functionalInterface.getInterfaces().stream().anyMatch(RemoveMethodInvocationsVisitor::returnsValue);
     }
 
     private boolean isStatementInParentBlock(Statement method) {
