@@ -3060,4 +3060,41 @@ class TabsAndIndentsTest implements RewriteTest {
           )
         );
     }
+
+    @SuppressWarnings("TrailingWhitespacesInTextBlock")
+    @Test
+    void textBlockKeepsItsValue() {
+        rewriteRun(
+          autoFormat(
+            spaces -> spaces,
+            wrap -> wrap
+          ),
+          java(
+            """
+              class Test {
+                  String startsWithEmptyLine = ""\"
+
+                    YES
+                    ""\";
+                  String spacesAfterDelimiter = ""\"  \s
+                    YES
+                      AND YES
+                    ""\";
+              }
+              """,
+            """
+              class Test {
+                  String startsWithEmptyLine = ""\"
+
+                          YES
+                          ""\";
+                  String spacesAfterDelimiter = ""\"  \s
+                          YES
+                            AND YES
+                          ""\";
+              }
+              """
+          )
+        );
+    }
 }
