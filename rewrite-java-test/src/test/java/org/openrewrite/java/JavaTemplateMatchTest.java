@@ -1348,4 +1348,92 @@ class JavaTemplateMatchTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void explicitTypeArgumentsOnlyMatchTemplateThatHasThem() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+              final JavaTemplate before = JavaTemplate.builder("java.util.Objects.requireNonNull(#{o:any(java.lang.Object)})").build();
+              final JavaTemplate after = JavaTemplate.builder("java.util.Optional.ofNullable(#{o:any(java.lang.Object)}).get()").build();
+
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  JavaTemplate.Matcher matcher = before.matcher(getCursor());
+                  if (matcher.find()) {
+                      return after.apply(getCursor(), method.getCoordinates().replace(), matcher.parameter(0));
+                  }
+                  return super.visitMethodInvocation(method, ctx);
+              }
+          })),
+          java(
+            """
+              import java.util.Objects;
+
+              class Test {
+                  void accept(Object o) {
+                  }
+
+                  void accept(String s) {
+                  }
+
+                  void test(String s) {
+                      accept(Objects.<Object>requireNonNull(s));
+                      accept(Objects.requireNonNull(s));
+                  }
+              }
+              """,
+            """
+              import java.util.Objects;
+
+              class Test {
+                  void accept(Object o) {
+                  }
+
+                  void accept(String s) {
+                  }
+
+                  void test(String s) {
+                      accept(Objects.<Object>requireNonNull(s));
+                      accept(java.util.Optional.ofNullable(s).get());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitTypeArgumentsBeforeVarargs() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              final JavaTemplate template = JavaTemplate.builder("java.util.Arrays.asList(#{items:anyArray(Object)})").build();
+
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  J.MethodInvocation mi = super.visitMethodInvocation(method, ctx);
+                  return template.matches(getCursor()) ? SearchResult.found(mi) : mi;
+              }
+          })),
+          java(
+            """
+              import java.util.Arrays;
+              import java.util.List;
+
+              class Test {
+                  List<Object> explicit = Arrays.<Object>asList("a", "b");
+                  List<Object> inferred = Arrays.asList("a", "b");
+              }
+              """,
+            """
+              import java.util.Arrays;
+              import java.util.List;
+
+              class Test {
+                  List<Object> explicit = Arrays.<Object>asList("a", "b");
+                  List<Object> inferred = /*~~>*/Arrays.asList("a", "b");
+              }
+              """
+          )
+        );
+    }
 }

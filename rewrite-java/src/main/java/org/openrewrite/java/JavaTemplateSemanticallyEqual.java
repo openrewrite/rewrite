@@ -232,6 +232,11 @@ class JavaTemplateSemanticallyEqual extends SemanticallyEqual {
             }
 
             J.MethodInvocation actual = (J.MethodInvocation) j;
+            if (template.getTypeParameters() == null && actual.getTypeParameters() != null) {
+                // What replaces the call would infer its types, which can select another overload or not compile
+                isEqual.set(false);
+                return template;
+            }
             JavaType.Method templateMethod = template.getMethodType();
 
             // Check if this is a varargs method with a placeholder at varargs position
