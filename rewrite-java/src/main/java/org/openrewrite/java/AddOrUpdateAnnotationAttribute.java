@@ -35,6 +35,7 @@ import static java.lang.Boolean.TRUE;
 import static java.util.Collections.*;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.java.tree.Space.SINGLE_SPACE;
 import static org.openrewrite.marker.Markers.EMPTY;
@@ -495,8 +496,15 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
         if (isFullyQualifiedEnumValue(annotation)) {
             return singletonList(getShortenedEnumValue(attributeValue));
         }
-        String attributeValueCleanedUp = attributeValue.replaceAll("\\s+", "").replaceAll("[\\s+{}\"]", "");
-        return Arrays.asList(attributeValueCleanedUp.contains(",") ? attributeValueCleanedUp.split(",") : new String[]{attributeValueCleanedUp});
+        String values = attributeValue.trim();
+        if (values.startsWith("{") && values.endsWith("}")) {
+            values = values.substring(1, values.length() - 1);
+        }
+        return Arrays.stream(values.split(","))
+                .map(String::trim)
+                .map(value -> value.length() > 1 && value.startsWith("\"") && value.endsWith("\"") ?
+                        value.substring(1, value.length() - 1) : value)
+                .collect(toList());
     }
 
     private String getAttributeValuesAsString(J.Annotation annotation) {
