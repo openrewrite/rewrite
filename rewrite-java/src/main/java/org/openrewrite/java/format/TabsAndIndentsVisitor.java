@@ -534,6 +534,9 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                     // Only Java strips the common indent, elsewhere it is part of the string
                     return literal;
                 }
+                if (ShiftFormat.hasBareCarriageReturn(literal.getValueSource())) {
+                    return literal;
+                }
                 SourcePositionService positionService = sourceFile.service(SourcePositionService.class);
                 int contentStart = literal.getValueSource().indexOf('\n') + 1;
                 String content = literal.getValueSource().substring(contentStart);

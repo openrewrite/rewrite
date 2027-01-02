@@ -67,7 +67,7 @@ public class ShiftFormat {
             public J.Literal visitLiteral(J.Literal literal, Integer p) {
                 J.Literal l = super.visitLiteral(literal, p);
                 String valueSource = l.getValueSource();
-                if (hasTextBlocks && valueSource != null && valueSource.startsWith("\"\"\"")) {
+                if (hasTextBlocks && valueSource != null && valueSource.startsWith("\"\"\"") && !hasBareCarriageReturn(valueSource)) {
                     return l.withValueSource(shiftLines(valueSource));
                 }
                 return l;
@@ -113,6 +113,19 @@ public class ShiftFormat {
                         shiftRight(tabsAndIndents, line, shift);
             }
         }.visit(j, 0));
+    }
+
+    /**
+     * A carriage return without a line feed ends a line of a text block too, so moving only the lines that end in a line
+     * feed changes the text block's value.
+     */
+    static boolean hasBareCarriageReturn(String textBlock) {
+        for (int i = textBlock.indexOf('\r'); i >= 0; i = textBlock.indexOf('\r', i + 1)) {
+            if (i + 1 == textBlock.length() || textBlock.charAt(i + 1) != '\n') {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Works from the start of the line, so alignment after the indent, like the space before a comment's `*`, stays
