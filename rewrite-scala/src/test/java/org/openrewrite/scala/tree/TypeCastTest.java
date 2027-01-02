@@ -16,11 +16,26 @@
 package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.scala.format.AutoFormat;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.scala.Assertions.scala;
 
 class TypeCastTest implements RewriteTest {
+
+    @Test
+    void autoFormatKeepsSpaceBeforeCast() {
+        rewriteRun(
+          spec -> spec.recipe(new AutoFormat()),
+          scala(
+            """
+              object Test {
+                val x = f(1, y.asInstanceOf[Int])
+              }
+              """
+          )
+        );
+    }
 
     @Test
     void simpleCast() {

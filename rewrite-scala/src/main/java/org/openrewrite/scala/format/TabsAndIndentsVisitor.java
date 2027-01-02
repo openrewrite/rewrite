@@ -31,6 +31,7 @@ import org.openrewrite.scala.marker.MethodBodyEqualsPrefix;
 import org.openrewrite.scala.marker.OmitBraces;
 import org.openrewrite.scala.marker.PartialFunctionLiteral;
 import org.openrewrite.scala.marker.TrailingComma;
+import org.openrewrite.scala.marker.UsingArguments;
 import org.openrewrite.scala.marker.ValVarKeyword;
 import org.openrewrite.scala.tree.S;
 
@@ -172,7 +173,14 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
             return visitBlockStatement(right, (J.Block) parentValue, p);
         }
 
+        boolean startsUsingLine = startsUsingLine(parentValue, right);
+        if (startsUsingLine) {
+            parent.putMessage(ANCHOR, anchor(parent) + style.getContinuationIndent());
+        }
         JRightPadded<T> r = super.visitRightPadded(right, loc, p);
+        if (startsUsingLine) {
+            parent.pollMessage(ANCHOR);
+        }
         if (r == null) {
             return null;
         }
@@ -258,11 +266,31 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
     @Override
     public <J2 extends J> @Nullable JContainer<J2> visitContainer(@Nullable JContainer<J2> container, JContainer.Location loc, P p) {
         JContainer<J2> c = super.visitContainer(container, loc, p);
-        if (c == null || !hasLineBreak(c.getBefore())) {
-            return c;
+        if (c == null) {
+            return null;
         }
         int indent = anchor(getCursor()) + style.getContinuationIndent();
+        UsingArguments using = c.getMarkers().findFirst(UsingArguments.class).orElse(null);
+        if (using != null && hasLineBreak(using.getPrefix())) {
+            c = c.withMarkers(c.getMarkers().setByType(using.withPrefix(indentTo(using.getPrefix(), indent, indent))));
+        }
+        if (!hasLineBreak(c.getBefore())) {
+            return c;
+        }
         return c.withBefore(indentTo(c.getBefore(), indent, indent));
+    }
+
+    /** Whether {@code element} is an argument that shares its line with the {@code using} that starts that line. */
+    private static boolean startsUsingLine(Object parentValue, JRightPadded<?> element) {
+        if (!(parentValue instanceof JContainer)) {
+            return false;
+        }
+        JContainer<?> container = (JContainer<?>) parentValue;
+        return container.getPadding().getElements().get(0) == element &&
+               !hasLineBreak(((J) element.getElement()).getPrefix()) &&
+               container.getMarkers().findFirst(UsingArguments.class)
+                       .filter(using -> hasLineBreak(using.getPrefix()))
+                       .isPresent();
     }
 
     @Override
@@ -314,7 +342,8 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
             return false;
         }
         return parentTree instanceof J.ClassDeclaration ||
-               parentTree instanceof J.NewClass ||
+               // A block can also be an argument of the constructor
+               parentTree instanceof J.NewClass && ((J.NewClass) parentTree).getBody() == block ||
                parentTree instanceof J.If ||
                parentTree instanceof J.If.Else ||
                parentTree instanceof J.WhileLoop ||
