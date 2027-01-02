@@ -109,7 +109,7 @@ public static class GeneratedCode
         yield return cu.Eof;
     }
 
-    private static bool IsDirective(J element) => element is PragmaWarningDirective or PragmaChecksumDirective
+    internal static bool IsDirective(J element) => element is PragmaWarningDirective or PragmaChecksumDirective
         or NullableDirective or RegionDirective or EndRegionDirective or DefineDirective or UndefDirective
         or ErrorDirective or WarningDirective or LineDirective;
 
