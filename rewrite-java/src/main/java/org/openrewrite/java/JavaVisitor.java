@@ -1519,7 +1519,9 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
      *
      * @param child A pointer to an element within the abstract syntax tree
      * @return true if the child is in within the lexical scope of the current cursor
+     * @deprecated Use {@link #isInSameNameScope(Cursor, Cursor)} with {@code getCursor()}.
      */
+    @Deprecated
     protected boolean isInSameNameScope(Cursor child) {
         return isInSameNameScope(getCursor(), child);
     }

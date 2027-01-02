@@ -30,6 +30,9 @@ import java.util.List;
 @SuppressWarnings("unused")
 public class HclVisitor<P> extends TreeVisitor<Hcl, P> {
 
+    /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
+    /// Use [#autoFormat(Hcl, Object, Cursor)] with the cursor of its parent.
+    @Deprecated
     @CheckReturnValue
     public <H extends Hcl> H autoFormat(H h, P p) {
         return autoFormat(h, p, getCursor());

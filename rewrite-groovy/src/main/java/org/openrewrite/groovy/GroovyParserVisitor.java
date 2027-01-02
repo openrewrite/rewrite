@@ -131,11 +131,15 @@ public class GroovyParserVisitor {
     @Nullable
     private static Boolean groovy4OrLater;
 
+    /// @deprecated Use [#GroovyParserVisitor(Path, FileAttributes, EncodingDetectingInputStream, JavaTypeCache, JavaTypeFactory, ExecutionContext, Path)].
+    @Deprecated
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, ExecutionContext ctx) {
         this(sourcePath, fileAttributes, source, typeCache, null, ctx);
     }
 
+    /// @deprecated Use [#GroovyParserVisitor(Path, FileAttributes, EncodingDetectingInputStream, JavaTypeCache, JavaTypeFactory, ExecutionContext, Path)].
+    @Deprecated
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx) {
         this(sourcePath, fileAttributes, source, typeCache, typeFactory, ctx, null);

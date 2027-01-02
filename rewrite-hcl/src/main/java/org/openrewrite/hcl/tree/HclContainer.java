@@ -46,6 +46,8 @@ public class HclContainer<T> {
         this.markers = markers;
     }
 
+    /// @deprecated Use [#build(Space, List, Markers)].
+    @Deprecated
     public static <T> HclContainer<T> build(List<HclRightPadded<T>> elements) {
         return build(Space.EMPTY, elements, Markers.EMPTY);
     }

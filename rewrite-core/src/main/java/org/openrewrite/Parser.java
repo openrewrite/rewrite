@@ -148,6 +148,8 @@ public interface Parser {
             this(path, FileAttributes.fromPath(path), source, false);
         }
 
+        /// @deprecated Use [#Input(Path, FileAttributes, Supplier, boolean)].
+        @Deprecated
         public Input(Path path, @Nullable FileAttributes fileAttributes, Supplier<InputStream> source) {
             this(path, fileAttributes, source, false);
         }
@@ -194,6 +196,8 @@ public interface Parser {
             );
         }
 
+        /// @deprecated Use [#fromResource(String, String, Charset)].
+        @Deprecated
         @SuppressWarnings("unused")
         public static List<Input> fromResource(String resource, String delimiter) {
             return fromResource(resource, delimiter, StandardCharsets.UTF_8);

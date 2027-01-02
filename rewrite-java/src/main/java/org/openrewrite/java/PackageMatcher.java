@@ -27,6 +27,8 @@ public class PackageMatcher implements Reference.Matcher {
     @Getter
     private final Boolean recursive;
 
+    /// @deprecated Use [#PackageMatcher(String, boolean)].
+    @Deprecated
     public PackageMatcher(@Nullable String targetPackage) {
         this(targetPackage, false);
     }

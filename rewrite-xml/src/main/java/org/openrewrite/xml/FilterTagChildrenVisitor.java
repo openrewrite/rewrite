@@ -47,7 +47,9 @@ public class FilterTagChildrenVisitor<T> extends XmlVisitor<T> {
      * @param parent the tag whose direct child elements are to be filtered by 'childTest'
      * @param childTest the predicate used to evaluate the direct child elements of 'parent'.
      * @return 'parent' with its children that matched 'childTest'
+     * @deprecated Use {@link #filterChildren(Xml.Tag, Xml.Tag, Predicate)}, passing {@code parent} twice.
      */
+    @Deprecated
     public static Xml.Tag filterChildren(Xml.Tag parent, Predicate<Content> childTest) {
         return filterChildren(parent, parent, childTest);
     }

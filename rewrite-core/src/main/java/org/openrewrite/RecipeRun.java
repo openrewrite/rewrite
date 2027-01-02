@@ -33,6 +33,8 @@ public class RecipeRun {
 
     DataTableStore dataTableStore;
 
+    /// @deprecated Use [#getDataTable(String, String)].
+    @Deprecated
     public @Nullable DataTable<?> getDataTable(String name) {
         return getDataTable(name, null);
     }
