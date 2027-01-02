@@ -143,7 +143,18 @@ public class RemoveObjectsIsNull extends Recipe {
             public J postVisit(J tree, ExecutionContext ctx) {
                 J j = super.postVisit(tree, ctx);
                 if (Boolean.TRUE.equals(getCursor().pollMessage("SIMPLIFY_BOOLEAN_EXPRESSION"))) {
-                    J simplified = new SimplifyBooleanExpressionVisitor().visit(j, ctx, getCursor().getParentOrThrow());
+                    J simplified = new SimplifyBooleanExpressionVisitor() {
+                        @Override
+                        public J visitBlock(J.Block block, ExecutionContext ctx) {
+                            return block;
+                        }
+
+                        @Override
+                        public J visitCase(J.Case case_, ExecutionContext ctx) {
+                            // The guard has nothing to do with a call behind the arrow
+                            return case_;
+                        }
+                    }.visit(j, ctx, getCursor().getParentOrThrow());
                     // Without a null check, the condition of a loop or a guard can have become a constant, which
                     // can make other code unreachable
                     if (hasNullCheck(simplified)) {
