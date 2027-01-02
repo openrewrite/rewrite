@@ -754,7 +754,8 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
     @Override
     public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, P p) {
         if (variable.getInitializer() != null) {
-            String afterOperator = evaluate(() -> spacesStyle.getAroundOperators().getAssignment(), true) ? " " : "";
+            String afterOperator = evaluate(() -> spacesStyle.getAroundOperators().getAssignment(), true) ||
+                                   needsSpaceAfterAssignment(variable.getInitializer()) ? " " : "";
             variable = variable.withInitializer(minimized(variable.getInitializer(), afterOperator));
         }
         return super.visitVariable(variable, p);
@@ -768,7 +769,17 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
         } else {
             afterOperator = evaluate(() -> spacesStyle.getAroundOperators().getAssignment(), true) ? " " : "";
         }
+        if (needsSpaceAfterAssignment(assignment.getAssignment())) {
+            afterOperator = " ";
+        }
         return super.visitAssignment(assignment.withAssignment(minimized(assignment.getAssignment(), afterOperator)), p);
+    }
+
+    /**
+     * Whether the language reads `=` and the assigned expression differently without a space between them.
+     */
+    protected boolean needsSpaceAfterAssignment(Expression assigned) {
+        return false;
     }
 
     @Override

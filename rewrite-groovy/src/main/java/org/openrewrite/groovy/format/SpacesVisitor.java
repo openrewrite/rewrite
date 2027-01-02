@@ -18,10 +18,13 @@ package org.openrewrite.groovy.format;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
 import org.openrewrite.groovy.marker.AsStyleTypeCast;
+import org.openrewrite.groovy.marker.InStyleForEachLoop;
 import org.openrewrite.groovy.marker.LambdaStyle;
+import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.style.*;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JLeftPadded;
 import org.openrewrite.java.tree.JRightPadded;
@@ -76,8 +79,29 @@ public class SpacesVisitor<P> extends org.openrewrite.java.format.SpacesVisitor<
             case METHOD_SELECT:
                 loc = JRightPadded.Location.LANGUAGE_EXTENSION;
                 break;
+            case FOREACH_VARIABLE:
+                // The style is for the colon of `for (x : xs)`. The `in` of `for (x in xs)` can't do without its space.
+                if (getCursor().firstEnclosingOrThrow(J.ForEachLoop.class).getMarkers().findFirst(InStyleForEachLoop.class).isPresent()) {
+                    loc = JRightPadded.Location.LANGUAGE_EXTENSION;
+                }
+                break;
         }
         return super.visitRightPadded(right, loc, p);
+    }
+
+    /**
+     * Without a space, the `= ~` of `pattern = ~/a+/` becomes the find operator `=~`.
+     */
+    @Override
+    protected boolean needsSpaceAfterAssignment(Expression assigned) {
+        if (assigned instanceof J.Literal) {
+            String source = ((J.Literal) assigned).getValueSource();
+            return source != null && source.startsWith("~");
+        }
+        if (assigned instanceof G.GString) {
+            return ((G.GString) assigned).getDelimiter().startsWith("~");
+        }
+        return assigned instanceof J.Unary && ((J.Unary) assigned).getOperator() == J.Unary.Type.Complement;
     }
 
     @Override
