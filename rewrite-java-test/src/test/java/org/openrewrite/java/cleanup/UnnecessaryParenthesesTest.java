@@ -48,6 +48,22 @@ class UnnecessaryParenthesesTest implements RewriteTest {
 
     @DocumentExample
     @Test
+    void keepParenthesesAroundCompoundAssignmentWithMethodCall() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  String test(String s) {
+                      return (s += " b ").trim();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void fullUnwrappingDefault() {
         rewriteRun(
           java(
