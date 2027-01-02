@@ -93,6 +93,12 @@ export interface UpgradeDependencyVersionsOptions {
     reconcileNpmPeerDependencies?: boolean;
     /** Upgrade only in a `package.json` that declared a package matching one of these globs before the cycle's edits. */
     onlyIfDeclaring?: string[];
+    /**
+     * Leave a `package.json` as it is when it declares a package one of these `name@range` entries holds for, the
+     * name a glob, e.g. `ag-grid-*@<23`: by the version its lock resolves, else when the declared constraint admits
+     * a version in the range.
+     */
+    unlessResolving?: string[];
 }
 
 /**
