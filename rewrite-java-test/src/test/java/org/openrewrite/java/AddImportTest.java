@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
+import org.openrewrite.Recipe;
 import org.openrewrite.Tree;
 import org.openrewrite.java.style.Autodetect;
 import org.openrewrite.java.style.ImportLayoutStyle;
@@ -3529,6 +3530,149 @@ class AddImportTest implements RewriteTest {
                   List<String> names;
                   void m() {
                       Process inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    private static Recipe addSortOfArrays() {
+        return toRecipe(() -> new JavaIsoVisitor<>() {
+            @Override
+            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+                if (!"Test".equals(classDecl.getSimpleName())) {
+                    return classDecl;
+                }
+                maybeAddImport("java.util.Arrays", "sort");
+                return JavaTemplate.builder("{ sort(new int[]{1, 2, 3}); }")
+                  .staticImports("java.util.Arrays.sort")
+                  .build()
+                  .apply(getCursor(), classDecl.getBody().getCoordinates().firstStatement());
+            }
+        });
+    }
+
+    @Test
+    void fullyQualifyWhereStaticImportWouldHideMethodOfStaticStarImport() {
+        rewriteRun(
+          spec -> spec.recipe(addSortOfArrays()).expectedCyclesThatMakeChanges(1).cycles(1),
+          java(
+            """
+              package a;
+
+              public class Own {
+                  public static void sort(String s) {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Own.*;
+
+              class Test {
+                  void method() {
+                      sort("a");
+                  }
+              }
+              """,
+            """
+              import static a.Own.*;
+
+              class Test {
+
+                  {
+                      java.util.Arrays.sort(new int[]{1, 2, 3});
+                  }
+                  void method() {
+                      sort("a");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addStaticImportBesideStaticStarImportWithUnusedMethodOfSameName() {
+        rewriteRun(
+          spec -> spec.recipe(addSortOfArrays()).expectedCyclesThatMakeChanges(1).cycles(1),
+          java(
+            """
+              package a;
+
+              public class Own {
+                  public static void sort(String s) {
+                  }
+
+                  public static void other() {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Own.*;
+
+              class Test {
+                  void method() {
+                      other();
+                  }
+              }
+              """,
+            """
+              import static a.Own.*;
+              import static java.util.Arrays.sort;
+
+              class Test {
+
+                  {
+                      sort(new int[]{1, 2, 3});
+                  }
+                  void method() {
+                      other();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addStaticMethodImportBesideStaticStarImportWithFieldOfSameName() {
+        rewriteRun(
+          spec -> spec.recipe(addSortOfArrays()).expectedCyclesThatMakeChanges(1).cycles(1),
+          java(
+            """
+              package a;
+
+              public class Own {
+                  public static String sort = "a";
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Own.*;
+
+              class Test {
+                  void method() {
+                      String s = sort;
+                  }
+              }
+              """,
+            """
+              import static a.Own.*;
+              import static java.util.Arrays.sort;
+
+              class Test {
+
+                  {
+                      sort(new int[]{1, 2, 3});
+                  }
+                  void method() {
+                      String s = sort;
                   }
               }
               """
