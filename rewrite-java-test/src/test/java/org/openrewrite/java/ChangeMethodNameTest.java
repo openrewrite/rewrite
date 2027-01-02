@@ -1163,6 +1163,53 @@ class ChangeMethodNameTest implements RewriteTest {
     }
 
     @Test
+    void renamedCallDoesNotReachAnotherOverloadOfTheSameType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(..)", "neu", null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                  public void old(StringBuilder b) { }
+                  public void neu(StringBuilder b) { }
+                  public void neu(String s) { }
+                  public void old(long l) { }
+                  public void neu(long l) { }
+                  public void neu(int i) { }
+                  public void neu(double d) { }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+
+              class Test {
+                  void test(A a, StringBuilder b, int i, long l) {
+                      a.old(null);
+                      a.old(b);
+                      a.old(i);
+                      a.old(l);
+                  }
+              }
+              """,
+            """
+              import a.A;
+
+              class Test {
+                  void test(A a, StringBuilder b, int i, long l) {
+                      a.neu((StringBuilder) null);
+                      a.neu(b);
+                      a.neu((long) i);
+                      a.neu(l);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void renamedCallInAnAnonymousClassDoesNotReachItsOverload() {
         rewriteRun(
           spec -> spec.recipe(new ChangeMethodName("a.A old(Number)", "neu", null, null)),

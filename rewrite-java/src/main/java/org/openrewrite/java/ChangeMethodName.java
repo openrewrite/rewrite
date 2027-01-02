@@ -189,6 +189,11 @@ public class ChangeMethodName extends Recipe {
                             if (m == null) {
                                 return method;
                             }
+                        } else if (overloadMayTake(m, type)) {
+                            J.MethodInvocation cast = castArguments(m, type);
+                            if (cast != null) {
+                                m = cast;
+                            }
                         }
                         type = renamed(m, type);
                     }
@@ -240,6 +245,24 @@ public class ChangeMethodName extends Recipe {
                     }
                 }
                 return false;
+            }
+
+            /**
+             * Whether the type that declares the renamed method has the new one and also another overload of it, which
+             * could take the arguments of {@code call} and isn't less specific. javac then picks that overload, or finds
+             * the call ambiguous.
+             */
+            private boolean overloadMayTake(J.MethodInvocation call, JavaType.Method type) {
+                if (getCursor().firstEnclosing(J.CompilationUnit.class) == null) {
+                    return false;
+                }
+                List<JavaType> parameterTypes = type.getParameterTypes();
+                List<JavaType.Method> overloads = new ArrayList<>();
+                addOverloads(type.getDeclaringType(), parameterTypes.size(), overloads);
+                return overloads.removeIf(overload -> CalledMethod.sameTypes(overload.getParameterTypes(), parameterTypes)) &&
+                       overloads.stream().anyMatch(overload -> !overload.hasFlags(Flag.Varargs) &&
+                                                               !CalledMethod.isAsSpecific(type, overload) &&
+                                                               CalledMethod.mayTake(overload, call.getArguments()));
             }
 
             private boolean isOverloadOfSubtype(JavaType.Method overload, JavaType.Method type) {
