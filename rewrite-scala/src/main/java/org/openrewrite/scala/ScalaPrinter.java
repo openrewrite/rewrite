@@ -2226,10 +2226,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         for (int i = 0; i < elements.size(); i++) {
             JRightPadded<TypeTree> element = elements.get(i);
             visit(element.getElement(), p);
-            visitSpace(element.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
-            if (i < elements.size() - 1) {
-                p.append(',');
-            }
+            visitListElementSuffix(element, i == elements.size() - 1, Space.Location.LANGUAGE_EXTENSION, p);
         }
         if (functionType.isParenthesized()) {
             p.append(')');
@@ -2255,10 +2252,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         for (int i = 0; i < padded.size(); i++) {
             JRightPadded<TypeTree> element = padded.get(i);
             visit(element.getElement(), p);
-            visitSpace(element.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
-            if (i < padded.size() - 1) {
-                p.append(',');
-            }
+            visitListElementSuffix(element, i == padded.size() - 1, Space.Location.LANGUAGE_EXTENSION, p);
         }
         p.append(')');
         afterSyntax(tupleType, p);
