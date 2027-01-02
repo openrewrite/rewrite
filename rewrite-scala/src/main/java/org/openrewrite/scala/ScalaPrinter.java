@@ -35,6 +35,7 @@ import org.openrewrite.marker.Marker;
 import org.openrewrite.scala.marker.AmpersandIntersection;
 import org.openrewrite.scala.marker.AsInstanceOfPrefix;
 import org.openrewrite.scala.marker.BlockArgument;
+import org.openrewrite.scala.marker.ChainedPackage;
 import org.openrewrite.scala.marker.DottedMatch;
 import org.openrewrite.scala.marker.Given;
 import org.openrewrite.scala.marker.GivenConditionArrow;
@@ -206,6 +207,16 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             visit(fieldAccess.getTarget(), p);
             p.append('#');
             visit(fieldAccess.getName(), p);
+            afterSyntax(fieldAccess, p);
+            return fieldAccess;
+        }
+        if (fieldAccess.getMarkers().findFirst(ChainedPackage.class).isPresent()) {
+            beforeSyntax(fieldAccess, Space.Location.FIELD_ACCESS_PREFIX, p);
+            visit(fieldAccess.getTarget(), p);
+            if (fieldAccess.getMarkers().findFirst(PackageSemicolon.class).isPresent()) {
+                p.append(';');
+            }
+            visitLeftPadded("package", fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
             afterSyntax(fieldAccess, p);
             return fieldAccess;
         }
