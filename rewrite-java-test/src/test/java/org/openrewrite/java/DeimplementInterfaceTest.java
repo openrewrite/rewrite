@@ -48,4 +48,23 @@ class DeimplementInterfaceTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeFirstInterfaceWithoutSpaceAfterTheComma() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new DeimplementInterface<>("java.io.Serializable"))),
+          java(
+            """
+              import java.io.Serializable;
+
+              class Test implements Serializable,Cloneable {
+              }
+              """,
+            """
+              class Test implements Cloneable {
+              }
+              """
+          )
+        );
+    }
 }
