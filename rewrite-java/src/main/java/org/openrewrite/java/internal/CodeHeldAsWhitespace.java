@@ -29,13 +29,31 @@ import org.openrewrite.java.tree.Space;
  */
 public class CodeHeldAsWhitespace extends JavaIsoVisitor<String[]> {
 
+    private final boolean syntaxError;
+
+    private CodeHeldAsWhitespace(boolean syntaxError) {
+        this.syntaxError = syntaxError;
+    }
+
     /**
+     * @param syntaxError Whether the compiler reported a syntax error in the file, which then may have erroneous elements.
      * @return The first piece of code held as whitespace, or null if there is none.
      */
-    public static @Nullable String find(J.CompilationUnit cu) {
+    public static @Nullable String find(J.CompilationUnit cu, boolean syntaxError) {
         String[] found = new String[1];
-        new CodeHeldAsWhitespace().visit(cu, found);
+        new CodeHeldAsWhitespace(syntaxError).visit(cu, found);
         return found[0];
+    }
+
+    /**
+     * In a file without a syntax error, this is code that the parser couldn't place.
+     */
+    @Override
+    public J.Erroneous visitErroneous(J.Erroneous erroneous, String[] found) {
+        if (!syntaxError && found[0] == null) {
+            found[0] = erroneous.getText();
+        }
+        return super.visitErroneous(erroneous, found);
     }
 
     @Override

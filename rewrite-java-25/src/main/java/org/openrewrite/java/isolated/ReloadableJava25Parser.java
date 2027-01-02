@@ -259,6 +259,7 @@ public class ReloadableJava25Parser implements JavaParser {
     public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
         ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
         compilerLog.incompatibleSources.clear();
+        compilerLog.syntaxErrors.clear();
         compilerLog.compilationErrors = ctx.getMessage(JavaParser.COMPILATION_ERRORS);
         LinkedHashMap<Input, JCTree.JCCompilationUnit> cus;
         try {
@@ -285,11 +286,12 @@ public class ReloadableJava25Parser implements JavaParser {
                         context
                 );
 
+                boolean syntaxError = compilerLog.syntaxErrors.contains(cuByPath.getValue().sourcefile.toUri());
                 J.CompilationUnit cu = (J.CompilationUnit) parser.scan(cuByPath.getValue(), Space.EMPTY);
                 //noinspection DataFlowIssue
                 cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
                 parsingListener.parsed(input, cu);
-                String code = ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true) ? CodeHeldAsWhitespace.find(cu) : null;
+                String code = ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true) ? CodeHeldAsWhitespace.find(cu, syntaxError) : null;
                 if (code != null) {
                     return ParseError.build(this, input, relativeTo, ctx, new IllegalStateException(
                             cu.getSourcePath() + " has code that the parser can't represent: " + code)).withErroneous(cu);
@@ -447,6 +449,7 @@ public class ReloadableJava25Parser implements JavaParser {
 
     private static class ResettableLog extends Log {
         @Nullable Collection<Diagnostic<? extends JavaFileObject>> compilationErrors;
+        final Set<URI> syntaxErrors = new HashSet<>();
         @Nullable Integer enforcedSource;
         final Map<URI, List<String>> incompatibleSources = new HashMap<>();
 
@@ -463,6 +466,9 @@ public class ReloadableJava25Parser implements JavaParser {
                                             Arrays.stream(diagnostic.getArgs()).anyMatch(arg -> "var".equals(String.valueOf(arg))))) {
                         incompatibleSources.computeIfAbsent(diagnostic.getSource().toUri(), key -> new ArrayList<>())
                                 .add(diagnostic.getMessage(Locale.ROOT));
+                    }
+                    if (diagnostic.isFlagSet(JCDiagnostic.DiagnosticFlag.SYNTAX) && diagnostic.getSource() != null) {
+                        syntaxErrors.add(diagnostic.getSource().toUri());
                     }
                     if (compilationErrors != null && diagnostic.getKind() == Diagnostic.Kind.ERROR) {
                         compilationErrors.add(diagnostic);

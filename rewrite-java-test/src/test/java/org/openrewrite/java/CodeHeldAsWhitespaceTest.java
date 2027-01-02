@@ -38,7 +38,9 @@ class CodeHeldAsWhitespaceTest {
       // `c += 5` is in what the parser takes for one comment
       "class T { int c; void m() { c++; /*\\u002a\\u002f c += 5; c++; /* */ } }",
       "class T { int c; void m() { c++; /**\\u002f c += 5; c++; /* */ } }",
-      "class T { int c; void m() { c++; // k \\u000a c += 5; c++; // k\n } }"
+      "class T { int c; void m() { c++; // k \\u000a c += 5; c++; // k\n } }",
+      // the parser takes all of `x); /* */ x = x + 1; u(x` for one argument
+      "class T { static void u(int x) { } static int g(int x) { u(/*\\u002a\\u002f x); /* */ x = x + 1; u(x); return x; } }"
     })
     void refuseFileWithCodeInWhitespace(String source) {
         SourceFile parsed = parse("T.java", source);
@@ -55,6 +57,15 @@ class CodeHeldAsWhitespaceTest {
       "class T { String s = \"/*\\u002a\\u002f\"; /*\\*/ }"
     })
     void keepFileWithHarmlessEscapes(String source) {
+        assertThat(parse("T.java", source)).isInstanceOf(J.CompilationUnit.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "class T { void m() { u(/pet); } }",
+      "class T { int a = ; int b; }"
+    })
+    void keepFileWithSyntaxError(String source) {
         assertThat(parse("T.java", source)).isInstanceOf(J.CompilationUnit.class);
     }
 

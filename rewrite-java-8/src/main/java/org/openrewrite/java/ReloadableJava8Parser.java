@@ -177,6 +177,7 @@ class ReloadableJava8Parser implements JavaParser {
     @Override
     public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
         ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+        compilerLog.syntaxErrors.clear();
         compilerLog.compilationErrors = ctx.getMessage(JavaParser.COMPILATION_ERRORS);
         LinkedHashMap<Input, JCTree.JCCompilationUnit> cus;
         try {
@@ -196,11 +197,12 @@ class ReloadableJava8Parser implements JavaParser {
                         typeFactory,
                         ctx,
                         context);
+                boolean syntaxError = compilerLog.syntaxErrors.contains(cuByPath.getValue().sourcefile.toUri());
                 J.CompilationUnit cu = (J.CompilationUnit) parser.scan(cuByPath.getValue(), Space.EMPTY);
                 //noinspection DataFlowIssue
                 cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
                 parsingListener.parsed(input, cu);
-                String code = ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true) ? CodeHeldAsWhitespace.find(cu) : null;
+                String code = ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true) ? CodeHeldAsWhitespace.find(cu, syntaxError) : null;
                 if (code != null) {
                     return ParseError.build(this, input, relativeTo, ctx, new IllegalStateException(
                             cu.getSourcePath() + " has code that the parser can't represent: " + code)).withErroneous(cu);
@@ -326,6 +328,7 @@ class ReloadableJava8Parser implements JavaParser {
 
     private static class ResettableLog extends Log {
         @Nullable Collection<Diagnostic<? extends JavaFileObject>> compilationErrors;
+        final Set<URI> syntaxErrors = new HashSet<>();
 
         protected ResettableLog(Context context) {
             super(context);
@@ -338,6 +341,9 @@ class ReloadableJava8Parser implements JavaParser {
 
                 @Override
                 public void report(JCDiagnostic diagnostic) {
+                    if (diagnostic.isFlagSet(JCDiagnostic.DiagnosticFlag.SYNTAX) && diagnostic.getSource() != null) {
+                        syntaxErrors.add(diagnostic.getSource().toUri());
+                    }
                     if (compilationErrors != null && diagnostic.getKind() == Diagnostic.Kind.ERROR) {
                         compilationErrors.add(diagnostic);
                     }
