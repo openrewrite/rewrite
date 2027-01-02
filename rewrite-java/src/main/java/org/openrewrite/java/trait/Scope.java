@@ -704,7 +704,8 @@ public class Scope implements Trait<J> {
 
     /**
      * Whether the tree at the cursor opens a scope. A class body is not a scope. Its class is, since members are
-     * visible throughout the body.
+     * visible throughout the body. A primary constructor held by the class itself is not one either, since its
+     * parameters are visible throughout the body too.
      */
     private static boolean isScope(Cursor cursor) {
         Object tree = cursor.getValue();
@@ -712,10 +713,12 @@ public class Scope implements Trait<J> {
             Object parent = parentTree(cursor);
             return !(parent instanceof J.ClassDeclaration || parent instanceof J.NewClass);
         }
+        if (tree instanceof J.MethodDeclaration) {
+            return !(parentTree(cursor) instanceof J.ClassDeclaration);
+        }
         return tree instanceof JavaSourceFile ||
                tree instanceof J.ClassDeclaration ||
                tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null ||
-               tree instanceof J.MethodDeclaration ||
                tree instanceof J.Lambda ||
                tree instanceof J.ForLoop ||
                tree instanceof J.ForEachLoop ||
