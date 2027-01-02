@@ -603,7 +603,10 @@ public class TabsAndIndentsVisitor<P> extends KotlinIsoVisitor<P> {
                         char c = chars[i];
                         if (c == '\n') {
                             multiline.append(c).append(newMargin);
-                            i += margin.length();
+                            // A line can be indented less than the comment itself, so only whitespace is skipped
+                            for (int j = 0; j < margin.length() && i + 1 < chars.length && (chars[i + 1] == ' ' || chars[i + 1] == '\t'); j++) {
+                                i++;
+                            }
                         } else {
                             multiline.append(c);
                         }
@@ -618,7 +621,7 @@ public class TabsAndIndentsVisitor<P> extends KotlinIsoVisitor<P> {
                         char c = chars[i];
                         if (c == '\n') {
                             multiline.append(c);
-                            for (int j = 0; j < Math.abs(shift) && i + j + 1 < chars.length && (chars[j + i + 1] == ' ' || chars[j + i + 1] == '\t'); j++) {
+                            for (int j = 0; j < Math.abs(shift) && i + 1 < chars.length && (chars[i + 1] == ' ' || chars[i + 1] == '\t'); j++) {
                                 i++;
                             }
                         } else {

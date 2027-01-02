@@ -1051,6 +1051,44 @@ class TabsAndIndentsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void blockCommentWithLinesIndentedLess() {
+        rewriteRun(
+          kotlin(
+            """
+              class A {
+                /* moved right
+              second line
+               third line
+                */
+                val a = 1
+
+                        /* moved left
+                 second line
+               x third line
+                        */
+                  val b = 1
+              }
+              """,
+            """
+              class A {
+                  /* moved right
+                  second line
+                  third line
+                  */
+                  val a = 1
+
+                  /* moved left
+              second line
+              x third line
+                  */
+                  val b = 1
+              }
+              """
+          )
+        );
+    }
+
     @SuppressWarnings("TextBlockMigration")
     @Test
     void blockCommentCRLF() {
