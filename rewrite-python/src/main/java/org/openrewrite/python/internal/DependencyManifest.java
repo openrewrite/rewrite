@@ -310,6 +310,36 @@ public enum DependencyManifest {
      * {@code requiresPython}, or null when none from 3.8 up does.
      */
     public static @Nullable String pythonVersion(List<String> requiresPython) {
+        List<String> allowed = allowedPythonVersions(requiresPython);
+        return allowed.isEmpty() ? null : allowed.get(0);
+    }
+
+    /**
+     * Of the {@code installedMinors}, such as {@code 3.14}, the one to build an env with when the preferred
+     * Python can't be had: the one {@link #pythonVersion(List)} would choose among them, or null when none of
+     * them satisfies all of {@code requiresPython}.
+     */
+    public static @Nullable String pythonVersion(List<String> requiresPython, Collection<String> installedMinors) {
+        Set<String> installed = new HashSet<>();
+        for (String version : installedMinors) {
+            String[] parts = version.trim().split("\\.");
+            if (parts.length >= 2) {
+                installed.add(parts[0] + "." + parts[1]);
+            }
+        }
+        for (String minor : allowedPythonVersions(requiresPython)) {
+            if (installed.contains(minor)) {
+                return minor;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Every Python minor version from 3.8 up that satisfies all of {@code requiresPython}, the most preferred
+     * first: the lowest from 3.12 up, then the newest below 3.12.
+     */
+    public static List<String> allowedPythonVersions(List<String> requiresPython) {
         List<PythonVersionSpecifierSet> specifiers = new ArrayList<>();
         for (String specifier : requiresPython) {
             PythonVersionSpecifierSet parsed = PythonVersionSpecifierSet.parse(specifier);
@@ -317,17 +347,18 @@ public enum DependencyManifest {
                 specifiers.add(parsed);
             }
         }
+        List<String> allowed = new ArrayList<>();
         for (int minor = FIRST_MINOR; minor <= NEWEST_MINOR; minor++) {
             if (allows(specifiers, minor)) {
-                return "3." + minor;
+                allowed.add("3." + minor);
             }
         }
         for (int minor = FIRST_MINOR - 1; minor >= OLDEST_MINOR; minor--) {
             if (allows(specifiers, minor)) {
-                return "3." + minor;
+                allowed.add("3." + minor);
             }
         }
-        return null;
+        return allowed;
     }
 
     /**

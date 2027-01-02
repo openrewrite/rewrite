@@ -15,6 +15,9 @@
  */
 package org.openrewrite.python;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Builder;
 import lombok.Value;
 import lombok.With;
@@ -76,6 +79,7 @@ public class DependencyWorkspace {
      * once the install has succeeded.
      */
     private static final String INSTALLED = "installed.txt";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Map<Path, Object> WORKSPACE_LOCKS = new ConcurrentHashMap<>();
     private static final Map<String, Path> cache = synchronizedMap(
             new LinkedHashMap<String, Path>(16, 0.75f, true) {
@@ -225,45 +229,140 @@ public class DependencyWorkspace {
      * built aside and moved into place whole.
      */
     private static Result install(Requirements requirements, Options options) {
-        String python = DependencyManifest.pythonVersion(requirements.getRequiresPython());
-        if (python == null) {
+        List<String> pythons = DependencyManifest.allowedPythonVersions(requirements.getRequiresPython());
+        if (pythons.isEmpty()) {
             return failed(options, requirements.getManifest(), "No Python from 3.8 up satisfies " +
                                                                String.join(" and ", requirements.getRequiresPython()));
         }
-        String hash = hashContent(installedFrom(requirements, python));
         try {
             Path workspace = options.getWorkspace();
             if (workspace != null) {
                 Object lock = WORKSPACE_LOCKS.computeIfAbsent(workspace.toAbsolutePath().normalize(), w -> new Object());
                 synchronized (lock) {
-                    String failure = isInstalled(workspace, hash) ? null :
-                            installInto(workspace, requirements, python, hash, options);
-                    if (failure != null) {
-                        return failed(options, requirements.getManifest(), failure);
-                    }
+                    return install(requirements, pythons, options);
                 }
-            } else {
-                workspace = WORKSPACE_BASE.resolve("env-" + hash);
-                if (!isInstalled(workspace, hash)) {
-                    Path built = Files.createTempDirectory(Files.createDirectories(WORKSPACE_BASE),
-                            "env-" + hash + ".tmp-");
-                    try {
-                        String failure = installInto(built, requirements, python, hash, options);
-                        if (failure != null) {
-                            return failed(options, requirements.getManifest(), failure);
-                        }
-                        moveIntoPlace(built, workspace, hash);
-                    } finally {
-                        cleanupDirectory(built);
-                    }
-                }
-                cache.put(workspace.getFileName().toString(), workspace);
             }
-            Path venv = workspace.resolve(".venv");
-            return new Result(venv, venvPython(venv, python), requirements.getManifest().getDescription(), null);
+            return install(requirements, pythons, options);
         } catch (IOException e) {
             return failed(options, requirements.getManifest(), e.toString());
         }
+    }
+
+    /**
+     * Installs on the preferred Python, the first of {@code pythons}. When that Python is neither installed nor
+     * downloadable, the env is installed on the installed Python the project allows that comes first in
+     * {@code pythons}, and an env installed that way earlier is reused without trying the preferred one again.
+     */
+    private static Result install(Requirements requirements, List<String> pythons, Options options) throws IOException {
+        for (String python : pythons) {
+            String hash = hashContent(installedFrom(requirements, python));
+            Path workspace = workspace(options, hash);
+            if (isInstalled(workspace, hash)) {
+                return installed(workspace, requirements, python, options);
+            }
+        }
+        String preferred = pythons.get(0);
+        Failure failure = installOn(requirements, preferred, false, options);
+        if (failure == null) {
+            return installed(workspace(options, hashContent(installedFrom(requirements, preferred))), requirements,
+                    preferred, options);
+        }
+        if (failure.isVenv()) {
+            List<String> installedPythons = installedPythons(options);
+            installedPythons.remove(preferred);
+            String fallback = DependencyManifest.pythonVersion(requirements.getRequiresPython(), installedPythons);
+            if (fallback != null) {
+                log(options, "Python " + preferred + " is neither installed nor downloadable, so the " +
+                             requirements.getManifest().getDescription() +
+                             " get their dependency environment on the installed Python " + fallback);
+                Failure fallbackFailure = installOn(requirements, fallback, true, options);
+                if (fallbackFailure == null) {
+                    return installed(workspace(options, hashContent(installedFrom(requirements, fallback))),
+                            requirements, fallback, options);
+                }
+                if (!fallbackFailure.isVenv()) {
+                    return failed(options, requirements.getManifest(), fallbackFailure.getMessage());
+                }
+            }
+        }
+        return failed(options, requirements.getManifest(), failure.getMessage());
+    }
+
+    private static Path workspace(Options options, String hash) {
+        return options.getWorkspace() != null ? options.getWorkspace() : WORKSPACE_BASE.resolve("env-" + hash);
+    }
+
+    private static Result installed(Path workspace, Requirements requirements, String python, Options options) {
+        if (options.getWorkspace() == null) {
+            cache.put(workspace.getFileName().toString(), workspace);
+        }
+        Path venv = workspace.resolve(".venv");
+        return new Result(venv, venvPython(venv, python), requirements.getManifest().getDescription(), null);
+    }
+
+    /**
+     * Installs the env on {@code python}, and returns why that failed, or null when it did not.
+     */
+    private static @Nullable Failure installOn(Requirements requirements, String python, boolean installedOnly,
+                                               Options options) throws IOException {
+        String hash = hashContent(installedFrom(requirements, python));
+        Path workspace = workspace(options, hash);
+        if (options.getWorkspace() != null) {
+            return installInto(workspace, requirements, python, installedOnly, hash, options);
+        }
+        Path built = Files.createTempDirectory(Files.createDirectories(WORKSPACE_BASE), "env-" + hash + ".tmp-");
+        try {
+            Failure failure = installInto(built, requirements, python, installedOnly, hash, options);
+            if (failure == null) {
+                moveIntoPlace(built, workspace, hash);
+            }
+            return failure;
+        } finally {
+            cleanupDirectory(built);
+        }
+    }
+
+    /**
+     * The minor versions, such as {@code 3.14}, of the CPython interpreters uv finds without downloading one.
+     */
+    private static List<String> installedPythons(Options options) throws IOException {
+        Path dir = options.getWorkspace() != null ? Files.createDirectories(options.getWorkspace()) :
+                Files.createDirectories(WORKSPACE_BASE);
+        Map<String, String> environment = new HashMap<>(options.getEnvironment());
+        environment.put("UV_PYTHON_DOWNLOADS", "never");
+        RunResult result = run(dir, options, environment,
+                "python", "list", "--only-installed", "--output-format", "json");
+        List<String> pythons = new ArrayList<>();
+        if (!result.isSuccess()) {
+            return pythons;
+        }
+        try {
+            for (JsonNode python : JSON.readTree(result.getStdout())) {
+                String implementation = python.path("implementation").asText("cpython");
+                String variant = python.path("variant").asText("default");
+                JsonNode parts = python.path("version_parts");
+                if ("cpython".equalsIgnoreCase(implementation) && "default".equals(variant) &&
+                    parts.path("major").isInt() && parts.path("minor").isInt()) {
+                    String minor = parts.get("major").asInt() + "." + parts.get("minor").asInt();
+                    if (!pythons.contains(minor)) {
+                        pythons.add(minor);
+                    }
+                }
+            }
+        } catch (JsonProcessingException e) {
+            return pythons;
+        }
+        return pythons;
+    }
+
+    @Value
+    private static class Failure {
+        String message;
+
+        /**
+         * Whether creating the venv failed, as when its Python is neither installed nor downloadable.
+         */
+        boolean venv;
     }
 
     private static void moveIntoPlace(Path built, Path workspace, String hash) throws IOException {
@@ -283,10 +382,11 @@ public class DependencyWorkspace {
     /**
      * Installs into {@code workspace} and returns why that failed, or null when it did not. A lock's pins are
      * constraints, so the roots decide what is installed and the lock decides at which version. {@code --exact}
-     * removes what a reused env no longer needs.
+     * removes what a reused env no longer needs. With {@code installedOnly}, uv downloads no Python.
      */
-    private static @Nullable String installInto(Path workspace, Requirements requirements, String python,
-                                                String hash, Options options) throws IOException {
+    private static @Nullable Failure installInto(Path workspace, Requirements requirements, String python,
+                                                 boolean installedOnly, String hash, Options options)
+            throws IOException {
         Files.createDirectories(workspace);
         Files.deleteIfExists(workspace.resolve(INSTALLED));
         stopSettingsDiscovery(workspace);
@@ -302,8 +402,12 @@ public class DependencyWorkspace {
             // uv cannot install over a package whose files went missing.
             cleanupDirectory(venv);
         }
-        RunResult result = run(workspace, options, options.getEnvironment(),
-                "venv", ".venv", "--allow-existing", "--python", python);
+        List<String> venvArgs = new ArrayList<>(Arrays.asList("venv", ".venv", "--allow-existing", "--python", python));
+        if (installedOnly) {
+            venvArgs.add("--no-python-downloads");
+        }
+        RunResult result = run(workspace, options, options.getEnvironment(), venvArgs.toArray(new String[0]));
+        boolean venvFailed = !result.isSuccess();
         if (result.isSuccess() && !empty) {
             List<String> args = new ArrayList<>(Arrays.asList("pip", "install", "--python", ".venv", "--exact",
                     "-r", "requirements.txt"));
@@ -317,7 +421,8 @@ public class DependencyWorkspace {
                     args.toArray(new String[0]));
         }
         if (!result.isSuccess()) {
-            return result.getExitCode() < 0 ? result.getStderr().trim() : "uv exited with code " + result.getExitCode();
+            return new Failure(result.getExitCode() < 0 ? result.getStderr().trim() :
+                    "uv exited with code " + result.getExitCode(), venvFailed);
         }
         Files.write(workspace.resolve(INSTALLED), Arrays.asList(hash, String.valueOf(installedPackages(venv))),
                 StandardCharsets.UTF_8);

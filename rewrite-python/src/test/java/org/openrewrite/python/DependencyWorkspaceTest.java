@@ -17,6 +17,8 @@ package org.openrewrite.python;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.python.internal.InstalledEnvParser;
 import org.openrewrite.python.internal.PackageManagerExecutor;
@@ -25,6 +27,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static java.util.Objects.requireNonNull;
@@ -123,6 +126,93 @@ class DependencyWorkspaceTest {
         write("app/requirements.txt", "idna\n");
         assertThat(installed(DependencyWorkspace.provision(dir.resolve("app"), options)))
           .singleElement().asString().startsWith("idna==");
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "The stub uv is a POSIX script.")
+    void envIsInstalledOnAnInstalledPythonWhenThePreferredOneCannotBeHad() throws IOException {
+        // A host that can't download Python and has only Python 3.14 installed
+        Path uv = dir.resolve("uv");
+        Files.writeString(uv, """
+          #!/bin/sh
+          case "$1" in
+              venv)
+                  while [ "$1" != "--python" ]; do shift; done
+                  if [ "$2" != 3.14 ]; then
+                      echo "error: No interpreter found for Python $2 in managed installations, search path, or registry" >&2
+                      exit 2
+                  fi
+                  mkdir -p ".venv/lib/python$2/site-packages"
+                  printf 'version_info = %s.0\\n' "$2" > .venv/pyvenv.cfg ;;
+              python)
+                  echo '[{"key":"cpython-3.14.0-linux-x86_64-gnu","version":"3.14.0",\
+          "version_parts":{"major":3,"minor":14,"patch":0},"path":"/usr/bin/python3.14",\
+          "implementation":"cpython","variant":"default"}]' ;;
+          esac
+          """);
+        assertThat(uv.toFile().setExecutable(true)).isTrue();
+        write("app/pyproject.toml", """
+          [project]
+          name = "demo"
+          version = "0.1.0"
+          requires-python = ">=3.12"
+          dependencies = ["idna==3.10"]
+          """);
+        Path log = dir.resolve("uv.log");
+        DependencyWorkspace.Options options = options().withUv(uv).withLog(log)
+          .withEnvironment(Map.of("UV_PYTHON_DOWNLOADS", "never"));
+
+        DependencyWorkspace.Result result = DependencyWorkspace.provision(dir.resolve("app"), options);
+
+        assertThat(result.getFailure()).isNull();
+        assertThat(result.getEnv()).isNotNull();
+        assertThat(result.getPythonVersion()).isEqualTo("3.14");
+        assertThat(Files.readAllLines(log).stream()
+          .filter(line -> line.startsWith("$ ") && line.contains(" venv "))
+          .map(line -> line.substring(line.indexOf(" venv ") + 1)))
+          .containsExactly(
+            "venv .venv --allow-existing --python 3.12",
+            "venv .venv --allow-existing --python 3.14 --no-python-downloads");
+        assertThat(Files.readString(log)).contains("Python 3.12 is neither installed nor downloadable, so the " +
+                                                   "pyproject.toml get their dependency environment on the installed Python 3.14");
+
+        // The next provisioning reuses the env on 3.14 and runs no uv command
+        long logged = Files.size(log);
+        assertThat(DependencyWorkspace.provision(dir.resolve("app"), options).getPythonVersion()).isEqualTo("3.14");
+        assertThat(Files.size(log)).isEqualTo(logged);
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "The stub uv is a POSIX script.")
+    void failureIsThePreferredPythonsWhenNoInstalledPythonIsAllowed() throws IOException {
+        Path uv = dir.resolve("uv");
+        Files.writeString(uv, """
+          #!/bin/sh
+          case "$1" in
+              venv)
+                  echo "error: No interpreter found for Python 3.12 in managed installations, search path, or registry" >&2
+                  exit 2 ;;
+              python)
+                  echo '[{"version":"3.11.9","version_parts":{"major":3,"minor":11,"patch":9},\
+          "implementation":"cpython","variant":"default"}]' ;;
+          esac
+          """);
+        assertThat(uv.toFile().setExecutable(true)).isTrue();
+        write("app/pyproject.toml", """
+          [project]
+          name = "demo"
+          version = "0.1.0"
+          requires-python = ">=3.12"
+          dependencies = ["idna==3.10"]
+          """);
+        Path log = dir.resolve("uv.log");
+
+        DependencyWorkspace.Result result = DependencyWorkspace.provision(dir.resolve("app"),
+          options().withUv(uv).withLog(log));
+
+        assertThat(result.getEnv()).isNull();
+        assertThat(result.getFailure()).isEqualTo("uv exited with code 2");
+        assertThat(Files.readString(log)).doesNotContain("--no-python-downloads");
     }
 
     @Test

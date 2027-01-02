@@ -262,6 +262,17 @@ class DependencyManifestTest {
     }
 
     @Test
+    void installedPythonIsChosenLikeTheEnvPython() {
+        assertThat(pythonVersion(singletonList(">=3.12"), singletonList("3.14"))).isEqualTo("3.14");
+        assertThat(pythonVersion(emptyList(), asList("3.11", "3.13", "3.14"))).isEqualTo("3.13");
+        assertThat(pythonVersion(singletonList("<3.12"), asList("3.10", "3.11", "3.14"))).isEqualTo("3.11");
+        assertThat(pythonVersion(singletonList(">=3.12"), asList("3.10", "3.11"))).isNull();
+        assertThat(pythonVersion(emptyList(), emptyList())).isNull();
+        assertThat(allowedPythonVersions(singletonList(">=3.10,<3.14")))
+          .containsExactly("3.12", "3.13", "3.11", "3.10");
+    }
+
+    @Test
     void poetryProjectWithoutProjectTableStillGetsNoEnv() throws IOException {
         write("pyproject.toml", """
           [tool.poetry]
