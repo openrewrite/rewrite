@@ -44,6 +44,7 @@ import org.gradle.api.plugins.JvmEcosystemPlugin;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.gradle.LibraryClasspath;
+import org.openrewrite.gradle.attributes.Capabilities;
 import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.gradle.internal.GradleResolution;
 import org.openrewrite.gradle.marker.GradleBuildscript;
@@ -243,7 +244,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
             for (String locked : lockedConfigurations(lockfile)) {
                 GradleDependencyConfiguration c = configurations.get(locked);
-                if (c != null && c.getExceptionType() != null) {
+                // Gradle resolves a cycle, such as between a project and its own test fixtures
+                if (c != null && c.getExceptionType() != null && !c.getExceptionType().endsWith(".CyclicDependencyException")) {
                     throw new IllegalStateException(locked + " of " + project.getPath() + " did not resolve: " +
                                                     causeOfFailure(resolving.getConfigurations().getByName(locked), c));
                 }
@@ -601,6 +603,9 @@ public final class DefaultGradleResolution implements GradleResolution {
     private static void declare(Project p, DependencyHandler dependencies, Configuration conf, GradleDependencyConfiguration c,
                                 boolean resolvable, Map<String, Project> projects, Map<String, String> rejected) {
         conf.setTransitive(c.isTransitive());
+        for (String capability : capabilities(c.getAttributes())) {
+            conf.getOutgoing().capability(capability);
+        }
         attributes(p, conf.getAttributes(), c.getAttributes());
         for (GroupArtifact exclusion : c.getAllExclusions()) {
             conf.exclude(excludeRule(exclusion));
@@ -686,6 +691,9 @@ public final class DefaultGradleResolution implements GradleResolution {
         for (Map.Entry<String, String> attribute : attributes.entrySet()) {
             String name = attribute.getKey();
             Class<? extends Named> named = NAMED_ATTRIBUTES.get(name);
+            if (Capabilities.KEY.equals(name)) {
+                continue;
+            }
             if (named != null) {
                 container.attribute((Attribute) Attribute.of(name, named), p.getObjects().named(named, attribute.getValue()));
             } else if ("org.gradle.jvm.version".equals(name)) {
@@ -705,9 +713,9 @@ public final class DefaultGradleResolution implements GradleResolution {
                 return null;
             }
             String platform = d.getAttributes().get(Category.CATEGORY_ATTRIBUTE.getName());
-            return Category.REGULAR_PLATFORM.equals(platform) ? dependencies.platform(target) :
+            return requestCapabilities(Category.REGULAR_PLATFORM.equals(platform) ? dependencies.platform(target) :
                     Category.ENFORCED_PLATFORM.equals(platform) ? dependencies.enforcedPlatform(target) :
-                            dependencies.create(target);
+                            dependencies.create(target), d);
         }
         String notation = d.getGroupId() + ":" + d.getArtifactId() + (d.getVersion() == null ? "" : ":" + d.getVersion()) +
                           (d.getClassifier() == null ? "" : (d.getVersion() == null ? "::" : ":") + d.getClassifier());
@@ -739,7 +747,28 @@ public final class DefaultGradleResolution implements GradleResolution {
                 });
             }
         }
+        return requestCapabilities(dependency, d);
+    }
+
+    private static org.gradle.api.artifacts.Dependency requestCapabilities(org.gradle.api.artifacts.Dependency dependency, Dependency d) {
+        List<String> capabilities = capabilities(d.getAttributes());
+        if (!capabilities.isEmpty() && dependency instanceof ModuleDependency) {
+            ((ModuleDependency) dependency).capabilities(handler -> {
+                for (String capability : capabilities) {
+                    if (capability.startsWith(":")) {
+                        handler.requireFeature(capability.substring(1));
+                    } else {
+                        handler.requireCapability(capability);
+                    }
+                }
+            });
+        }
         return dependency;
+    }
+
+    private static List<String> capabilities(Map<String, String> attributes) {
+        String capabilities = attributes.get(Capabilities.KEY);
+        return capabilities == null ? Collections.emptyList() : Arrays.asList(capabilities.split(";"));
     }
 
     private static Map<String, String> excludeRule(GroupArtifact exclusion) {

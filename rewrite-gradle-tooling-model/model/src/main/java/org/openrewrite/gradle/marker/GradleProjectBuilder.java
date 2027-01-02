@@ -23,6 +23,7 @@ import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 import org.gradle.api.artifacts.repositories.PasswordCredentials;
 import org.gradle.api.attributes.Attribute;
 import org.gradle.api.attributes.HasAttributes;
+import org.gradle.api.capabilities.Capability;
 import org.gradle.api.credentials.Credentials;
 import org.gradle.api.initialization.Settings;
 import org.gradle.api.internal.plugins.PluginManagerInternal;
@@ -33,6 +34,7 @@ import org.gradle.invocation.DefaultGradle;
 import org.gradle.plugin.use.PluginId;
 import org.gradle.util.GradleVersion;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.gradle.attributes.Capabilities;
 import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.gradle.attributes.RichVersion;
 import org.openrewrite.maven.tree.GroupArtifact;
@@ -381,12 +383,12 @@ public final class GradleProjectBuilder {
                 }
 
                 GradleDependencyConfiguration dc = new GradleDependencyConfiguration(conf.getName(), conf.getDescription(),
-                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), requested, resolved, exceptionType, exceptionMessage, constraints(configurationContainer, conf), attributes(conf), exclusions(conf.getExcludeRules()),
+                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), requested, resolved, exceptionType, exceptionMessage, constraints(configurationContainer, conf), withCapabilities(attributes(conf), conf), exclusions(conf.getExcludeRules()),
                         pluginDeclared);
                 results.put(conf.getName(), dc);
             } catch (Exception e) {
                 GradleDependencyConfiguration dc = new GradleDependencyConfiguration(conf.getName(), conf.getDescription(),
-                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), emptyList(), emptyList(), e.getClass().getName(), e.getMessage(), constraints(configurationContainer, conf), attributes(conf), exclusions(conf.getExcludeRules()));
+                        conf.isTransitive(), conf.isCanBeResolved(), conf.isCanBeConsumed(), isCanBeDeclared(conf), emptyList(), emptyList(), emptyList(), e.getClass().getName(), e.getMessage(), constraints(configurationContainer, conf), withCapabilities(attributes(conf), conf), exclusions(conf.getExcludeRules()));
                 results.put(conf.getName(), dc);
             }
         }
@@ -500,7 +502,7 @@ public final class GradleProjectBuilder {
 
     private static org.openrewrite.maven.tree.Dependency cachedDependency(Dependency dep, Configuration configuration) {
         GroupArtifactVersion gav = groupArtifactVersion(dep);
-        Map<String, String> attributes = withRichVersion(attributes(dep), dep);
+        Map<String, String> attributes = withCapabilities(withRichVersion(attributes(dep), dep), dep);
         return requestedCache.computeIfAbsent(new RequestedKey(gav, attributes, configuration.getName()), it -> {
                     String type = "jar";
                     if (Optional.ofNullable(Category.from(attributes.get(Category.key())))
@@ -545,6 +547,60 @@ public final class GradleProjectBuilder {
             return attributes;
         }
         return result.size() == attributes.size() ? attributes : result;
+    }
+
+    /**
+     * The capabilities that a dependency requests, if not those that its target has by default.
+     */
+    private static Map<String, String> withCapabilities(Map<String, String> attributes, Dependency dep) {
+        if (!(dep instanceof ModuleDependency)) {
+            return attributes;
+        }
+        List<String> requested = new ArrayList<>();
+        try {
+            // Introduced in Gradle 8.11, and what later versions have in place of getRequestedCapabilities
+            for (Object selector : (Iterable<?>) ModuleDependency.class.getMethod("getCapabilitySelectors").invoke(dep)) {
+                // The selectors' own methods, as their classes aren't public
+                for (Class<?> type : selector.getClass().getInterfaces()) {
+                    if ("FeatureCapabilitySelector".equals(type.getSimpleName())) {
+                        requested.add(":" + type.getMethod("getFeatureName").invoke(selector));
+                    } else if ("SpecificCapabilitySelector".equals(type.getSimpleName())) {
+                        requested.add(type.getMethod("getGroup").invoke(selector) + ":" + type.getMethod("getName").invoke(selector));
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            try {
+                for (Capability capability : ((ModuleDependency) dep).getRequestedCapabilities()) {
+                    requested.add(capability.getGroup() + ":" + capability.getName());
+                }
+            } catch (NoSuchMethodError ignored) {
+                // Gradle releases before dependencies could request capabilities
+            }
+        }
+        return withCapabilities(attributes, requested);
+    }
+
+    private static Map<String, String> withCapabilities(Map<String, String> attributes, Configuration conf) {
+        List<String> provided = new ArrayList<>();
+        try {
+            for (Capability capability : conf.getOutgoing().getCapabilities()) {
+                provided.add(capability.getGroup() + ":" + capability.getName() +
+                             (capability.getVersion() == null ? "" : ":" + capability.getVersion()));
+            }
+        } catch (LinkageError ignored) {
+            // Gradle releases before configurations had capabilities
+        }
+        return withCapabilities(attributes, provided);
+    }
+
+    private static Map<String, String> withCapabilities(Map<String, String> attributes, List<String> capabilities) {
+        if (capabilities.isEmpty()) {
+            return attributes;
+        }
+        Map<String, String> result = new TreeMap<>(attributes);
+        result.put(Capabilities.KEY, String.join(";", capabilities));
+        return result;
     }
 
     private static Map<String, String> attributes(Object maybeAttributed) {

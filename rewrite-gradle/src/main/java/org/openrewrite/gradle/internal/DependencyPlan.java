@@ -48,6 +48,7 @@ import java.util.function.Supplier;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
+import static java.util.Collections.singleton;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
 
@@ -362,18 +363,33 @@ public class DependencyPlan {
         if (resolution == null) {
             throw new IllegalStateException("rewrite-gradle was built without the bundled Gradle resolver, which updates lockfiles");
         }
-        String updated = updateLocks(resolution, after, lockfile, changed, emptySet(), ctx);
-        Set<String> added = lockedModules(updated);
-        added.removeAll(lockedModules(lockfile));
-        if (!added.isEmpty()) {
-            // What Gradle adds without any change is what the build tells it not to lock
-            Set<String> ignored = lockedModules(updateLocks(resolution, before, lockfile, added, emptySet(), ctx));
-            ignored.removeAll(lockedModules(lockfile));
-            if (!ignored.isEmpty()) {
-                updated = updateLocks(resolution, after, lockfile, changed, ignored, ctx);
+        // A model that leads to other locks than the build's would also update them wrongly. What it adds is what the build
+        // says not to lock.
+        String reproduced = updateLocks(resolution, before, lockfile, singleton("none:none"), emptySet(), ctx);
+        Set<String> ignored = lockedModules(reproduced);
+        ignored.removeAll(lockedModules(lockfile));
+        Set<String> different = locks(reproduced, ignored);
+        Set<String> expected = locks(lockfile, ignored);
+        if (!different.equals(expected)) {
+            expected.removeIf(different::remove);
+            expected.addAll(different);
+            throw new IllegalStateException("it differs from what the build resolves to, such as in " + expected.iterator().next());
+        }
+        return updateLocks(resolution, after, lockfile, changed, ignored, ctx);
+    }
+
+    /**
+     * The lines of a lockfile for all but some modules.
+     */
+    private static Set<String> locks(String lockfile, Set<String> without) {
+        Set<String> locks = new TreeSet<>();
+        for (String line : lockfile.split("\\R")) {
+            String module = lockedModule(line);
+            if (module != null && !without.contains(module)) {
+                locks.add(line);
             }
         }
-        return updated;
+        return locks;
     }
 
     private static String updateLocks(GradleResolution resolution, Reached reached, String lockfile, Set<String> update,
@@ -386,12 +402,17 @@ public class DependencyPlan {
     private static Set<String> lockedModules(String lockfile) {
         Set<String> modules = new TreeSet<>();
         for (String line : lockfile.split("\\R")) {
-            int version = line.indexOf('=') < 0 ? -1 : line.lastIndexOf(':', line.indexOf('='));
-            if (version > 0 && !line.startsWith("#")) {
-                modules.add(line.substring(0, version));
+            String module = lockedModule(line);
+            if (module != null) {
+                modules.add(module);
             }
         }
         return modules;
+    }
+
+    private static @Nullable String lockedModule(String line) {
+        int version = line.indexOf('=') < 0 ? -1 : line.lastIndexOf(':', line.indexOf('='));
+        return version > 0 && !line.startsWith("#") ? line.substring(0, version) : null;
     }
 
     private @Nullable Path buildFileBeside(Path lockfile) {

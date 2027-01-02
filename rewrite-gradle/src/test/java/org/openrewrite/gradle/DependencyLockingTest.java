@@ -449,6 +449,131 @@ class DependencyLockingTest implements RewriteTest {
     }
 
     @Test
+    void testFixturesOfAnotherProject() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-common", "4.1.142.Final", null))
+            .beforeRecipe(withToolingApi())
+            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
+          settingsGradle("include 'lib', 'app'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+                  id 'java-test-fixtures'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencyLocking {
+                  lockAllConfigurations()
+              }
+              dependencies {
+                  api 'org.slf4j:slf4j-api:2.0.7'
+                  testFixturesApi 'io.netty:netty-common:4.1.130.Final'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+                  id 'java-test-fixtures'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencyLocking {
+                  lockAllConfigurations()
+              }
+              dependencies {
+                  api 'org.slf4j:slf4j-api:2.0.7'
+                  testFixturesApi 'io.netty:netty-common:4.1.142.Final'
+              }
+              """,
+            spec -> spec.path("lib/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencyLocking {
+                  lockAllConfigurations()
+              }
+              dependencies {
+                  implementation project(':lib')
+                  testImplementation testFixtures(project(':lib'))
+              }
+              """,
+            spec -> spec.path("app/build.gradle")
+          ),
+          text(
+            fixturesLockfile("4.1.130.Final"),
+            fixturesLockfile("4.1.142.Final"),
+            spec -> spec.path("lib/gradle.lockfile").noTrim()
+          ),
+          text(
+            fixturesUserLockfile("4.1.130.Final"),
+            fixturesUserLockfile("4.1.142.Final"),
+            spec -> spec.path("app/gradle.lockfile").noTrim()
+          )
+        );
+    }
+
+    private static String fixturesLockfile(String nettyVersion) {
+        return """
+          # This is a Gradle generated file for dependency locking.
+          io.netty:netty-common:%s=testCompileClasspath,testFixturesCompileClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
+          org.slf4j:slf4j-api:2.0.7=compileClasspath,runtimeClasspath,testCompileClasspath,testFixturesCompileClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
+          empty=annotationProcessor,testAnnotationProcessor,testFixturesAnnotationProcessor
+          """.formatted(nettyVersion);
+    }
+
+    private static String fixturesUserLockfile(String nettyVersion) {
+        return """
+          # This is a Gradle generated file for dependency locking.
+          io.netty:netty-common:%s=testCompileClasspath,testRuntimeClasspath
+          org.slf4j:slf4j-api:2.0.7=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+          empty=annotationProcessor,testAnnotationProcessor
+          """.formatted(nettyVersion);
+    }
+
+    @Test
+    void lockfileThatIsNotOfTheBuild() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'io.netty:netty-common:4.1.130.Final'
+              }
+              """,
+            """
+              /*~~(The lockfile can't be updated, so the dependencies were not changed: it differs from what the build resolves to, such as in org.slf4j:slf4j-api:2.0.7=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath)~~>*/plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'io.netty:netty-common:4.1.130.Final'
+              }
+              """
+          ),
+          text(
+            lockfile("", "io.netty:netty-common:4.1.130.Final", "org.slf4j:slf4j-api:2.0.7"),
+            spec -> spec.path("gradle.lockfile").noTrim()
+          )
+        );
+    }
+
+    @Test
     void coverageReportAggregatedFromOtherProjects() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi())
