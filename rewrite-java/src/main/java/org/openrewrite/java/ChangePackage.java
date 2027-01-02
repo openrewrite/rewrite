@@ -271,7 +271,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, RENAME_TO_KEY, newPackageName);
 
                 if (!newPackageName.isEmpty()) {
-                    pkg = JavaTemplate.builder(newPackageName).contextSensitive().build().apply(getCursor(), pkg.getCoordinates().replace());
+                    pkg = pkg.withExpression(PackageNameUtils.rename(pkg.getExpression(), newPackageName));
                 } else {
                     // Covers unlikely scenario where the package is removed.
                     getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "UPDATE_PREFIX", true);
@@ -280,13 +280,19 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
             } else if (isTargetRecursivePackageName(original)) {
                 String changingTo = getNewPackageName(original);
                 getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, RENAME_TO_KEY, changingTo);
-                pkg = JavaTemplate.builder(changingTo)
-                        .contextSensitive()
-                        .build()
-                        .apply(getCursor(), pkg.getCoordinates().replace());
+                pkg = pkg.withExpression(renameParentPackage(pkg, pkg.getExpression()));
             }
             //noinspection ConstantConditions
             return pkg;
+        }
+
+        /** Renames only the part of the name that is the old package, and keeps the segments after it as written. */
+        private Expression renameParentPackage(J.Package pkg, Expression name) {
+            if (PackageNameUtils.getPackageName(pkg.withExpression(name)).equals(oldPackageName)) {
+                return PackageNameUtils.rename(name, newPackageName);
+            }
+            J.FieldAccess subpackage = (J.FieldAccess) name;
+            return subpackage.withTarget(renameParentPackage(pkg, subpackage.getTarget()));
         }
 
         @Override

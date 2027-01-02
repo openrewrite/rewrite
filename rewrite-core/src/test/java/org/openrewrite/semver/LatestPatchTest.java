@@ -167,4 +167,13 @@ class LatestPatchTest {
         assertThat(latestPatch.upgrade("2.14.1", List.of("2.14.1.1-osera-00001", "2.14.2"))).contains("2.14.2");
     }
 
+    @Test
+    void releaseTrain() {
+        LatestPatch latest = new LatestPatch(null);
+        assertThat(latest.upgrade("Hoxton.SR9", List.of("Hoxton.RELEASE", "Hoxton.SR8", "Hoxton.SR10", "Hoxton.SR12", "Greenwich.SR13", "2020.0.1")))
+          .contains("Hoxton.SR12");
+        assertThat(latest.upgrade("Dysprosium-RELEASE", List.of("Dysprosium-M1", "Dysprosium-SR2", "Dysprosium-SR25", "Europium-SR30")))
+          .contains("Dysprosium-SR25");
+        assertThat(latest.upgrade("Hoxton.SR12", List.of("Hoxton.SR9", "2020.0.1"))).isEmpty();
+    }
 }

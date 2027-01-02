@@ -197,6 +197,88 @@ class RemoveImportTest implements RewriteTest {
     }
 
     @Test
+    void unfoldedStarImportDoesNotHideClassOfTheSamePackage() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("java.util.Objects")),
+          java(
+            """
+              package a;
+              class Optional {
+                 static String of(String s) { return s; }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package a;
+
+              import java.util.*;
+
+              class A {
+                 String own() {
+                    var first = List.of("a").stream().findFirst();
+                    return first + Optional.of("b");
+                 }
+              }
+              """,
+            """
+              package a;
+
+              import java.util.List;
+
+              class A {
+                 String own() {
+                    var first = List.of("a").stream().findFirst();
+                    return first + Optional.of("b");
+                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeStarImportWhoseOnlyNameIsAClassOfTheSamePackage() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("java.util.Objects")),
+          java(
+            """
+              package a;
+              class Optional {
+                 static String of(String s) { return s; }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package a;
+
+              import java.util.*;
+
+              class A {
+                 String own() {
+                    var first = "a".lines().findFirst();
+                    return first + Optional.of("b");
+                 }
+              }
+              """,
+            """
+              package a;
+
+              class A {
+                 String own() {
+                    var first = "a".lines().findFirst();
+                    return first + Optional.of("b");
+                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void unfoldStarImportIntoOuterTypeOfQualifiedNestedType() {
         rewriteRun(
           spec -> spec.recipe(removeImport("java.util.List")),
