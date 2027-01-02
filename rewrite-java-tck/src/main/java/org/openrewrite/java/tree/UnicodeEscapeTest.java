@@ -19,9 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.MinimumJava17;
 import org.openrewrite.java.marker.UnicodeEscapes;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +39,18 @@ class UnicodeEscapeTest implements RewriteTest {
         StringBuilder escaped = new StringBuilder();
         token.chars().forEach(c -> escaped.append(String.format("\\u%04x", c)));
         return escaped.toString();
+    }
+
+    private static List<String> literals(J.CompilationUnit cu) {
+        List<String> literals = new ArrayList<>();
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.Literal visitLiteral(J.Literal literal, Integer p) {
+                literals.add(literal.getValueSource());
+                return literal;
+            }
+        }.visit(cu, 0);
+        return literals;
     }
 
     @ParameterizedTest
@@ -80,6 +94,7 @@ class UnicodeEscapeTest implements RewriteTest {
                     assertThat(test.getModifiers()).extracting(J.Modifier::getType)
                       .containsExactly(J.Modifier.Type.Public, J.Modifier.Type.Abstract);
                     assertThat(test.getBody().getStatements()).hasSize(members);
+                    assertThat(literals(cu)).containsExactly("1", "0", "1", "1", "null", "1", "true", "true", "1");
                     assertThat(((J.MethodDeclaration) test.getBody().getStatements().get(1)).getBody().getStatements()).hasSize(7);
                 })
               )
@@ -197,6 +212,26 @@ class UnicodeEscapeTest implements RewriteTest {
                     return tree;
                 }
             }.visit(cu, 0))
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "instanceof\\u0020final String", "instanceof \\u0066inal String", "instanceof /* x *\\u002f final String",
+      "instanceof // x \\u000a final String", "instanceof final\\u0020String", "\\u0069nstanceof final String"
+    })
+    @MinimumJava17
+    void instanceofFinal(String pattern) {
+        rewriteRun(
+          java(
+            """
+              class A {
+                  void m(Object o) {
+                      if (o %s l) { }
+                  }
+              }
+              """.formatted(pattern)
           )
         );
     }

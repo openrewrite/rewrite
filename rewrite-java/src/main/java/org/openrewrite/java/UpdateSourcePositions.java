@@ -45,6 +45,12 @@ public class UpdateSourcePositions extends Recipe {
             final JavaPrinter<ExecutionContext> spacePrinter = new JavaPrinter<>();
 
             @Override
+            protected boolean hasUnicodeEscapes(J j) {
+                // PositionPrintOutputCapture counts them
+                return false;
+            }
+
+            @Override
             public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<ExecutionContext> outputCapture) {
                 if (tree == null) {
                     return null;
@@ -73,7 +79,7 @@ public class UpdateSourcePositions extends Recipe {
                     return null;
                 }
                 if (firstVisit) {
-                    ppoc.source = UnicodeEscapeTranslator.of(((J) tree).print(getCursor(), new PrintOutputCapture<>(0)));
+                    ppoc.source = UnicodeEscapeTranslator.ofPrinted(tree, getCursor());
                     tree = printer.visitNonNull(tree, ppoc);
                     firstVisit = false;
                 }

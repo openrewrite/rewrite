@@ -16,6 +16,7 @@
 package org.openrewrite.java.internal;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.Tree;
 import org.openrewrite.java.JavaPrinter;
@@ -23,8 +24,11 @@ import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.marker.UnicodeEscapes;
 import org.openrewrite.java.tree.J;
 
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
 import java.util.*;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.openrewrite.Tree.randomId;
 
 /**
@@ -101,26 +105,37 @@ public class UnicodeEscapeTranslator {
         if (positions == null) {
             return cu;
         }
+        // The printer also prints elements that a visitor doesn't get to, and those can't be marked
+        Set<UUID> visited = new HashSet<>();
+        new JavaVisitor<Integer>() {
+            @Override
+            public J preVisit(J tree, Integer p) {
+                visited.add(tree.getId());
+                return tree;
+            }
+        }.visit(cu, 0);
         Map<UUID, String> texts = new HashMap<>();
         NavigableSet<Integer> left = new TreeSet<>(escapes);
         PrintOutputCapture<Integer> printed = new PrintOutputCapture<>(0);
         new JavaPrinter<Integer>() {
             @Override
-            public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<Integer> p) {
-                int start = p.out.length();
-                J j = super.visit(tree, p);
+            protected boolean hasUnicodeEscapes(J j) {
+                return visited.contains(j.getId());
+            }
+
+            @Override
+            protected void restoreUnicodeEscapes(J j, int start, PrintOutputCapture<Integer> p) {
                 int end = p.out.length();
                 // Elements within this one have taken their escapes already
-                if (tree != null && end <= source.length()) {
+                if (end <= source.length()) {
                     Set<Integer> own = left.subSet(start, end);
                     if (!own.isEmpty()) {
                         own.clear();
-                        texts.put(tree.getId(), original.substring(positions[start], positions[end]));
+                        texts.put(j.getId(), original.substring(positions[start], positions[end]));
                     }
                 }
-                return j;
             }
-        }.visit(cu, printed);
+        }.visit(cu.withCharset(UTF_8), printed);
         if (!source.equals(printed.getOut())) {
             return cu;
         }
@@ -154,16 +169,79 @@ public class UnicodeEscapeTranslator {
         }
     }
 
+    /**
+     * For code that counts the characters a printer appends. The printer writes unicode escapes back after an element, so
+     * the characters that it appends have none.
+     *
+     * @return What the tree prints, as the translation of it is appended. It has no escapes if none are written back, as for
+     * a tree that holds them as they were written.
+     */
+    public static UnicodeEscapeTranslator ofPrinted(Tree tree, Cursor cursor) {
+        StringBuilder appended = new StringBuilder();
+        UnicodeEscapeTranslator printed = of(tree.print(cursor, new PrintOutputCapture<Integer>(0) {
+            @Override
+            public PrintOutputCapture<Integer> append(@Nullable String text) {
+                appended.append(text == null ? "" : text);
+                return super.append(text);
+            }
+
+            @Override
+            public PrintOutputCapture<Integer> append(char c) {
+                appended.append(c);
+                return super.append(c);
+            }
+        }));
+        return printed.source.contentEquals(appended) ? printed : of("");
+    }
+
+    /**
+     * Writes characters as escapes that would be a question mark in the file otherwise, such as in a new import of a class
+     * whose name the file had as an escape.
+     */
+    public static void escapeWhatCannotBeEncoded(StringBuilder out, int start, Charset charset) {
+        if (charset.name().startsWith("UTF-") || !charset.canEncode()) {
+            return;
+        }
+        CharsetEncoder encoder = charset.newEncoder();
+        for (int i = out.length() - 1; i >= start; i--) {
+            char c = out.charAt(i);
+            // What can't be decoded is read as the replacement character
+            if (c > 127 && c != '\uFFFD' && !encoder.canEncode(c)) {
+                if (Character.isLowSurrogate(c) && i > start && Character.isHighSurrogate(out.charAt(i - 1))) {
+                    if (encoder.canEncode(out.subSequence(i - 1, i + 1))) {
+                        i--;
+                        continue;
+                    }
+                    out.replace(i, i + 1, escape(c));
+                    i--;
+                    c = out.charAt(i);
+                }
+                out.replace(i, i + 1, escape(c));
+            }
+        }
+    }
+
+    private static String escape(char c) {
+        return String.format("\\u%04x", (int) c);
+    }
+
     private String restoreIn(UnicodeEscapeTranslator printed) {
         int length = Math.min(source.length(), printed.source.length());
         int before = 0;
         while (before < length && source.charAt(before) == printed.source.charAt(before)) {
             before++;
         }
+        // Both characters of a pair are written in the same way
+        if (before > 0 && Character.isHighSurrogate(source.charAt(before - 1))) {
+            before--;
+        }
         int after = 0;
         while (after < length - before && source.charAt(source.length() - 1 - after) ==
                                           printed.source.charAt(printed.source.length() - 1 - after)) {
             after++;
+        }
+        if (after > 0 && Character.isLowSurrogate(source.charAt(source.length() - after))) {
+            after--;
         }
         return original.substring(0, position(before)) +
                restoreTokens(before, source.length() - after, printed, before, printed.source.length() - after) +
@@ -215,10 +293,13 @@ public class UnicodeEscapeTranslator {
     private static int[] tokens(String source, int from, int to) {
         int[] starts = new int[to - from + 1];
         int n = 0;
-        for (int i = from; i < to; i++) {
-            if (i == from || !Character.isJavaIdentifierPart(source.charAt(i)) || !Character.isJavaIdentifierPart(source.charAt(i - 1))) {
+        boolean inWord = false;
+        for (int i = from; i < to; i += Character.charCount(source.codePointAt(i))) {
+            boolean isWord = Character.isJavaIdentifierPart(source.codePointAt(i));
+            if (!isWord || !inWord) {
                 starts[n++] = i;
             }
+            inWord = isWord;
         }
         starts[n++] = to;
         return Arrays.copyOf(starts, n);
@@ -232,12 +313,27 @@ public class UnicodeEscapeTranslator {
      * The encoding of the file may not have the characters beyond ASCII that it writes as escapes.
      */
     private String escapeOtherCharacters(String changed) {
+        Map<Integer, String> written = new HashMap<>();
         for (int i : escapes) {
-            if (source.charAt(i) > 127) {
-                changed = changed.replace(source.substring(i, i + 1), original.substring(positions[i], positions[i + 1]));
+            int c = source.codePointAt(i);
+            int end = i + Character.charCount(c);
+            if (c > 127 && !(end == i + 1 && Character.isSurrogate(source.charAt(i))) && escapes.contains(end - 1)) {
+                written.put(c, original.substring(position(i), position(end)));
             }
         }
-        return changed;
+        if (written.isEmpty()) {
+            return changed;
+        }
+        StringBuilder escaped = new StringBuilder();
+        changed.codePoints().forEach(c -> {
+            String escape = written.get(c);
+            if (escape == null) {
+                escaped.appendCodePoint(c);
+            } else {
+                escaped.append(escape);
+            }
+        });
+        return escaped.toString();
     }
 
     /**

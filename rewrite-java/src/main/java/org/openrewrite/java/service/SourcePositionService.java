@@ -220,6 +220,12 @@ public class SourcePositionService {
             J foundJ = null;
 
             @Override
+            protected boolean hasUnicodeEscapes(J j) {
+                // What is before the element is counted without its escapes, so the element is too
+                return false;
+            }
+
+            @Override
             protected void visitContainer(String before, @Nullable JContainer<? extends J> container, JContainer.Location location, String suffixBetween, @Nullable String after, PrintOutputCapture<TreeVisitor<?, ?>> p) {
                 if (container != null && !container.getPadding().getElements().isEmpty() && cursor.getValue() instanceof JContainer) {
                     Set<UUID> elements = container.getElements().stream().map(Tree::getId).collect(toSet());
