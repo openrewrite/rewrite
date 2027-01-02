@@ -685,7 +685,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                         char c = text.charAt(i);
                         if (c == '\n') {
                             multiline.append(c).append(newMargin);
-                            i += margin.length();
+                            // A line can be indented less than the comment itself, so only whitespace is skipped
+                            for (int j = 0; j < margin.length() && i + 1 < text.length() && (text.charAt(i + 1) == ' ' || text.charAt(i + 1) == '\t'); j++) {
+                                i++;
+                            }
                         } else {
                             multiline.append(c);
                         }
