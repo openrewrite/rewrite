@@ -48,6 +48,8 @@ class UnaryTest implements RewriteTest {
               val a = - 1
               val b = - /* 2 */ 1e18.toLong + 1
               def c(x: Long) = x match { case - 1L => - 0xFF }
+              val d = - 2147483648
+              val e: BigInt = - 9223372036854775808
             }
             """,
             spec -> spec.afterRecipe(cu -> {
@@ -57,6 +59,8 @@ class UnaryTest implements RewriteTest {
                     assertThat(minus.getType()).isEqualTo(JavaType.Primitive.Int);
                     assertThat(((J.Literal) minus.getExpression()).getValue()).isEqualTo(1);
                 });
+                J.VariableDeclarations d = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(3);
+                assertThat(d.getVariables().get(0).getInitializer().getType()).isEqualTo(JavaType.Primitive.Int);
             })
           )
         );

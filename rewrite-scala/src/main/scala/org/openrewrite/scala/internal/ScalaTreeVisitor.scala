@@ -426,7 +426,16 @@ class ScalaTreeVisitor(
     val digits = if (rawSource.startsWith("-")) indexOfNextNonWhitespace(start + 1) else start
     if (digits > start + 1) {
       // A literal has no place for the space in `- 1`.
-      val number = numberLiteral(ScalaSpace.format(source, start + 1, digits), rawSource.substring(digits - start))
+      val digitSource = rawSource.substring(digits - start)
+      // The sign decides the type: `2147483648` is an Int only when negated.
+      val negated = numberLiteral(ScalaSpace.format(source, start + 1, digits), "-" + digitSource)
+      val value: Object = negated.getValue match {
+        case i: java.lang.Integer => java.lang.Integer.valueOf(-i.intValue)
+        case l: java.lang.Long => java.lang.Long.valueOf(-l.longValue)
+        case f: java.lang.Float => java.lang.Float.valueOf(-f.floatValue)
+        case d: java.lang.Double => java.lang.Double.valueOf(-d.doubleValue)
+      }
+      val number = negated.withValue(value).withValueSource(negated.getValueSource.substring(1))
       new J.Unary(Tree.randomId(), prefix, Markers.EMPTY, JLeftPadded.build(J.Unary.Type.Negative), number, number.getType)
     } else numberLiteral(prefix, rawSource)
   }
