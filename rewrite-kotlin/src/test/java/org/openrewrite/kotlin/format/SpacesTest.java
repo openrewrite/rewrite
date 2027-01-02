@@ -407,6 +407,35 @@ class SpacesTest implements RewriteTest {
     @Nested
     class AroundOperators {
         @Test
+        void noSpacesAroundAssignmentKeepsNeededSpaces() {
+            rewriteRun(
+              spaces(style -> style.withAroundOperators(style.getAroundOperators().withAssignment(false))),
+              kotlin(
+                """
+                  fun Int.next() = this + 1
+                  val String.size: Int
+                      get() = length
+                  val numbers: List<Int> = listOf()
+                  val function: () -> List<Int> = { numbers }
+                  val optional: List<Int>? = null
+                  val delegated by lazy { 1 }
+                  val typed: Int by lazy { 1 }
+                  """,
+                """
+                  fun Int.next() = this + 1
+                  val String.size: Int
+                      get() = length
+                  val numbers: List<Int> =listOf()
+                  val function: () -> List<Int> ={ numbers }
+                  val optional: List<Int>?=null
+                  val delegated by lazy { 1 }
+                  val typed: Int by lazy { 1 }
+                  """
+              )
+            );
+        }
+
+        @Test
         void aroundOperatorsAssignmentFalse() {
             rewriteRun(
               spaces(style -> style.withAroundOperators(style.getAroundOperators().withAssignment(false))),
