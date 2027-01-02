@@ -37,6 +37,9 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
     private static final Pattern TEXT_OR_NAME = Pattern.compile("\"\"\"(?s:.*?)\"\"\"|\"(?:\\\\.|[^\"\\\\])*+\"|'(?:\\\\.|[^'\\\\])*+'|" +
                                                                 "//[^\\n]*|/\\*(?s:.*?)\\*/|([\\p{L}_$][\\p{L}\\p{N}_$]*)");
 
+    // What follows a name that can be a variable as well as a type
+    private static final Pattern MEMBER_ACCESS = Pattern.compile("\\s*+(?:\\.(?!\\.)\\s*+(?!(?:class|this|super)\\b)|::\\s*+(?!new\\b))");
+
     @Override
     public J visitPackage(J.Package pkg, P p) {
         return pkg;
@@ -96,16 +99,20 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
             }
             Scope.Binding binding = Scope.at(cursor).lookup(type.group(2), Scope.Namespace.TYPE).orElse(null);
             // An import of the same name is for AddImport to sort out
-            if (binding == null || binding.getTree() instanceof J.Import ||
-                binding.getType() == null && !isTypeParameter(binding) ||
-                TypeUtils.isOfClassType(binding.getType(), type.group(1))) {
+            boolean hiddenByType = binding != null && !(binding.getTree() instanceof J.Import) &&
+                                   (binding.getType() != null || isTypeParameter(binding)) &&
+                                   !TypeUtils.isOfClassType(binding.getType(), type.group(1));
+            // A variable comes before the type only where either could stand, as in `Duration.ofMillis(1)`
+            boolean hiddenByVariable = Scope.at(cursor).lookup(type.group(2)).isPresent();
+            if (!hiddenByType && !hiddenByVariable) {
                 continue;
             }
             StringBuffer qualified = new StringBuffer();
             Matcher name = TEXT_OR_NAME.matcher(code);
             while (name.find()) {
-                boolean isType = type.group(2).equals(name.group(1)) && !isSelected(code, name.start());
-                name.appendReplacement(qualified, Matcher.quoteReplacement(isType ? type.group(1) : name.group()));
+                boolean isHidden = type.group(2).equals(name.group(1)) && !isSelected(code, name.start()) &&
+                                   (hiddenByType || MEMBER_ACCESS.matcher(code).region(name.end(), code.length()).lookingAt());
+                name.appendReplacement(qualified, Matcher.quoteReplacement(isHidden ? type.group(1) : name.group()));
             }
             code = name.appendTail(qualified).toString();
         }

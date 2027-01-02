@@ -386,6 +386,54 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
     }
 
     @Test
+    void variableHidesTypeInContextSensitiveTemplate() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld(
+            JavaTemplate.builder("java.util.Optional.<Object>of(Duration.ofMillis(1)).map(Duration. class::cast).map(Duration::abs)")
+              .contextSensitive()
+              .imports("java.time.Duration"), "java.time.Duration")),
+          java(
+            """
+              class A {
+                  static final String Duration = "";
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class B {
+                  Object o(int Duration) {
+                      return A.old();
+                  }
+                  Object o() {
+                      return A.old();
+                  }
+              }
+              """,
+            """
+              import java.time.Duration;
+
+              class A {
+                  static final String Duration = "";
+                  Object o = java.util.Optional.<Object>of(java.time.Duration.ofMillis(1)).map(Duration. class::cast).map(java.time.Duration::abs);
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class B {
+                  Object o(int Duration) {
+                      return java.util.Optional.<Object>of(java.time.Duration.ofMillis(1)).map(Duration. class::cast).map(java.time.Duration::abs);
+                  }
+                  Object o() {
+                      return java.util.Optional.<Object>of(Duration.ofMillis(1)).map(Duration. class::cast).map(Duration::abs);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void typeParameterHidesAnnotation() {
         rewriteRun(
           spec -> spec.recipe(annotateTarget()),
