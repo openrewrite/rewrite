@@ -790,6 +790,54 @@ class LockedScriptClasspathTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void versionOfSettingsPluginInProperties(boolean lockfileFirst) {
+        SourceSpecs lockfile = text(
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.google.code.gson:gson:2.10.1=classpath
+            org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:0.8.0=classpath
+            org.gradle.toolchains:foojay-resolver:0.8.0=classpath
+            empty=
+            """,
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.google.code.gson:gson:2.10.1=classpath
+            org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:0.9.0=classpath
+            org.gradle.toolchains:foojay-resolver:0.9.0=classpath
+            empty=
+            """,
+            spec -> spec.path("settings-gradle.lockfile").noTrim()
+          );
+        SourceSpecs version = properties(
+            "foojayVersion=0.8.0",
+            "foojayVersion=0.9.0",
+            spec -> spec.path("gradle.properties")
+          );
+        rewriteRun(
+          spec -> spec.recipe(new UpgradePluginVersion("org.gradle.toolchains.foojay-resolver-convention", "0.9.0", null)),
+          lockfileFirst ? lockfile : version,
+          settingsGradle(
+            """
+            buildscript {
+                dependencyLocking {
+                    lockAllConfigurations()
+                }
+            }
+            plugins {
+                id 'org.gradle.toolchains.foojay-resolver-convention' version "${foojayVersion}"
+            }
+            """
+          ),
+          lockfileFirst ? version : lockfile
+        );
+    }
+
     @Test
     void lockfileOfOtherScriptStays() {
         rewriteRun(

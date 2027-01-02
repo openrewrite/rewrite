@@ -238,7 +238,7 @@ public class DependencyPlan {
      * Whether the classpath of a build or settings script has a lockfile.
      */
     public boolean isClasspathLocked(Path script) {
-        return lockfiles.contains(classpathLockfileBeside(script));
+        return (projects.containsKey(script) || settingsScripts.contains(script)) && lockfiles.contains(classpathLockfileBeside(script));
     }
 
     /**
@@ -548,10 +548,8 @@ public class DependencyPlan {
      */
     public @Nullable RestOfBuild restOfBuildscript(ExecutionContext ctx) {
         Path script = editing;
-        if (script == null || !projects.containsKey(script) && !settingsScripts.contains(script)) {
-            return null;
-        }
-        return isClasspathLocked(script) ? new RestOfBuild(emptyMap(), lockfileBefore(classpathLockfileBeside(script), script, ctx)) : null;
+        return script != null && isClasspathLocked(script) ?
+                new RestOfBuild(emptyMap(), lockfileBefore(classpathLockfileBeside(script), script, ctx)) : null;
     }
 
     private Supplier<@Nullable Lockfile> lockfileBefore(Path path, Path script, ExecutionContext ctx) {
@@ -572,6 +570,7 @@ public class DependencyPlan {
         Lockfile known = lockfile.get();
         return () -> known;
     }
+
     /**
      * @return A lockfile, or a file of a build that can't be updated, as the recipe leaves it. Null if it can edit the file.
      */
