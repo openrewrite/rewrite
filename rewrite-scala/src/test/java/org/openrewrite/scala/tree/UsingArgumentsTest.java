@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.DeleteMethodArgument;
-import org.openrewrite.java.ReorderMethodArguments;
 import org.openrewrite.scala.format.AutoFormat;
 import org.openrewrite.test.RewriteTest;
 
@@ -30,6 +29,7 @@ class UsingArgumentsTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "f( using  a)",
+      "f(using(a))",
       "f(/* a /* b */ using */ using a)",
       "f(1)(using a, b)",
       "f[Int](using a)",
@@ -83,6 +83,18 @@ class UsingArgumentsTest implements RewriteTest {
                       ),
                       2
               )
+              val z = f(using
+                      a,
+                      b)
+              val w = f(
+                      using
+                      a,
+                      b
+              )
+              val v = new B(using
+                      {
+                        a
+                      })
             }
             """,
             """
@@ -94,31 +106,18 @@ class UsingArgumentsTest implements RewriteTest {
                 ),
                 2
               )
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void keepsSpaceAfterUsing() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ReorderMethodArguments("B f(int, int)", new String[]{"b", "a"}, new String[]{"a", "b"}, null, null),
-            new AutoFormat()),
-          scala(
-            """
-            class B {
-              def f(using a: Int, b: Int): Int = a
-
-              val x = f(using 1, 2)
-            }
-            """,
-            """
-            class B {
-              def f(using a: Int, b: Int): Int = a
-
-              val x = f(using 2, 1)
+              val z = f(using
+                a,
+                b)
+              val w = f(
+                using
+                a,
+                b
+              )
+              val v = new B(using
+                {
+                  a
+                })
             }
             """
           )

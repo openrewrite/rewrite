@@ -24,19 +24,16 @@ import org.openrewrite.marker.Marker;
 import java.util.UUID;
 
 /**
- * Marks an argument list that opens with {@code using}, as in {@code sorted(using ord)}.
- * <p>
- * {@code prefix} is the space between the {@code (} and the keyword. {@code suffix} is the space after the keyword,
- * which is kept apart from the first argument's prefix so that replacing that argument can't join it to the keyword.
+ * Marks an argument list that opens with {@code using}, as in {@code sorted(using ord)}. {@code prefix} is the
+ * space between the {@code (} and the keyword. The space after the keyword is the first argument's prefix.
  */
 @Value
 @With
 public class UsingArguments implements Marker {
     UUID id;
     Space prefix;
-    Space suffix;
 
-    public static UsingArguments create(Space prefix, Space suffix) {
-        return new UsingArguments(Tree.randomId(), prefix, suffix);
+    public static UsingArguments create(Space prefix) {
+        return new UsingArguments(Tree.randomId(), prefix);
     }
 }

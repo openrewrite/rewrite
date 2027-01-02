@@ -98,7 +98,6 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             p.append(before);
             visitSpace(using.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p);
             p.append("using");
-            visitSpace(using.getSuffix(), Space.Location.LANGUAGE_EXTENSION, p);
             visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
             p.append(after);
         } else {

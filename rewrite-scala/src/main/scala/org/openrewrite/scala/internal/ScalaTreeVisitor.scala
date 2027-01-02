@@ -9493,10 +9493,7 @@ class ScalaTreeVisitor(
       val keyword = indexOfNextNonWhitespace(cursor)
       val prefix = ScalaSpace.format(source, cursor, keyword)
       cursor = keyword + "using".length
-      val argument = indexOfNextNonWhitespace(cursor)
-      val suffix = ScalaSpace.format(source, cursor, argument)
-      cursor = argument
-      Markers.build(Collections.singletonList(UsingArguments.create(prefix, suffix)))
+      Markers.build(Collections.singletonList(UsingArguments.create(prefix)))
     }
 
   /**

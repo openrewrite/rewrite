@@ -388,13 +388,12 @@ public class SpacesVisitor<P> extends ScalaIsoVisitor<P> {
         int lastIndex = elements.size() - 1;
         UsingArguments using = container.getMarkers().findFirst(UsingArguments.class).orElse(null);
         if (using != null) {
-            container = container.withMarkers(container.getMarkers().setByType(
-                    using.withPrefix(space(using.getPrefix(), within)).withSuffix(space(using.getSuffix(), true))));
+            container = container.withMarkers(container.getMarkers().setByType(using.withPrefix(space(using.getPrefix(), within))));
         }
         return container.getPadding().withElements(ListUtils.map(elements, (i, e) -> {
             JRightPadded<T> r = e;
             if (i == 0 && !startsParameterClause(r.getElement())) {
-                r = r.withElement(spaceBefore(r.getElement(), within && using == null));
+                r = r.withElement(spaceBefore(r.getElement(), within || using != null));
             }
             if (i == lastIndex && !r.getMarkers().findFirst(TrailingComma.class).isPresent()) {
                 r = r.withAfter(space(r.getAfter(), within));

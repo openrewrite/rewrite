@@ -271,10 +271,8 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
         }
         int indent = anchor(getCursor()) + style.getContinuationIndent();
         UsingArguments using = c.getMarkers().findFirst(UsingArguments.class).orElse(null);
-        if (using != null && (hasLineBreak(using.getPrefix()) || hasLineBreak(using.getSuffix()))) {
-            c = c.withMarkers(c.getMarkers().setByType(using
-                    .withPrefix(indentTo(using.getPrefix(), indent, indent))
-                    .withSuffix(indentTo(using.getSuffix(), indent, indent))));
+        if (using != null && hasLineBreak(using.getPrefix())) {
+            c = c.withMarkers(c.getMarkers().setByType(using.withPrefix(indentTo(using.getPrefix(), indent, indent))));
         }
         if (!hasLineBreak(c.getBefore())) {
             return c;
@@ -282,15 +280,16 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
         return c.withBefore(indentTo(c.getBefore(), indent, indent));
     }
 
-    /** Whether {@code element} is the first argument after a {@code using} that has a line break before or after it. */
+    /** Whether {@code element} is an argument that shares its line with the {@code using} that starts that line. */
     private static boolean startsUsingLine(Object parentValue, JRightPadded<?> element) {
         if (!(parentValue instanceof JContainer)) {
             return false;
         }
         JContainer<?> container = (JContainer<?>) parentValue;
         return container.getPadding().getElements().get(0) == element &&
+               !hasLineBreak(((J) element.getElement()).getPrefix()) &&
                container.getMarkers().findFirst(UsingArguments.class)
-                       .filter(using -> hasLineBreak(using.getPrefix()) || hasLineBreak(using.getSuffix()))
+                       .filter(using -> hasLineBreak(using.getPrefix()))
                        .isPresent();
     }
 
@@ -343,7 +342,8 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
             return false;
         }
         return parentTree instanceof J.ClassDeclaration ||
-               parentTree instanceof J.NewClass ||
+               // A block can also be an argument of the constructor
+               parentTree instanceof J.NewClass && ((J.NewClass) parentTree).getBody() == block ||
                parentTree instanceof J.If ||
                parentTree instanceof J.If.Else ||
                parentTree instanceof J.WhileLoop ||
