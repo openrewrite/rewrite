@@ -645,7 +645,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                     boolean omit = bodyBlock.getMarkers().findFirst(
                             org.openrewrite.scala.marker.OmitBraces.class).isPresent();
                     if (omit && bodyBlock.getStatements().size() == 1) {
-                        beforeSyntax(bodyBlock.getPrefix(), bodyBlock.getMarkers(), null, p);
+                        beforeSyntax(bodyBlock, Space.Location.BLOCK_PREFIX, p);
                         visit(bodyBlock.getStatements().get(0), p);
                         afterSyntax(bodyBlock, p);
                     } else {

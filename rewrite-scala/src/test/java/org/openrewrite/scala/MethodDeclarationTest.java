@@ -827,6 +827,37 @@ class MethodDeclarationTest implements RewriteTest {
     }
 
     @Test
+    void noSpaceBeforeEqualsOfBlockBody() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def a(s: Int)= { s }
+              def b(s: Int)(t: Int)= { s }
+              def c(): Unit=
+              { println("c") }
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void auxiliaryConstructorWithCurriedParameters() {
+        rewriteRun(
+          scala(
+            """
+            class A(i: Int, s: String) {
+              def this(i: Int)(implicit s: String) = this(i, s)
+              def this(s: String)(i: Int) =
+                /* c */ this(i, s)
+            }
+            """
+          )
+        );
+    }
+
+    @Test
     void auxiliaryConstructorWithExpressionBody() {
         rewriteRun(
           scala(
