@@ -310,7 +310,6 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
     }
 
     /**
-    /**
      * A type of the file's own package needs no import, but an import of another type, or a type, variable or type
      * parameter in scope, can hide its simple name.
      */
