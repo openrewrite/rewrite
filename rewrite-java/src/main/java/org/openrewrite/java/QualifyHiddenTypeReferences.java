@@ -23,12 +23,14 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.openrewrite.java.ShortenFullyQualifiedTypeReferences.isJavaLangTypeHidden;
 import static org.openrewrite.java.ShortenFullyQualifiedTypeReferences.isTypeQualifierInExpression;
 import static org.openrewrite.java.ShortenFullyQualifiedTypeReferences.isTypeReferenceSafeToShorten;
 
 /**
  * Writes the full name of a type where its simple name means something else. That is so where a class around the
- * reference declares or inherits a type of that name, or where a variable of that name comes before the type.
+ * reference declares or inherits a type of that name, or where a variable of that name comes before the type. A type of
+ * {@code java.lang} is also hidden by a class of the same package.
  */
 public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
     private static final Pattern TYPE_IMPORT = Pattern.compile("import\\s+((?:\\w+\\.)+(\\w+))\\s*;\\s*");
@@ -64,7 +66,8 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
         // A name without a package has no longer form, and neither has a local class
         if (name.indexOf('.') < 0 || !name.startsWith(identifier.getSimpleName(), simpleName) ||
             name.length() != simpleName + identifier.getSimpleName().length() ||
-            isTypeReferenceSafeToShorten(getCursor(), identifier.getSimpleName(), type) ||
+            isTypeReferenceSafeToShorten(getCursor(), identifier.getSimpleName(), type) &&
+            !(name.equals("java.lang." + identifier.getSimpleName()) && isJavaLangTypeHidden(getCursor(), identifier.getSimpleName())) ||
             isImported(identifier.getSimpleName(), name)) {
             return super.visitIdentifier(identifier, p);
         }
