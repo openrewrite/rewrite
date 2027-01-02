@@ -17,6 +17,7 @@ package org.openrewrite.marketplace;
 
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
+import org.openrewrite.internal.ToBeRemoved;
 
 import java.util.BitSet;
 import java.util.List;
@@ -25,6 +26,9 @@ import java.util.function.Consumer;
 
 import static java.util.stream.Collectors.toList;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 @RequiredArgsConstructor
 public class RecipeMarketplacePrinter {
     private final Options options;

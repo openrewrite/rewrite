@@ -15,5 +15,10 @@
  */
 package org.openrewrite.protobuf.tree;
 
+import org.openrewrite.internal.ToBeRemoved;
+
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 public interface TopLevelDefinition extends Proto {
 }

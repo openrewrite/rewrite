@@ -15,9 +15,15 @@
  */
 package org.openrewrite.scala;
 
+import org.openrewrite.internal.ToBeRemoved;
+
 /**
  * Exception thrown when parsing Scala source code fails.
+ *
+ * @deprecated Nothing in OpenRewrite uses this.
  */
+@Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 public class ScalaParsingException extends RuntimeException {
     public ScalaParsingException(String message) {
         super(message);

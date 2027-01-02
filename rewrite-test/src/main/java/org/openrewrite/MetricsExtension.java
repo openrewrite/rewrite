@@ -21,10 +21,14 @@ import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
 import org.junit.jupiter.api.extension.BeforeTestExecutionCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.openrewrite.internal.LoggingMeterRegistry;
+import org.openrewrite.internal.ToBeRemoved;
 
 import static org.junit.jupiter.api.extension.ExtensionContext.Namespace;
 import static org.junit.jupiter.api.extension.ExtensionContext.Store;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 public class MetricsExtension implements BeforeTestExecutionCallback, AfterTestExecutionCallback {
     private static final String METER_REGISTRY = "loggingMeterRegistry";
 

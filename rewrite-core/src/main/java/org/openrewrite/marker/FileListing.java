@@ -18,11 +18,15 @@ package org.openrewrite.marker;
 import lombok.Value;
 import lombok.With;
 import org.openrewrite.Heavyweight;
+import org.openrewrite.internal.ToBeRemoved;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
+/// @deprecated Nothing in OpenRewrite uses this, but stored LSTs may still contain it.
+@Deprecated
+@ToBeRemoved(after = "2027-07-02", reason = "Unused, but check whether stored LSTs still contain it")
 @Value
 @With
 public class FileListing implements Marker, Heavyweight {

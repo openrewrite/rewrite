@@ -16,12 +16,17 @@
 package org.openrewrite.gradle.attributes;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.maven.attributes.Attribute;
 
 /**
  * Attribute to be used on variants containing the output <a href="https://docs.gradle.org/current/javadoc/org/gradle/api/attributes/VerificationType.html">verification checks</a> verification checks (Test data, Jacoco results, etc) which specify the type of verification data.
  * This attribute is usually found on variants that have the Category attribute valued at Category.VERIFICATION.
+ *
+ * @deprecated Nothing in OpenRewrite uses this.
  */
+@Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 public enum VerificationType implements Attribute {
     /**
      * Binary test coverage data gathered by JaCoCo
