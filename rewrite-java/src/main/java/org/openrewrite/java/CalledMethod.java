@@ -117,6 +117,21 @@ final class CalledMethod {
         return true;
     }
 
+    /**
+     * Whether each parameter of {@code method} is a subtype of the one of {@code other}, so that javac prefers
+     * {@code method} where both take the arguments.
+     */
+    static boolean isAsSpecific(JavaType.Method method, JavaType.Method other) {
+        List<JavaType> types = method.getParameterTypes();
+        List<JavaType> others = other.getParameterTypes();
+        for (int i = 0; i < types.size(); i++) {
+            if (!mayTake(others.get(i), types.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean mayTakeBoxed(JavaType parameter, JavaType argument) {
         if (argument == JavaType.Primitive.Null) {
             return !(parameter instanceof JavaType.Primitive) || parameter == JavaType.Primitive.String;
