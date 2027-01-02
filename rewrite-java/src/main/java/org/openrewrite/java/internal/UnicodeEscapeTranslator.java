@@ -46,6 +46,11 @@ public class UnicodeEscapeTranslator {
      */
     private final int @Nullable [] positions;
 
+    /**
+     * The characters of the source that are escapes in the original, in order.
+     */
+    private final NavigableSet<Integer> escapes = new TreeSet<>();
+
     private UnicodeEscapeTranslator(String original) {
         this.original = original;
         Lexer lexer = original.contains("\\u") ? new Lexer(original) : null;
@@ -55,6 +60,11 @@ public class UnicodeEscapeTranslator {
         } else {
             this.source = lexer.translated.toString();
             this.positions = Arrays.copyOf(lexer.translatedPositions, source.length() + 1);
+            for (int i = 0; i < source.length(); i++) {
+                if (positions[i + 1] - positions[i] > 1) {
+                    escapes.add(i);
+                }
+            }
         }
     }
 
@@ -92,9 +102,9 @@ public class UnicodeEscapeTranslator {
             return cu;
         }
         Map<UUID, String> texts = new HashMap<>();
+        NavigableSet<Integer> left = new TreeSet<>(escapes);
         PrintOutputCapture<Integer> printed = new PrintOutputCapture<>(0);
         new JavaPrinter<Integer>() {
-
             @Override
             public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<Integer> p) {
                 int start = p.out.length();
@@ -102,16 +112,14 @@ public class UnicodeEscapeTranslator {
                 int end = p.out.length();
                 // Elements within this one have taken their escapes already
                 if (tree != null && end <= source.length()) {
-                    for (int i = nextEscape(start); i < end; i = nextEscape(i + 1)) {
-                        if (taken.add(i)) {
-                            texts.put(tree.getId(), original.substring(positions[start], positions[end]));
-                        }
+                    Set<Integer> own = left.subSet(start, end);
+                    if (!own.isEmpty()) {
+                        own.clear();
+                        texts.put(tree.getId(), original.substring(positions[start], positions[end]));
                     }
                 }
                 return j;
             }
-
-            private final Set<Integer> taken = new HashSet<>();
         }.visit(cu, printed);
         if (!source.equals(printed.getOut())) {
             return cu;
@@ -123,14 +131,6 @@ public class UnicodeEscapeTranslator {
                 return text == null ? tree : tree.withMarkers(tree.getMarkers().add(new UnicodeEscapes(randomId(), text)));
             }
         }.visitNonNull(cu, 0);
-    }
-
-    private int nextEscape(int from) {
-        int i = from;
-        while (i < source.length() && positions[i + 1] - positions[i] == 1) {
-            i++;
-        }
-        return i;
     }
 
     /**
@@ -178,7 +178,7 @@ public class UnicodeEscapeTranslator {
         int[] b = tokens(printed.source, printedFrom, printedTo);
         int n = a.length - 1;
         int m = b.length - 1;
-        if (nextEscape(from) >= to || (long) n * m > MAX_COMPARISONS) {
+        if (escapes.subSet(from, to).isEmpty() || (long) n * m > MAX_COMPARISONS) {
             return escapeOtherCharacters(printed.original.substring(printed.position(printedFrom), printed.position(printedTo)));
         }
         int[][] common = new int[n + 1][m + 1];
@@ -232,7 +232,7 @@ public class UnicodeEscapeTranslator {
      * The encoding of the file may not have the characters beyond ASCII that it writes as escapes.
      */
     private String escapeOtherCharacters(String changed) {
-        for (int i = nextEscape(0); i < source.length(); i = nextEscape(i + 1)) {
+        for (int i : escapes) {
             if (source.charAt(i) > 127) {
                 changed = changed.replace(source.substring(i, i + 1), original.substring(positions[i], positions[i + 1]));
             }
