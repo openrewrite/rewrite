@@ -66,6 +66,26 @@ class AddLicenseHeaderTest implements RewriteTest {
     }
 
     @Test
+    void textThatWouldEndTheComment() {
+        rewriteRun(
+          spec -> spec.recipe(new AddLicenseHeader("See licenses/**/*.txt or C:\\users\\\\u or \\u002a\\u002f or **/")),
+          java(
+            """
+              class Test {
+              }
+              """,
+            """
+              /*
+               * See licenses/** /*.txt or C:\\\\users\\\\u or \\\\u002a\\\\u002f or ** /
+               */
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void dontChangeExistingHeader() {
         rewriteRun(
           java(
