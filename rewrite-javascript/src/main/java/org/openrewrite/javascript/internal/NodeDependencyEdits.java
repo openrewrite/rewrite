@@ -170,6 +170,34 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     /**
+     * The rows of a recipe that edits several packages, each declined edit named after its own.
+     */
+    public static Rows rowsOfEachPackage(NodeLockRegenerationFailures failures, NodeDependencyEditsDeclined declines) {
+        Rows rows = rows(failures, declines, null);
+        return new Rows() {
+            @Override
+            public void failure(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
+                rows.failure(ctx, packageJson, failure);
+            }
+
+            @Override
+            public void failureAtEndOfRun(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
+                rows.failureAtEndOfRun(ctx, packageJson, failure);
+            }
+
+            @Override
+            public void declined(ExecutionContext ctx, Path path, String reason) {
+                rows.declined(ctx, path, reason);
+            }
+
+            @Override
+            public void declined(ExecutionContext ctx, Path path, String packageName, String reason) {
+                declines.insertRow(ctx, new NodeDependencyEditsDeclined.Row(path.toString(), packageName, reason));
+            }
+        };
+    }
+
+    /**
      * Note what a dependency recipe's scan reads from {@code sf}.
      */
     public void scan(SourceFile sf) {
@@ -898,7 +926,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     if (!decision.edits()) {
                         continue;
                     }
-                    ManagedFile file = decision.fileEdits.isEmpty() ? null : managedOf(decision.path);
+                    ManagedFile file = decision.needsFileEdits() ? managedOf(decision.path) : null;
                     if (!lock.equals(NodeDependencyScan.lockFor(scan, decision.path)) &&
                         (file == null || !regeneration.readFiles.contains(file.path))) {
                         continue;
@@ -1388,6 +1416,13 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
 
         void declined(ExecutionContext ctx, Path path, String reason);
+
+        /**
+         * As {@link #declined(ExecutionContext, Path, String)}, for an edit of {@code packageName}.
+         */
+        default void declined(ExecutionContext ctx, Path path, String packageName, String reason) {
+            declined(ctx, path, reason);
+        }
     }
 
     /**
@@ -1414,7 +1449,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         private final List<UnaryOperator<NodeCatalogs>> fileEdits = new ArrayList<>();
         private final Set<String> warnings = new LinkedHashSet<>();
         private @Nullable String description;
+        private @Nullable String unmade;
         private boolean withdrawn;
+        private boolean allOrNothing;
+        private boolean reliesOnFileEdits;
 
         private Decision(NodeDependencyEdits acc, Path path, Json.@Nullable Document manifest, String text,
                          @Nullable String base, NodeDependencyScan.Manifest revision) {
@@ -1566,6 +1604,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 fileEdits.add(op);
                 file.append(op, edited);
                 acc.version++;
+            } else if (edit.apply(file.base()) != file.base()) {
+                reliesOnFileEdits = true;
             }
             return true;
         }
@@ -1581,8 +1621,40 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
          * Record an edit not made, or not made as asked, and why, once a cycle.
          */
         public void decline(ExecutionContext ctx, String reason) {
+            decline(ctx, null, reason);
+        }
+
+        /**
+         * As {@link #decline(ExecutionContext, String)}, for an edit of {@code packageName}.
+         */
+        public void decline(ExecutionContext ctx, @Nullable String packageName, String reason) {
+            unmade(reason);
             if (acc.inserted.add(Collections.singletonList(path + "\n" + reason))) {
-                acc.rows.declined(ctx, path, reason);
+                if (packageName == null) {
+                    acc.rows.declined(ctx, path, reason);
+                } else {
+                    acc.rows.declined(ctx, path, packageName, reason);
+                }
+            }
+        }
+
+        /**
+         * Note, for {@link #editAllOrNothing()}, that an edit asked for cannot be made, and why.
+         */
+        public void unmade(String reason) {
+            unmade = unmade == null ? reason : unmade;
+        }
+
+        /**
+         * Make the edits decided so far together or not at all: undo them, with a warning, when one of those asked for
+         * cannot be made, and when an edit of a shared file they rely on is undone.
+         */
+        public void editAllOrNothing() {
+            allOrNothing = true;
+            if (unmade != null && edits()) {
+                editNothing();
+                acc.version++;
+                warn("dependency edits were not made, as one of them cannot be: " + unmade);
             }
         }
 
@@ -1611,6 +1683,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
         private boolean edits() {
             return manifestEdit != null || !fileEdits.isEmpty();
+        }
+
+        // whether undoing the edits of its package-manager file undoes the decision
+        private boolean needsFileEdits() {
+            return !fileEdits.isEmpty() || allOrNothing && reliesOnFileEdits;
         }
 
         // the edits undone, as when they cannot be made

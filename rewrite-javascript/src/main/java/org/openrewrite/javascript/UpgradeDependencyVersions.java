@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.javascript.internal.NodeDependencyEdit;
 import org.openrewrite.javascript.internal.NodeDependencyEdits;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeDependencyProtocolsSkipped;
@@ -34,7 +35,7 @@ import java.util.Map;
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdits> {
+public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdits> implements NodeDependencyEdit {
 
     transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
     transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
@@ -124,7 +125,7 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
 
     // Intersection of the * and ? glob languages used by PackageJsonHelper.compileGlobPattern.
     // Each reachable pair is a position in the two patterns after consuming the same package-name prefix.
-    private static boolean patternsOverlap(String left, String right) {
+    static boolean patternsOverlap(String left, String right) {
         boolean[][] reachable = new boolean[left.length() + 1][right.length() + 1];
         reachable[0][0] = true;
         for (int i = 0; i <= left.length(); i++) {
@@ -189,7 +190,8 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
         return acc.decideAll(ctx, this::decide);
     }
 
-    private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
+    @Override
+    public void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         if (!decision.declaresAMatch(onlyIfDeclaring)) {
             return;
         }
@@ -197,6 +199,16 @@ public class UpgradeDependencyVersions extends ScanningRecipe<NodeDependencyEdit
             new UpgradeDependencyVersion(null, entry.getKey(), entry.getValue())
                     .decide(decision, ctx, protocolsSkipped);
         }
+    }
+
+    @Override
+    public Collection<String> editedPackages() {
+        return versions.keySet();
+    }
+
+    @Override
+    public @Nullable Boolean reconcilesNpmPeerDependencies() {
+        return reconcileNpmPeerDependencies;
     }
 
     @Override

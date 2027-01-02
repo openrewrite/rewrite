@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.javascript.internal.LockFileRegeneration;
 import org.openrewrite.javascript.internal.NodeCatalogs;
+import org.openrewrite.javascript.internal.NodeDependencyEdit;
 import org.openrewrite.javascript.internal.NodeDependencyEdits;
 import org.openrewrite.javascript.internal.NodeDependencyScan;
 import org.openrewrite.javascript.internal.PackageJsonHelper;
@@ -41,12 +42,13 @@ import java.util.Map;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.emptyMap;
+import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
+public class AddDependency extends ScanningRecipe<NodeDependencyEdits> implements NodeDependencyEdit {
 
     transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
     transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
@@ -171,7 +173,8 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
         return acc.decideAll(ctx, this::decide);
     }
 
-    private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
+    @Override
+    public void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         Json.Document pkg = decision.getManifest();
         if (!matchesAdd(pkg) || !decision.declaresAMatch(onlyIfDeclaring) || !resolvesAll(decision)) {
             return;
@@ -265,9 +268,9 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
         return PnpmRelease.of(rules, PackageJsonHelper.printed(decision.getManifest()), null);
     }
 
-    private static void declined(NodeDependencyEdits.Decision decision, ExecutionContext ctx, String why) {
+    private void declined(NodeDependencyEdits.Decision decision, ExecutionContext ctx, String why) {
         decision.warn(why);
-        decision.decline(ctx, why);
+        decision.decline(ctx, packageName, why);
     }
 
     private boolean resolvesAll(NodeDependencyEdits.Decision decision) {
@@ -326,6 +329,11 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
             }
         }
         return true;
+    }
+
+    @Override
+    public Collection<String> editedPackages() {
+        return singletonList(packageName);
     }
 
     @Override

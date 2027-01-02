@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import {Recipe} from "../../recipe";
-import {prepareJavaRecipe} from "../../rpc/java-recipe";
+import {type DelegatingRecipe, prepareJavaRecipe} from "../../rpc/java-recipe";
 
 /**
  * Scope of an npm dependency entry. Maps to the keys in `package.json` that
@@ -101,6 +101,53 @@ export interface UpgradeDependencyVersionsOptions {
  */
 export function upgradeDependencyVersions(options: UpgradeDependencyVersionsOptions): Promise<Recipe> {
     return prepareJavaRecipe("org.openrewrite.javascript.UpgradeDependencyVersions", options);
+}
+
+export interface EditDependenciesTogetherOptions {
+    /**
+     * Verify the edited manifest before recovering from stale npm lock peer conflicts. Defaults to false. Applies to the
+     * whole edit, so one of the edits may repeat this value but not contradict it.
+     */
+    reconcileNpmPeerDependencies?: boolean;
+    /**
+     * Edit only a `package.json` that declared a package matching one of these globs before the cycle's edits. Applies to
+     * every edit, besides the edit's own conditions.
+     */
+    onlyIfDeclaring?: string[];
+}
+
+/**
+ * Apply several dependency recipes as one edit of each `package.json`: when the package manager rejects the result, or
+ * one of them cannot make its edit, none of the edits are made. A catalog entry shared by several `package.json` files
+ * can still change for one whose own edits were not made, when the edits of another are. Takes what `addDependency`,
+ * `changeDependency`, `removeDependency` (without `unlessImporting`), `upgradeDependencyVersion` and
+ * `upgradeDependencyVersions` return, no two for the same package:
+ *
+ * ```ts
+ * await editDependenciesTogether([
+ *     await upgradeDependencyVersions({versions: {"@angular/core": "8.x"}}),
+ *     await removeDependency({packageName: "@angular/http"}),
+ * ], {reconcileNpmPeerDependencies: true, onlyIfDeclaring: ["@angular/core"]})
+ * ```
+ *
+ * Delegates to `org.openrewrite.javascript.EditDependenciesTogether` via RPC.
+ */
+export async function editDependenciesTogether(
+    edits: Recipe[],
+    options: EditDependenciesTogetherOptions = {},
+): Promise<Recipe> {
+    return prepareJavaRecipe("org.openrewrite.javascript.EditDependenciesTogether", {
+        edits: edits.map(edit => {
+            // Duck-typed, since a recipe package may have loaded its own copy of DelegatingRecipe.
+            const {javaRecipeName, delegatesToOptions} = edit as Partial<DelegatingRecipe>;
+            if (typeof javaRecipeName !== "string") {
+                throw new Error(`Recipe "${edit.name}" does not delegate to a Java dependency recipe, so it cannot be ` +
+                    "edited together with other dependencies.");
+            }
+            return {recipe: javaRecipeName, options: delegatesToOptions ?? {}};
+        }),
+        ...options,
+    });
 }
 
 export interface ChangeDependencyOptions {
