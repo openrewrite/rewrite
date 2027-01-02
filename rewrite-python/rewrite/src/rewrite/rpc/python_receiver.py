@@ -851,7 +851,7 @@ class PythonRpcReceiver:
 # Register marker codecs
 def _register_marker_codecs():
     """Register receive and send codecs for Java marker types."""
-    from rewrite.java.markers import Semicolon, TrailingComma, OmitParentheses
+    from rewrite.java.markers import DimensionAnnotations, Semicolon, TrailingComma, OmitParentheses
     from rewrite.java.support_types import Space
     from rewrite.rpc.receive_queue import register_codec_with_both_names
     from rewrite.rpc.send_queue import RpcSendQueue
@@ -881,6 +881,13 @@ def _register_marker_codecs():
             return omit_paren
         return omit_paren.replace(id=new_id)
 
+    def _receive_dimension_annotations(dimension: DimensionAnnotations, q: RpcReceiveQueue) -> DimensionAnnotations:
+        new_id = q.receive_defined(dimension.id)
+        new_annotations = q.receive_list(dimension.annotations)
+        if new_id is dimension.id and new_annotations is dimension.annotations:
+            return dimension
+        return DimensionAnnotations(new_id, new_annotations or [])
+
     # Send codecs
     def _send_semicolon(marker: Semicolon, q: RpcSendQueue) -> None:
         q.get_and_send(marker, lambda x: id_to_str(x._id))
@@ -888,6 +895,12 @@ def _register_marker_codecs():
     def _send_trailing_comma(marker: TrailingComma, q: RpcSendQueue) -> None:
         q.get_and_send(marker, lambda x: id_to_str(x._id))
         _get_sender()._send_space(marker, lambda x: x.suffix, q)
+
+    def _send_dimension_annotations(marker: DimensionAnnotations, q: RpcSendQueue) -> None:
+        q.get_and_send(marker, lambda x: id_to_str(x._id))
+        q.get_and_send_list(marker, lambda x: x.annotations,
+                            lambda a: id_to_str(a._id),
+                            lambda a: _get_sender()._visit(a, q))
 
     def _send_omit_parentheses(marker: OmitParentheses, q: RpcSendQueue) -> None:
         q.get_and_send(marker, lambda x: id_to_str(x._id))
@@ -907,6 +920,13 @@ def _register_marker_codecs():
         _receive_trailing_comma,
         lambda: TrailingComma(random_id(), Space.EMPTY),
         _send_trailing_comma
+    )
+    register_codec_with_both_names(
+        'org.openrewrite.java.marker.DimensionAnnotations',
+        DimensionAnnotations,
+        _receive_dimension_annotations,
+        lambda: DimensionAnnotations(random_id(), []),
+        _send_dimension_annotations
     )
     register_codec_with_both_names(
         'org.openrewrite.java.marker.OmitParentheses',

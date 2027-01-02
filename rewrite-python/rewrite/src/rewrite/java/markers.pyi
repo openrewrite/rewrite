@@ -9,6 +9,7 @@ import weakref
 
 from rewrite import Marker
 from rewrite.java.support_types import Space as Space
+from rewrite.java.tree import Annotation
 
 @dataclass(frozen=True)
 class Semicolon(Marker):
@@ -23,6 +24,15 @@ class TrailingComma(Marker):
 
     @property
     def suffix(self) -> Space: ...
+
+@dataclass(frozen=True)
+class DimensionAnnotations(Marker):
+    _id: int | UUID
+    _annotations: list[Annotation]
+
+
+    @property
+    def annotations(self) -> list[Annotation]: ...
 
 @dataclass(frozen=True)
 class OmitParentheses(Marker):

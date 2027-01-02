@@ -99,6 +99,15 @@ type RecipesThatMadeChanges struct {
 
 func (m RecipesThatMadeChanges) ID() uuid.UUID { return m.Ident }
 
+// DimensionAnnotations holds the annotations in front of an array's brackets that aren't part of
+// a type, as in `new int @A [2]` in Java. Go holds them without interpreting them.
+type DimensionAnnotations struct {
+	Ident       uuid.UUID
+	Annotations []*Annotation
+}
+
+func (m DimensionAnnotations) ID() uuid.UUID { return m.Ident }
+
 func FindMarker[T any](markers Markers) *T {
 	for _, m := range markers.Entries() {
 		if t, ok := m.(T); ok {

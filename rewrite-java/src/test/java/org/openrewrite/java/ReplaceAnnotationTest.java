@@ -52,6 +52,83 @@ class ReplaceAnnotationTest implements RewriteTest {
     }
 
     @Test
+    void onTypesAndBrackets() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceAnnotation("@p.Old(\"q\")", "@java.lang.SuppressWarnings(\"r\")", null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package p;
+                import java.lang.annotation.*;
+                @Target({ElementType.FIELD, ElementType.TYPE_USE})
+                public @interface Old {
+                    String value();
+                }
+                """
+            )),
+          java(
+            """
+              import p.Old;
+
+              import java.util.List;
+              import java.util.function.Function;
+
+              class Test extends @Old("q") Object {
+                  Object o = new int @Old("q") [2] @Old("q") [];
+                  int a @Old("q") [];
+                  int @Old("q") [] b;
+                  List<@Old("q") String> c;
+                  Function<Object, Object> f = x -> {
+                      int y @Old("q") [] = new int @Old("q") [1];
+                      return y;
+                  };
+                  Object g = new Object() {
+                      int z @Old("q") [];
+                  };
+                  @Old("q") int h;
+
+                  int m(int p @Old("q") []) @Old("q") [] {
+                      final int i = 1;
+                      if (i > 0) {
+                          int j @Old("q") [];
+                          return new int @Old("q") [i];
+                      }
+                      return (int @Old("q") []) new @Old("q") Object();
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.function.Function;
+
+              class Test extends @SuppressWarnings("r") Object {
+                  Object o = new int @SuppressWarnings("r") [2] @SuppressWarnings("r") [];
+                  int a @SuppressWarnings("r") [];
+                  int @SuppressWarnings("r") [] b;
+                  List<@SuppressWarnings("r") String> c;
+                  Function<Object, Object> f = x -> {
+                      int y @SuppressWarnings("r") [] = new int @SuppressWarnings("r") [1];
+                      return y;
+                  };
+                  Object g = new Object() {
+                      int z @SuppressWarnings("r") [];
+                  };
+                  @SuppressWarnings("r") int h;
+
+                  int m(int p @SuppressWarnings("r") []) @SuppressWarnings("r") [] {
+                      final int i = 1;
+                      if (i > 0) {
+                          int j @SuppressWarnings("r") [];
+                          return new int @SuppressWarnings("r") [i];
+                      }
+                      return (int @SuppressWarnings("r") []) new @SuppressWarnings("r") Object();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void matchNoPrams() {
         rewriteRun(
           spec -> spec.recipe(new ReplaceAnnotation("@org.jetbrains.annotations.NotNull", "@lombok.NonNull", null)),

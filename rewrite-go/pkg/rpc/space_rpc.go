@@ -209,6 +209,8 @@ func sendMarkerCodecFields(v any, q *SendQueue) {
 		q.GetAndSend(m, func(x any) any { return emptyAsNil(x.(java.Markup).Detail) }, nil)
 	case java.RecipesThatMadeChanges:
 		sendRecipesThatMadeChanges(m, q)
+	case java.DimensionAnnotations:
+		sendDimensionAnnotations(m, q)
 	case golang.GroupedImport:
 		// GroupedImport.rpcSend sends: id (UUID string), before Space
 		q.GetAndSend(m, func(x any) any { return x.(golang.GroupedImport).Ident.String() }, nil)
@@ -398,6 +400,8 @@ func receiveMarkersCodec(q *ReceiveQueue, before java.Markers) java.Markers {
 			return m
 		case java.RecipesThatMadeChanges:
 			return receiveRecipesThatMadeChanges(m, q)
+		case java.DimensionAnnotations:
+			return receiveDimensionAnnotations(m, q)
 		case golang.GroupedImport:
 			// GroupedImport.rpcSend sends: id (UUID string), before Space
 			idStr := receiveScalar[string](q, m.Ident.String())

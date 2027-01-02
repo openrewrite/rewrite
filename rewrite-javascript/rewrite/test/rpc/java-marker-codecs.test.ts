@@ -30,7 +30,7 @@ import {
     sourceFileCache,
     StyleKind
 } from "../../src/javascript";
-import {Marker, marker, MarkersKind} from "../../src/markers";
+import {emptyMarkers, Marker, marker, MarkersKind} from "../../src/markers";
 import {randomId} from "../../src/uuid";
 import {omitColon, tagBeforeAnchor, Yaml} from "../../src/yaml";
 
@@ -81,6 +81,24 @@ const samples: { [kind: string]: () => Marker } = {
     [MarkersKind.RpcMarker]: () => marker(randomId(), {tool: "example", version: 1}),
     [J.Markers.Semicolon]: () => ({kind: J.Markers.Semicolon, id: randomId()}),
     [J.Markers.TrailingComma]: () => ({kind: J.Markers.TrailingComma, id: randomId(), suffix: emptySpace} as Marker),
+    [J.Markers.DimensionAnnotations]: () => ({
+        kind: J.Markers.DimensionAnnotations,
+        id: randomId(),
+        annotations: [{
+            kind: J.Kind.Annotation,
+            id: randomId(),
+            prefix: emptySpace,
+            markers: emptyMarkers,
+            annotationType: {
+                kind: J.Kind.Identifier,
+                id: randomId(),
+                prefix: emptySpace,
+                markers: emptyMarkers,
+                annotations: [],
+                simpleName: "A"
+            }
+        }]
+    } as Marker),
     [J.Markers.OmitParentheses]: () => ({kind: J.Markers.OmitParentheses, id: randomId()}),
     [JS.Markers.Generator]: () => ({kind: JS.Markers.Generator, id: randomId(), prefix: emptySpace} as Marker),
     [JS.Markers.Optional]: () => ({kind: JS.Markers.Optional, id: randomId(), prefix: emptySpace} as Marker),

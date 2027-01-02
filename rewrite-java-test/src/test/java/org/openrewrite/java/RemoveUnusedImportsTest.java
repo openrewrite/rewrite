@@ -3556,4 +3556,31 @@ class RemoveUnusedImportsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepImportOfAnnotationOnBrackets() {
+        rewriteRun(
+          java(
+            """
+              package a;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface A {
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+
+              class Test {
+                  Object o = new int @A [2];
+              }
+              """
+          )
+        );
+    }
 }

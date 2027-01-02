@@ -209,6 +209,8 @@ public class RewriteRpcServer
             "org.openrewrite.csharp.marker.MultiDimensionContinuation");
         RpcSendQueue.RegisterJavaTypeName(typeof(TrailingComma),
             "org.openrewrite.java.marker.TrailingComma");
+        RpcSendQueue.RegisterJavaTypeName(typeof(DimensionAnnotations),
+            "org.openrewrite.java.marker.DimensionAnnotations");
         RpcSendQueue.RegisterJavaTypeName(typeof(OmitBraces),
             "org.openrewrite.java.marker.OmitBraces");
         RpcSendQueue.RegisterJavaTypeName(typeof(NullSafe),

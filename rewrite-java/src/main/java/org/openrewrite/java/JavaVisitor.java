@@ -19,9 +19,11 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.LineStart;
+import org.openrewrite.java.marker.DimensionAnnotations;
 import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 
 import javax.annotation.CheckReturnValue;
@@ -322,6 +324,24 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         }
         a = a.withAnnotationType(visitAndCast(a.getAnnotationType(), p));
         return a.withAnnotationType(visitTypeName(a.getAnnotationType(), p));
+    }
+
+    /**
+     * Visits the annotations in a {@link DimensionAnnotations} here and not in {@link #visitMarker}, since a visitor of any
+     * tree that overrides {@code visitMarker} doesn't get to the override in this class when it is adapted to Java.
+     */
+    @Override
+    public Markers visitMarkers(@Nullable Markers markers, P p) {
+        Markers m = super.visitMarkers(markers, p);
+        if (m.getMarkers().isEmpty()) {
+            return m;
+        }
+        return m.withMarkers(ListUtils.map(m.getMarkers(), marker ->
+                marker instanceof DimensionAnnotations ? visitDimensionAnnotations((DimensionAnnotations) marker, p) : marker));
+    }
+
+    public DimensionAnnotations visitDimensionAnnotations(DimensionAnnotations dimension, P p) {
+        return dimension.withAnnotations(ListUtils.map(dimension.getAnnotations(), a -> visitAndCast(a, p)));
     }
 
     public J visitArrayAccess(J.ArrayAccess arrayAccess, P p) {
@@ -900,7 +920,8 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         m = m.getPadding().withParameters(visitContainer(m.getPadding().getParameters(), JContainer.Location.METHOD_DECLARATION_PARAMETERS, p));
         m = m.withDimensionsAfterName(
                 ListUtils.map(m.getDimensionsAfterName(),
-                        dim -> dim.withBefore(visitSpace(dim.getBefore(), Space.Location.DIMENSION_PREFIX, p))
+                        dim -> dim.withMarkers(visitMarkers(dim.getMarkers(), p))
+                                .withBefore(visitSpace(dim.getBefore(), Space.Location.DIMENSION_PREFIX, p))
                                 .withElement(visitSpace(dim.getElement(), Space.Location.DIMENSION, p))
                 )
         );
@@ -1331,7 +1352,8 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         v = v.withDeclarator(visitAndCast(v.getDeclarator(), p));
         v = v.withDimensionsAfterName(
                 ListUtils.map(v.getDimensionsAfterName(),
-                        dim -> dim.withBefore(visitSpace(dim.getBefore(), Space.Location.DIMENSION_PREFIX, p))
+                        dim -> dim.withMarkers(visitMarkers(dim.getMarkers(), p))
+                                .withBefore(visitSpace(dim.getBefore(), Space.Location.DIMENSION_PREFIX, p))
                                 .withElement(visitSpace(dim.getElement(), Space.Location.DIMENSION, p))
                 )
         );
