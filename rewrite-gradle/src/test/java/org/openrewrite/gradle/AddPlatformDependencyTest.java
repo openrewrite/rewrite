@@ -63,7 +63,7 @@ class AddPlatformDependencyTest implements RewriteTest {
     void addPlatformWithExplicitConfiguration(String configuration) {
         rewriteRun(
           spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, configuration, null)),
-          mavenProject("project",
+          gradleProject("project",
             srcMainJava(java(usingGuavaIntMath)),
             buildGradle(
               //language=groovy
