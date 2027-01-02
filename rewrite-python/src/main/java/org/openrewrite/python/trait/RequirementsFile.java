@@ -27,8 +27,21 @@ public class RequirementsFile implements PythonDependencyFile {
     private static final RequirementsTxtParser PARSER = new RequirementsTxtParser();
     private static final Pattern SCOPE_PATTERN = Pattern.compile("requirements(?:-([\\w-]+))?\\.(?:txt|in)");
 
+    /**
+     * A requirement as the line it starts on holds it: indentation, the requirement, and what follows it
+     * there, which is any of its own options, a comment, the backslash that continues it on the next line,
+     * and the carriage return of a Windows line ending.
+     */
+    private static final Pattern REQUIREMENT_LINE = Pattern.compile(
+            "^(\\s*)(.*?)((?:\\s+#.*|\\s+--.*|\\s*\\\\)?\\s*)$");
+
     Cursor cursor;
     PythonResolutionResult marker;
+
+    private static boolean continuesOnNextLine(String line) {
+        String content = line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
+        return content.endsWith("\\") && !content.trim().startsWith("#");
+    }
 
     /**
      * Check whether this file matches the given scope.
@@ -65,30 +78,34 @@ public class RequirementsFile implements PythonDependencyFile {
         boolean changed = false;
 
         for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("-")) {
+            int first = i;
+            boolean hashed = lines[i].contains("--hash");
+            while (continuesOnNextLine(lines[i]) && i + 1 < lines.length) {
+                hashed |= lines[++i].contains("--hash");
+            }
+            java.util.regex.Matcher line = REQUIREMENT_LINE.matcher(lines[first]);
+            if (!line.matches()) {
+                continue;
+            }
+            String spec = line.group(2);
+            if (spec.isEmpty() || spec.startsWith("#") || spec.startsWith("-")) {
                 continue;
             }
 
-            String packageName = PyProjectHelper.extractPackageName(trimmed);
+            String packageName = PyProjectHelper.extractPackageName(spec);
             if (packageName == null) {
                 continue;
             }
 
             String fixVersion = PythonDependencyFile.getByNormalizedName(upgrades, packageName);
-            if (fixVersion == null) {
+            // pip installs only the files a pin's hashes name, so another version needs other hashes
+            if (fixVersion == null || hashed) {
                 continue;
             }
 
-            String newSpec = PythonDependencyFile.rewritePep508Spec(trimmed, packageName, fixVersion);
-            if (!newSpec.equals(trimmed)) {
-                // Preserve leading whitespace from the original line
-                int leadingWs = 0;
-                while (leadingWs < line.length() && Character.isWhitespace(line.charAt(leadingWs))) {
-                    leadingWs++;
-                }
-                lines[i] = line.substring(0, leadingWs) + newSpec;
+            String newSpec = PythonDependencyFile.rewritePep508Spec(spec, packageName, fixVersion);
+            if (!newSpec.equals(spec)) {
+                lines[first] = line.group(1) + newSpec + line.group(3);
                 changed = true;
             }
         }

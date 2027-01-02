@@ -532,6 +532,62 @@ class PythonDependencyFileTest implements RewriteTest {
         }
 
         @Test
+        void upgradeKeepsATrailingComment() {
+            ResolvedDependency resolved = new ResolvedDependency("requests", "2.28.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            PlainText pt = createRequirementsTxt("requests==2.28.0  # pinned for the proxy fix\nflask>=2.0", marker);
+            RequirementsFile upgraded = requirementsTrait(pt, marker)
+              .withUpgradedVersions(singletonMap("requests", "2.31.0"), null, null);
+
+            assertThat(((PlainText) upgraded.getTree()).getText())
+              .isEqualTo("requests>=2.31.0  # pinned for the proxy fix\nflask>=2.0");
+        }
+
+        @Test
+        void upgradeKeepsWindowsLineEndings() {
+            ResolvedDependency resolved = new ResolvedDependency("requests", "2.28.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            PlainText pt = createRequirementsTxt("requests==2.28.0\r\nflask>=2.0\r\n", marker);
+            RequirementsFile upgraded = requirementsTrait(pt, marker)
+              .withUpgradedVersions(singletonMap("requests", "2.31.0"), null, null);
+
+            assertThat(((PlainText) upgraded.getTree()).getText()).isEqualTo("requests>=2.31.0\r\nflask>=2.0\r\n");
+        }
+
+        @Test
+        void upgradeLeavesAPinWithHashesAlone() {
+            // pip installs only the files the hashes name, so a new version needs new hashes
+            ResolvedDependency resolved = new ResolvedDependency("requests", "2.28.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            String hashed = "requests==2.28.0 \\\n" +
+                            "    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000\n" +
+                            "flask==2.0.0 --hash=sha256:1111111111111111111111111111111111111111111111111111111111111111\n";
+            PlainText pt = createRequirementsTxt(hashed, marker);
+            Map<String, String> upgrades = new HashMap<>();
+            upgrades.put("requests", "2.31.0");
+            upgrades.put("flask", "3.0.0");
+            RequirementsFile trait = requirementsTrait(pt, marker);
+
+            assertThat(trait.withUpgradedVersions(upgrades, null, null)).isSameAs(trait);
+        }
+
+        @Test
+        void upgradeKeepsALineContinuationAndPerRequirementOptions() {
+            ResolvedDependency resolved = new ResolvedDependency("requests", "2.28.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            PlainText pt = createRequirementsTxt("requests==2.28.0 \\\n    --no-binary requests\n", marker);
+            RequirementsFile upgraded = requirementsTrait(pt, marker)
+              .withUpgradedVersions(singletonMap("requests", "2.31.0"), null, null);
+
+            assertThat(((PlainText) upgraded.getTree()).getText())
+              .isEqualTo("requests>=2.31.0 \\\n    --no-binary requests\n");
+        }
+
+        @Test
         void upgradeSkipsComments() {
             ResolvedDependency resolved = new ResolvedDependency("requests", "2.28.0", null, null);
             PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
