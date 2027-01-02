@@ -1068,6 +1068,79 @@ class RemoveAnnotationTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepWordsApartWhereTheAnnotationStoodBetweenThem() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveAnnotation("@java.lang.Deprecated")),
+          java(
+            """
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target({ElementType.TYPE_USE, ElementType.TYPE_PARAMETER, ElementType.TYPE})
+              @interface A {
+              }
+              """
+          ),
+          java(
+            """
+              @A @Deprecated()final class Test {
+                  @A @Deprecated()private int field;
+                  private@Deprecated()int second;
+
+                  @A @Deprecated()Test() {
+                  }
+
+                  private @Deprecated()Test(int a) {
+                  }
+
+                  @A @Deprecated()String method(@A @Deprecated()int a, @Deprecated()final int b) {
+                      @A @Deprecated()int local = a;
+                      return "" + local + b;
+                  }
+
+                  public @Deprecated()static void modifier() {
+                  }
+
+                  @A @Deprecated()interface Inner {
+                  }
+
+                  enum E {
+                      @Deprecated()P
+                  }
+              }
+              """,
+            """
+              @A final class Test {
+                  @A private int field;
+                  private int second;
+
+                  @A Test() {
+                  }
+
+                  private Test(int a) {
+                  }
+
+                  @A String method(@A int a, final int b) {
+                      @A int local = a;
+                      return "" + local + b;
+                  }
+
+                  public static void modifier() {
+                  }
+
+                  @A interface Inner {
+                  }
+
+                  enum E {
+                      P
+                  }
+              }
+              """
+          )
+        );
+    }
+
     private static SourceSpecs removableAnnotation(String name) {
         return java(
           """
