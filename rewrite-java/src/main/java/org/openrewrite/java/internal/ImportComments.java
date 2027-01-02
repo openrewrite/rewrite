@@ -79,8 +79,15 @@ public final class ImportComments {
                 continue;
             }
             Space next = i + 1 < imports.size() ? imports.get(i + 1).getPrefix() : following;
-            List<Comment> comments = ListUtils.mapLast(trailing.getComments(),
-                    comment -> comment.withSuffix(next.getWhitespace()));
+            boolean endOfFile = i + 1 == imports.size() && cu.getClasses().isEmpty() && next.getComments().isEmpty();
+            List<Comment> comments = ListUtils.mapLast(trailing.getComments(), comment -> {
+                String suffix = next.getWhitespace();
+                if (!comment.isMultiline() && !hasLineBreak(suffix) && !endOfFile) {
+                    // only a line break ends a line comment
+                    suffix = (comment.getSuffix().startsWith("\r\n") ? "\r\n" : "\n") + suffix;
+                }
+                return comment.withSuffix(suffix);
+            });
             Space prefix = trailing.withComments(ListUtils.concatAll(comments, next.getComments()));
             if (i + 1 < imports.size()) {
                 imports.set(i + 1, imports.get(i + 1).withPrefix(prefix));

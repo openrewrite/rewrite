@@ -187,6 +187,29 @@ class OrderImportsCommentsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r\n"})
+    void endTheLineOfATrailingCommentThatMovesBeforeTheClass(String lineEnding) {
+        rewriteRun(
+          spec -> spec.recipe(new OrderImports(true, null)),
+          java(
+            """
+              import java.util.List; // b
+              import java.io.File;class A {
+                  List<File> files;
+              }
+              """.replace("\n", lineEnding),
+            """
+              import java.io.File;
+              import java.util.List; // b
+              class A {
+                  List<File> files;
+              }
+              """.replace("\n", lineEnding)
+          )
+        );
+    }
+
     @Test
     void preserveTrailingCommentWhenImportMovesLast() {
         rewriteRun(
