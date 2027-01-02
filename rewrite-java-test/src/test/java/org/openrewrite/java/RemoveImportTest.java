@@ -1381,6 +1381,35 @@ class RemoveImportTest implements RewriteTest {
     }
 
     @Test
+    void doNotUnfoldStaticStarImportThatSharesAMethodNameWithAnother() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("java.util.Objects")),
+          java(
+            """
+              package a;
+              public class Own {
+                 public static String hash(String s) { return s; }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package b;
+
+              import static a.Own.*;
+              import static java.util.Objects.*;
+
+              class B {
+                 String own = hash("x");
+                 int library = hash(1, 2);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotUnfoldStaticPackage() {
         rewriteRun(
           spec -> spec.recipe(removeImport("java.util.Collections.emptyMap")).parser(
