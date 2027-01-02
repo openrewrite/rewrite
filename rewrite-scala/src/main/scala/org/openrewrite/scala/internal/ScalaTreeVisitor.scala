@@ -621,16 +621,7 @@ class ScalaTreeVisitor(
             val arg = app.args(i)
             val argExpr = asExpression(visitTree(arg))
             val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-            val afterSpace = if (i == app.args.size - 1) {
-              val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-              if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos) else Space.EMPTY
-            } else {
-              val commaPos = positionOfNext(",", Math.max(cursor, argEnd))
-              val space = if (commaPos > argEnd) ScalaSpace.format(source, argEnd, commaPos) else Space.EMPTY
-              if (commaPos >= cursor) cursor = commaPos + 1
-              space
-            }
-            args.add(new JRightPadded(argExpr, afterSpace, Markers.EMPTY))
+            args.add(padListElement(argExpr, argEnd, i == app.args.size - 1, ")"))
           }
           val closeParen = positionOfNext(")", cursor)
           if (closeParen >= 0) cursor = closeParen + 1
@@ -675,16 +666,7 @@ class ScalaTreeVisitor(
       val arg = app.args(i)
       val argExpr = asExpression(visitTree(arg))
       val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-      val afterSpace = if (i == app.args.size - 1) {
-        val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-        if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos) else Space.EMPTY
-      } else {
-        val commaPos = positionOfNext(",", Math.max(cursor, argEnd))
-        val space = if (commaPos > argEnd) ScalaSpace.format(source, argEnd, commaPos) else Space.EMPTY
-        if (commaPos >= cursor) cursor = commaPos + 1
-        space
-      }
-      args.add(new JRightPadded(argExpr, afterSpace, Markers.EMPTY))
+      args.add(padListElement(argExpr, argEnd, i == app.args.size - 1, ")"))
     }
     val closeParen = positionOfNext(")", cursor)
     if (closeParen >= 0) cursor = closeParen + 1
@@ -1035,23 +1017,8 @@ class ScalaTreeVisitor(
           case null => null
         }
         if (expr != null) {
-          val isLast = i == app.args.length - 1
-          if (!isLast) {
-            val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-            val commaPos = positionOfNext(",", Math.max(cursor, argEnd))
-            val beforeComma = if (commaPos > argEnd) ScalaSpace.format(source, argEnd, commaPos) else Space.EMPTY
-            if (commaPos >= 0 && commaPos + 1 < source.length) {
-              cursor = commaPos + 1
-            }
-            args.add(JRightPadded.build(expr).withAfter(beforeComma))
-          } else {
-            val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-            val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-            val beforeClose = if (closePos > argEnd) {
-              ScalaSpace.format(source, argEnd, closePos)
-            } else Space.EMPTY
-            args.add(new JRightPadded(expr, beforeClose, Markers.EMPTY))
-          }
+          val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
+          args.add(padListElement(expr, argEnd, i == app.args.length - 1, ")"))
         }
       }
 
@@ -1227,16 +1194,7 @@ class ScalaTreeVisitor(
           val arg = app.args(i)
           val argExpr = asExpression(visitTree(arg))
           val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-          val afterSpace = if (i == app.args.size - 1) {
-            val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-            if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos) else Space.EMPTY
-          } else {
-            val commaPos = positionOfNext(",", Math.max(cursor, argEnd))
-            val space = if (commaPos > argEnd) ScalaSpace.format(source, argEnd, commaPos) else Space.EMPTY
-            if (commaPos >= cursor) cursor = commaPos + 1
-            space
-          }
-          outerArgs.add(new JRightPadded(argExpr, afterSpace, Markers.EMPTY))
+          outerArgs.add(padListElement(argExpr, argEnd, i == app.args.size - 1, ")"))
         }
 
         val closeParen = positionOfNext(")", cursor)
@@ -1262,16 +1220,7 @@ class ScalaTreeVisitor(
           val arg = app.args(i)
           val argExpr = asExpression(visitTree(arg))
           val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-          val afterSpace = if (i == app.args.size - 1) {
-            val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-            if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos) else Space.EMPTY
-          } else {
-            val commaPos = positionOfNext(",", Math.max(cursor, argEnd))
-            val space = if (commaPos > argEnd) ScalaSpace.format(source, argEnd, commaPos) else Space.EMPTY
-            if (commaPos >= cursor) cursor = commaPos + 1
-            space
-          }
-          outerArgs.add(new JRightPadded(argExpr, afterSpace, Markers.EMPTY))
+          outerArgs.add(padListElement(argExpr, argEnd, i == app.args.size - 1, ")"))
         }
         val closeParen = positionOfNext(")", cursor)
         if (closeParen >= 0) cursor = closeParen + 1
@@ -1350,27 +1299,14 @@ class ScalaTreeVisitor(
 
       for (i <- app.args.indices) {
         val arg = app.args(i)
-        val visited = visitTree(arg)
-        val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-        val isLastArg = i == app.args.size - 1
-        val afterSpace = if (isLastArg) {
-          val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-          if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos) else Space.EMPTY
-        } else {
-          val commaPos = positionOfNext(",", Math.max(cursor, argEnd))
-          val space = if (commaPos > argEnd) ScalaSpace.format(source, argEnd, commaPos) else Space.EMPTY
-          if (commaPos >= cursor) cursor = commaPos + 1
-          space
-        }
-        visited match {
-          case expr: Expression =>
-            args.add(new JRightPadded(expr, afterSpace, Markers.EMPTY))
-          case stmt: Statement =>
-            // Statements like throw are expressions in Scala — wrap
-            val stmtExpr = new S.StatementExpression(Tree.randomId(), stmt)
-            args.add(new JRightPadded(stmtExpr.asInstanceOf[Expression], afterSpace, Markers.EMPTY))
+        val argExpr: Expression = visitTree(arg) match {
+          case expr: Expression => expr
+          // Statements like throw are expressions in Scala — wrap
+          case stmt: Statement => new S.StatementExpression(Tree.randomId(), stmt)
           case _ => throw unmappedException(app)
         }
+        val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
+        args.add(padListElement(argExpr, argEnd, i == app.args.size - 1, ")"))
       }
 
       // Skip past the closing parenthesis
@@ -1971,19 +1907,8 @@ class ScalaTreeVisitor(
     for ((arg, i) <- app.args.zipWithIndex) {
       val pattern = visitTree(arg)
       if (pattern == null) throw unmappedException(arg)
-      val argEnd = Math.max(cursor, Math.max(0, arg.span.end - offsetAdjustment))
-      val isLast = i == app.args.length - 1
-      val delimiter = positionOfNext(if (isLast) ")" else ",", argEnd)
-      val trailingComma = if (isLast) positionOfNext(",", argEnd) else -1
-      val padded = if (trailingComma >= 0 && trailingComma < delimiter) {
-        val beforeComma = if (trailingComma > argEnd) ScalaSpace.format(source, argEnd, trailingComma) else Space.EMPTY
-        val after = if (delimiter > trailingComma + 1) ScalaSpace.format(source, trailingComma + 1, delimiter) else Space.EMPTY
-        new JRightPadded[J](pattern, after, Markers.EMPTY.add(TrailingComma.create(beforeComma)))
-      } else {
-        JRightPadded.build(pattern).withAfter(if (delimiter > argEnd) ScalaSpace.format(source, argEnd, delimiter) else Space.EMPTY)
-      }
-      if (delimiter >= 0) cursor = delimiter + 1
-      nested.add(padded)
+      val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
+      nested.add(padListElement(pattern, argEnd, i == app.args.length - 1, ")"))
     }
     updateCursor(app.span.end)
 
@@ -2208,34 +2133,16 @@ class ScalaTreeVisitor(
         }
       }
 
-      visitTree(arg) match {
-        case expr: Expression =>
-          // Apply the prefix space to the expression
-          val exprWithPrefix: Expression = expr.withPrefix(argPrefix)
-
-          // For the last arg, capture trailing whitespace before ')'.
-          val afterSpace = if (i == app.args.size - 1) {
-            val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-            val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-            if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos)
-            else Space.EMPTY
-          } else Space.EMPTY
-
-          args.add(new JRightPadded[Expression](exprWithPrefix, afterSpace, Markers.EMPTY))
-        case j: J =>
-          // Scala statement-as-expression (e.g. if/else, match, block, try) wrapped so it
-          // can sit in an argument list. Apply argPrefix and trailing space the same way
-          // the Expression branch does so leading newlines and comments aren't lost.
-          val stmtExpr: Expression = new S.StatementExpression(Tree.randomId(), j).withPrefix(argPrefix)
-          val afterSpace = if (i == app.args.size - 1) {
-            val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-            val closePos = positionOfNext(")", Math.max(cursor, argEnd))
-            if (closePos > argEnd) ScalaSpace.format(source, argEnd, closePos)
-            else Space.EMPTY
-          } else Space.EMPTY
-          args.add(new JRightPadded[Expression](stmtExpr, afterSpace, Markers.EMPTY))
+      val argExpr: Expression = visitTree(arg) match {
+        case expr: Expression => expr.withPrefix[Expression](argPrefix)
+        // A statement used as an expression (e.g. if/else, match, block, try), wrapped so it
+        // can sit in an argument list.
+        case j: J => new S.StatementExpression(Tree.randomId(), j).withPrefix[Expression](argPrefix)
         case null => throw unmappedException(app)
       }
+      args.add(
+        if (i == app.args.size - 1) padListElement(argExpr, Math.max(0, arg.span.end - offsetAdjustment), true, ")")
+        else JRightPadded.build(argExpr))
     }
 
     // Update cursor to the end
@@ -2437,13 +2344,12 @@ class ScalaTreeVisitor(
                           val remaining = source.substring(lastArgEnd, appEnd)
                           val closeParenIndex = positionOfNextIn(remaining, ")", 0)
                           if (closeParenIndex >= 0) {
-                            val beforeCloseSpace = Space.format(remaining.substring(0, closeParenIndex))
                             updateCursor(lastArgEnd + closeParenIndex + 1)
 
                             // Update the last argument's after space
                             if (!args.isEmpty) {
                               val lastArg = args.get(args.size() - 1)
-                              args.set(args.size() - 1, lastArg.withAfter(beforeCloseSpace))
+                              args.set(args.size() - 1, padLastListElement(lastArg.getElement, lastArgEnd, lastArgEnd + closeParenIndex))
                             }
                           }
                         }
@@ -2962,9 +2868,9 @@ class ScalaTreeVisitor(
       val q = indexOfNextNonWhitespace(afterSel)
       val afterChar = if (q < source.length) source.charAt(q) else 0.toChar
       if (afterChar == ',') {
-        val sepSpace = ScalaSpace.format(source.substring(afterSel, q))
-        cursor = q + 1
-        selectorElems.add(new JRightPadded(selectorNode.withPrefix(selPrefix), sepSpace, Markers.EMPTY))
+        val isLast = idx == selectors.size - 1
+        selectorElems.add(padListElement(selectorNode.withPrefix(selPrefix), afterSel, isLast, "}"))
+        if (isLast) cursor = positionOfNext("}")
       } else if (afterChar == '}') {
         val tailSpace = ScalaSpace.format(source.substring(afterSel, q))
         cursor = q
@@ -6415,43 +6321,10 @@ class ScalaTreeVisitor(
           case null => throw unmappedException(at)
         }
 
-        // Extract trailing comma/space
-        val isLast = i == args.size - 1
-        val afterSpace = if (isLast) {
-          // Space before closing bracket
-          val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-          if (argEnd < closeBracketAbs) {
-            val spaceStr = this.source.substring(argEnd, closeBracketAbs)
-            Space.format(spaceStr)
-          } else {
-            Space.EMPTY
-          }
-        } else {
-          // Look for comma and space after it
-          val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-          val nextArgStart = if (i + 1 < args.size) {
-            Math.max(0, args(i + 1).span.start - offsetAdjustment)
-          } else {
-            closeBracketAbs
-          }
-
-          if (argEnd < nextArgStart && argEnd < this.source.length && nextArgStart <= this.source.length) {
-            val between = this.source.substring(argEnd, nextArgStart)
-            val commaIdx = positionOfNextIn(between, ",", 0)
-            if (commaIdx >= 0) {
-              // The "after" space should be everything from the end of the argument up to (but not including) the comma
-              // The visitContainer will add the comma and then the prefix of the next element will have the space after the comma
-              cursor = argEnd + commaIdx + 1  // Move cursor past the comma
-              Space.format(between.substring(0, commaIdx))
-            } else {
-              Space.EMPTY
-            }
-          } else {
-            Space.EMPTY
-          }
-        }
-
-        typeArgs.add(JRightPadded.build(argTree).withAfter(afterSpace))
+        val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
+        typeArgs.add(
+          if (i == args.size - 1) padLastListElement(argTree, argEnd, closeBracketAbs)
+          else padListElement(argTree, argEnd, false, "]"))
       }
     }
 
@@ -9331,9 +9204,9 @@ class ScalaTreeVisitor(
     val elements = new util.ArrayList[JRightPadded[TypeTree]]()
     for (i <- tuple.trees.indices) {
       val elem = visitTypeTree(tuple.trees(i))
-      val after = if (i < tuple.trees.size - 1) sourceBefore(",") else sourceBefore(")")
-      elements.add(JRightPadded.build(elem).withAfter(after))
+      elements.add(padListElement(elem, cursor, i == tuple.trees.size - 1, ")"))
     }
+    sourceBefore(")")
 
     S.TupleType.build(
       Tree.randomId(),
@@ -9430,29 +9303,12 @@ class ScalaTreeVisitor(
       }
       val paramType = visitTypeTree(paramTpt)
       val isLast = i == params.size - 1
-      val afterSpace: Space = if (!isLast) {
-        // Find the comma separating this param from the next.
-        val nextStart = Math.max(0, params(i + 1).span.start - offsetAdjustment)
-        if (cursor < nextStart && nextStart <= source.length) {
-          val between = source.substring(cursor, nextStart)
-          val commaIdx = positionOfNextIn(between, ",", 0)
-          if (commaIdx >= 0) {
-            val space = Space.format(between.substring(0, commaIdx))
-            cursor = cursor + commaIdx + 1
-            space
-          } else Space.EMPTY
-        } else Space.EMPTY
-      } else if (parenthesized) {
-        // Last param in parens: capture space up to `)`.
-        if (cursor < closeParenAbs && closeParenAbs <= source.length) {
-          ScalaSpace.format(source, cursor, closeParenAbs)
-        } else Space.EMPTY
-      } else {
+      paramElements.add(
+        if (!isLast) padListElement(paramType, cursor, false, ")")
+        else if (parenthesized) padLastListElement(paramType, cursor, closeParenAbs)
         // Unparen single-arg form: param has no separator; the space before `=>`
         // belongs to the return-type padding, not the param's after-space.
-        Space.EMPTY
-      }
-      paramElements.add(JRightPadded.build(paramType).withAfter(afterSpace))
+        else JRightPadded.build(paramType))
     }
 
     if (parenthesized) {
@@ -9640,12 +9496,10 @@ class ScalaTreeVisitor(
     var i = 0
     while (i < items.size) {
       val elem = convert(items(i))
-      val after =
-        if (i < last) sourceBefore(",")
-        else sourceBefore(endDelim)
-      padded.add(JRightPadded.build(elem).withAfter(after))
+      padded.add(padListElement(elem, cursor, i == last, endDelim))
       i += 1
     }
+    if (items.nonEmpty) sourceBefore(endDelim)
     JContainer.build(prefix, padded, markers)
   }
 
@@ -9712,6 +9566,34 @@ class ScalaTreeVisitor(
       cursor = delimIndex + untilDelim.length
       prefix
     }
+  }
+
+  /**
+   * Pads an element of a comma-separated list that ends with `close`, with the space up to the `,` or `close` after it.
+   * The cursor moves past a `,` between two elements. After the last element it stays where it is, ahead of `close`.
+   */
+  private def padListElement[T](element: T, elementEnd: Int, isLast: Boolean, close: String): JRightPadded[T] = {
+    val from = Math.max(cursor, elementEnd)
+    if (isLast) {
+      padLastListElement(element, from, positionOfNext(close, from))
+    } else {
+      val comma = positionOfNext(",", from)
+      if (comma < 0) new JRightPadded(element, Space.EMPTY, Markers.EMPTY)
+      else {
+        cursor = comma + 1
+        new JRightPadded(element, ScalaSpace.format(source, from, comma), Markers.EMPTY)
+      }
+    }
+  }
+
+  /** Pads the last element of a comma-separated list, and records a trailing comma with a [[TrailingComma]] marker. */
+  private def padLastListElement[T](element: T, elementEnd: Int, closePos: Int): JRightPadded[T] = {
+    if (closePos <= elementEnd) return new JRightPadded(element, Space.EMPTY, Markers.EMPTY)
+    // Unlike positionOfNext, this skips nested block comments, which may hold a comma
+    val comma = indexOfNextNonWhitespace(elementEnd)
+    if (comma >= closePos || source.charAt(comma) != ',') new JRightPadded(element, ScalaSpace.format(source, elementEnd, closePos), Markers.EMPTY)
+    else new JRightPadded(element, ScalaSpace.format(source, comma + 1, closePos),
+      Markers.EMPTY.add(TrailingComma.create(ScalaSpace.format(source, elementEnd, comma))))
   }
 
   /**
@@ -10857,14 +10739,14 @@ class ScalaTreeVisitor(
     // Visit each element
     val elements = new util.ArrayList[JRightPadded[Expression]]()
     for (i <- tuple.trees.indices) {
-      val elem = visitTree(tuple.trees(i)) match {
+      val elem: Expression = visitTree(tuple.trees(i)) match {
         case expr: Expression => expr
         case j: J => new S.StatementExpression(Tree.randomId(), j)
         case null => throw unmappedException(tuple)
       }
-      val after = if (i < tuple.trees.size - 1) sourceBefore(",") else sourceBefore(")")
-      elements.add(JRightPadded.build(elem).withAfter(after))
+      elements.add(padListElement(elem, cursor, i == tuple.trees.size - 1, ")"))
     }
+    sourceBefore(")")
 
     S.TuplePattern.build(
       Tree.randomId(),
