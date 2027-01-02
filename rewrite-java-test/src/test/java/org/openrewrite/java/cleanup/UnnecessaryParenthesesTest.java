@@ -1409,4 +1409,43 @@ class UnnecessaryParenthesesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepParenthesesAroundAssignmentOrTernaryInTernaryCondition() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  boolean test(boolean a, boolean b) {
+                      boolean assigned = (a = b) ? true : a;
+                      boolean compound = (a |= b) ? b : !b;
+                      boolean nested = (a ? b : a) ? false : true;
+                      return assigned && compound && nested;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepParenthesesAroundNegatedCompoundAssignment() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  int i;
+                  boolean b;
+
+                  int test(boolean a) {
+                      boolean c = !(b |= a);
+                      return -(i += 2);
+                  }
+              }
+              """
+          )
+        );
+    }
 }

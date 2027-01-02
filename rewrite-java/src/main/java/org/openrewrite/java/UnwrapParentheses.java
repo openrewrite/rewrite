@@ -56,6 +56,12 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
             return false;
         } else if (parent instanceof J.DoWhileLoop) {
             return !(parensScope.getValue() == ((J.DoWhileLoop) parent).getWhileCondition());
+        } else if (parent instanceof J.Ternary && ((J.Parentheses<?>) parensScope.getValue()).isScope(((J.Ternary) parent).getCondition())) {
+            // `(a = b) ? c : d` and `(a ? b : c) ? d : e` mean something else without the parentheses
+            J condition = ((J.Parentheses<?>) parensScope.getValue()).getTree();
+            return !(condition instanceof J.Assignment) &&
+                   !(condition instanceof J.AssignmentOperation) &&
+                   !(condition instanceof J.Ternary);
         } else if (parent instanceof J.Unary) {
             J innerJ = ((J.Parentheses<?>) parensScope.getValue()).getTree();
             J.Unary.Type operator = ((J.Unary) parent).getOperator();
@@ -75,6 +81,7 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
                 }
             }
             return !(innerJ instanceof J.Assignment) &&
+                   !(innerJ instanceof J.AssignmentOperation) &&
                    !(innerJ instanceof J.Binary) &&
                    !(innerJ instanceof J.Ternary) &&
                    !(innerJ instanceof J.InstanceOf);
