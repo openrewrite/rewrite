@@ -31,6 +31,16 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("ALL")
 class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
 
+    @Test
+    void addNoSpaceWhereReturnIsImplicit() {
+        rewriteRun(
+          groovy(
+            "def f(int a, int b) { !(a == b) }",
+            "def f(int a, int b) { a != b }"
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"\"foo\" == null", "null == \"foo\"", "1 == 2", "3 == 4",
       "!(1 == 2)", "(1 == 2) || (3 == 4)", "!false", "\"foo\".equals(\"bar\")"})
