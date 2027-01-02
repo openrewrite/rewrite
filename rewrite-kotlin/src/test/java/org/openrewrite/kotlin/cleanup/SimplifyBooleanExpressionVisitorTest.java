@@ -26,6 +26,16 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
 
+    @Test
+    void addNoSpaceWhereReturnIsImplicit() {
+        rewriteRun(
+          kotlin(
+            "fun f(b: Boolean): Boolean = !(!b)",
+            "fun f(b: Boolean): Boolean = b"
+          )
+        );
+    }
+
     @Override
     public void defaults(RecipeSpec spec) {
         spec.recipe(toRecipe(() -> new SimplifyBooleanExpressionVisitor()));

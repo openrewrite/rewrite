@@ -19,6 +19,7 @@ import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Space;
 
 public class UnwrapParentheses<P> extends JavaVisitor<P> {
@@ -58,7 +59,9 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
      * {@code a} would in {@code return!(!a)}.
      */
     public static J keepKeywordApart(J expression, J replacement, Cursor scope) {
+        // A return in Groovy or Kotlin can be one without the keyword
         if (replacement != expression && expression instanceof Expression && replacement.getPrefix().isEmpty() &&
+            scope.firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit &&
             followsToken(expression, replacement, scope)) {
             String source = replacement.print(scope);
             if (!source.isEmpty() && Character.isJavaIdentifierPart(source.charAt(0))) {
