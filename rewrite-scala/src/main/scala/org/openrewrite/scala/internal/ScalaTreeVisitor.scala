@@ -10381,6 +10381,18 @@ class ScalaTreeVisitor(
     ""
   }
 
+  /** Builds `xs @ _*` as a binding of the splat that a bare `_*` maps to. The cursor is after `xs`. */
+  private def visitSplatBinding(typed: Trees.Typed[?], prefix: Space, name: J.Identifier, atPos: Int): S.Binding = {
+    val beforeAt = ScalaSpace.format(source, cursor, atPos)
+    val underscorePos = positionOfNext("_", atPos + 1)
+    val starPos = positionOfNext("*", underscorePos + 1)
+    val wildcard = new S.Wildcard(Tree.randomId(), Space.EMPTY, Markers.EMPTY, typeForName("_"))
+    val splat = new S.SplatExpression(Tree.randomId(), ScalaSpace.format(source, atPos + 1, underscorePos), Markers.EMPTY,
+      wildcard, null, null, ScalaSpace.format(source, underscorePos + 1, starPos), typeOfTree(typed))
+    updateCursor(typed.span.end)
+    new S.Binding(Tree.randomId(), prefix, Markers.EMPTY, name, beforeAt, splat, typeOfTree(typed))
+  }
+
   private def visitTyped(typed: Trees.Typed[?]): J = {
 
     // Call-site varargs splat. Scala 3 form: `f(xs*)`. Scala 2 form: `f(xs: _*)`.
@@ -10395,6 +10407,13 @@ class ScalaTreeVisitor(
             s"Varargs splat element must be an Expression, got: ${if (other == null) "null" else other.getClass.getName}")
         }
         val typedEnd = if (typed.span.exists) Math.max(0, typed.span.end - offsetAdjustment) else cursor
+        // The pattern `xs @ _*` parses to the same tree as `xs: _*`.
+        val atOffset = if (cursor < typedEnd) positionOfNextIn(source.substring(cursor, typedEnd), "@", 0) else -1
+        element match {
+          case name: J.Identifier if atOffset >= 0 =>
+            return visitSplatBinding(typed, prefix, name, cursor + atOffset)
+          case _ =>
+        }
         val starPos = source.indexOf('*', cursor)
         val starIdx = if (starPos >= cursor && starPos < typedEnd) starPos else typedEnd - 1
         val between = if (cursor >= 0 && starIdx >= cursor && starIdx <= source.length) {
