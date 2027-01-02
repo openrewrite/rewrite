@@ -24,6 +24,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.scala.ScalaIsoVisitor;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.scala.marker.AsInstanceOfPrefix;
+import org.openrewrite.scala.marker.ChainedPackage;
 import org.openrewrite.scala.marker.GivenWith;
 import org.openrewrite.scala.marker.IndentedSyntax;
 import org.openrewrite.scala.marker.MethodBodyEqualsPrefix;
@@ -243,7 +244,9 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
         Space before = left.getBefore();
         if (hasLineBreak(before)) {
             boolean align = parent.getValue() instanceof S.Try || parent.getValue() instanceof J.Try ||
-                            loc == JLeftPadded.Location.WHILE_CONDITION && parent.getValue() instanceof J.DoWhileLoop;
+                            loc == JLeftPadded.Location.WHILE_CONDITION && parent.getValue() instanceof J.DoWhileLoop ||
+                            parent.getValue() instanceof J.FieldAccess &&
+                            parent.<J.FieldAccess>getValue().getMarkers().findFirst(ChainedPackage.class).isPresent();
             int indent = align ? anchor(parent) : anchor(parent) + style.getContinuationIndent();
             before = indentTo(before, indent, indent);
             getCursor().putMessage(ANCHOR, indent);
