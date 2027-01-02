@@ -129,6 +129,14 @@ public class ShortenFullyQualifiedTypeReferencesSafely extends ScanningRecipe<Ma
                     return cu;
                 }
                 Set<String> keepQualified = new HashSet<>(Arrays.asList("lombok.Builder", "lombok.experimental.SuperBuilder"));
+                // A static import brings in every static member of its name. Attribution lists the fields and methods of a
+                // type but not its member types, so one of those may have the name too, and then no import can have it.
+                Set<String> staticallyImported = new HashSet<>();
+                for (J.Import anImport : cu.getImports()) {
+                    if (anImport.isStatic()) {
+                        staticallyImported.add(anImport.getQualid().getSimpleName());
+                    }
+                }
                 new JavaIsoVisitor<Set<String>>() {
                     @Override
                     public J.FieldAccess visitFieldAccess(J.FieldAccess access, Set<String> keep) {
@@ -136,7 +144,8 @@ public class ShortenFullyQualifiedTypeReferencesSafely extends ScanningRecipe<Ma
                         if (access.getName().getFieldType() == null && type instanceof JavaType.Class &&
                             ((JavaType.Class) type).getOwningClass() == null &&
                             access.getSimpleName().equals(((JavaType.Class) type).getClassName()) &&
-                            (hasSensitiveTypeSyntax(access) || "java.lang".equals(((JavaType.Class) type).getPackageName()) ||
+                            (hasSensitiveTypeSyntax(access) || staticallyImported.contains(access.getSimpleName()) ||
+                             "java.lang".equals(((JavaType.Class) type).getPackageName()) ||
                              isTemplateSyntax(getCursor()) || !inheritedNameIsProven(getCursor(), access.getSimpleName(),
                                     ((JavaType.Class) type).getFullyQualifiedName(), sources))) {
                             keep.add(((JavaType.Class) type).getFullyQualifiedName());
