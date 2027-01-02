@@ -5882,7 +5882,9 @@ class ScalaTreeVisitor(
         if (sel.name.toString == "asInstanceOf" && ta.args.size == 1) {
           // This is a type cast operation: obj.asInstanceOf[Type]
 
-          // Visit the expression being cast (with its own prefix)
+          val prefix = extractPrefix(ta.span)
+
+          // Visit the expression being cast
           // The expression (sel.qualifier) is the object before .asInstanceOf
           val expr = visitTree(sel.qualifier) match {
             case e: Expression => e
@@ -5941,7 +5943,7 @@ class ScalaTreeVisitor(
 
           return new J.TypeCast(
             Tree.randomId(),
-            Space.EMPTY,  // TypeCast itself has no prefix - the space is handled by the variable initializer
+            prefix,
             typeCastMarkers,
             new J.ControlParentheses[TypeTree](
               Tree.randomId(),
