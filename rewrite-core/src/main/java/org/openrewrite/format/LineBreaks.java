@@ -25,10 +25,21 @@ public class LineBreaks {
             char c = text.charAt(i);
             if (useCrlf && c == '\n' && (i == 0 || text.charAt(i - 1) != '\r')) {
                 normalized.append('\r').append('\n');
-            } else if (useCrlf || c != '\r') {
+            } else if (useCrlf || c != '\r' || !isBeforeLineFeed(text, i)) {
                 normalized.append(c);
             }
         }
         return normalized.toString();
+    }
+
+    /**
+     * A carriage return without a line feed stays, since the characters around it may mean something else next to each
+     * other. A `*` and a `/` in a comment would end it.
+     */
+    private static boolean isBeforeLineFeed(String text, int i) {
+        while (i < text.length() && text.charAt(i) == '\r') {
+            i++;
+        }
+        return i < text.length() && text.charAt(i) == '\n';
     }
 }
