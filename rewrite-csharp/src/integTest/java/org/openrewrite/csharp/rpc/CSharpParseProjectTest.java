@@ -291,6 +291,48 @@ class CSharpParseProjectTest implements RewriteTest {
           .containsExactlyInAnyOrder(Paths.get("A.cs"), Paths.get("nested/B.cs"), Paths.get("Broken.csproj"));
     }
 
+    /**
+     * Two solutions of a repository often share projects. The second parse is told which project files the first
+     * returned, and leaves them and their sources out rather than parsing every file of them again.
+     */
+    @Test
+    void aProjectAnEarlierParseReturnedIsNotParsedAgain(@TempDir Path tempDir) throws Exception {
+        String project =
+          """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """;
+        Files.createDirectories(tempDir.resolve("A"));
+        Files.writeString(tempDir.resolve("A/A.csproj"), project);
+        Files.writeString(tempDir.resolve("A/One.cs"), "public class One { }\n");
+        Files.createDirectories(tempDir.resolve("B"));
+        Files.writeString(tempDir.resolve("B/B.csproj"), project.replace("</Project>",
+          "  <ItemGroup>\n    <ProjectReference Include=\"../A/A.csproj\" />\n  </ItemGroup>\n</Project>"));
+        Files.writeString(tempDir.resolve("B/Two.cs"), "class Two : One { }\n");
+
+        CSharpRewriteRpc rpc = CSharpRewriteRpc.getOrStart();
+        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+        CSharpRewriteRpc.SolutionParse first = rpc.startParseSolution(tempDir.resolve("A/A.csproj"), tempDir, ctx);
+        List<Path> parsedProjects = first.getProjectFiles().stream().map(SourceFile::getSourcePath).toList();
+        List<SourceFile> firstSources = first.getSourceFiles().toList();
+
+        // B references A, so its parse loads A as well
+        CSharpRewriteRpc.SolutionParse second = rpc.startParseSolution(tempDir.resolve("B/B.csproj"), tempDir, ctx, parsedProjects);
+        List<SourceFile> secondSources = second.getSourceFiles().toList();
+        CSharpRewriteRpc.SolutionParse again = rpc.startParseSolution(tempDir.resolve("A/A.csproj"), tempDir, ctx, parsedProjects);
+
+        assertThat(parsedProjects).containsExactly(Paths.get("A/A.csproj"));
+        assertThat(firstSources).extracting(SourceFile::getSourcePath).containsExactly(Paths.get("A/One.cs"));
+        assertThat(second.getProjectFiles()).extracting(SourceFile::getSourcePath).containsExactly(Paths.get("B/B.csproj"));
+        assertThat(secondSources).noneMatch(ParseError.class::isInstance);
+        assertThat(secondSources).extracting(SourceFile::getSourcePath).containsExactly(Paths.get("B/Two.cs"));
+        assertThat(again.getProjectFiles()).isEmpty();
+        assertThat(again.getSourceFiles()).isEmpty();
+    }
+
     // ---- Full working set sweep ----
 
     @Tag("workingSet-full")

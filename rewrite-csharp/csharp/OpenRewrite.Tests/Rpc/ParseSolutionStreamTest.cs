@@ -87,6 +87,59 @@ public class ParseSolutionStreamTest : IDisposable
         Assert.Equal(RpcObjectData.ObjectState.DELETE, after[0].State);
     }
 
+    [Fact]
+    public async Task AProjectAnotherParseEmittedIsLeftOut()
+    {
+        // given
+        var server = new RewriteRpcServer(new RecipeMarketplace());
+
+        // when
+        var streamed = await Streamed(server, new ParseSolutionRequest
+        {
+            Path = TwoProjects(), RootDir = _tempDir, Stream = true, ParsedProjects = ["src/A/A.csproj"]
+        });
+
+        // then
+        Assert.Equal(["src/B/B.csproj", "src/B/Three.cs"], streamed.Select(i => i.SourcePath!.Replace('\\', '/')));
+        // B is still compiled against A, which it references
+        Assert.Equal("org.openrewrite.csharp.tree.Cs$CompilationUnit", streamed[1].SourceFileType);
+    }
+
+    [Fact]
+    public async Task ASolutionWhoseProjectsAnotherParseEmittedIsNotLoaded()
+    {
+        // given
+        var server = new RewriteRpcServer(new RecipeMarketplace());
+        var solution = TwoProjects();
+
+        // when
+        var streamed = await Streamed(server, new ParseSolutionRequest
+        {
+            Path = solution, RootDir = _tempDir, Stream = true,
+            ParsedProjects = [Path.Combine(_tempDir, "src", "A", "A.csproj"), "src/B/B.csproj"]
+        });
+
+        // then
+        Assert.Empty(streamed);
+        // a restore would have written each project's assets
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "src", "A", "obj")));
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "src", "B", "obj")));
+    }
+
+    /// <summary>Every file of a streamed parse, in the order it hands them over.</summary>
+    private static async Task<List<ParseSolutionResponseItem>> Streamed(RewriteRpcServer server, ParseSolutionRequest request)
+    {
+        var first = await server.ParseSolution(request);
+        var streamed = new List<ParseSolutionResponseItem>(first.Items);
+        for (var next = first.Next; next != null;)
+        {
+            var response = await server.ParseSolutionNext(new ParseSolutionNextRequest { Id = next });
+            streamed.AddRange(response.Items);
+            next = response.Next;
+        }
+        return streamed;
+    }
+
     /// <summary>A solution of two projects, B referencing A, of three source files.</summary>
     private string TwoProjects()
     {

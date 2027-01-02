@@ -19,6 +19,7 @@ import lombok.Value;
 import org.openrewrite.rpc.request.RpcRequest;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -48,4 +49,11 @@ class ParseSolution implements RpcRequest {
      * {@link ParseSolutionNext}, parsed as it is asked for. A server that predates it answers with every file.
      */
     boolean stream;
+
+    /**
+     * The project files another parse of the same repository already emitted, as that of a solution that shares
+     * projects with this one. The C# side leaves them and their source files out, and does not load a solution
+     * that declares no other project. A server that predates it emits them again.
+     */
+    List<Path> parsedProjects;
 }
