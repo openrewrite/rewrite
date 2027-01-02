@@ -52,7 +52,6 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
@@ -117,12 +116,16 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
 
     public static class DependencyVersionState {
         Map<String, String> versionPropNameToPluginId = new HashMap<>();
-        Map<String, @Nullable String> pluginIdToNewVersion = new HashMap<>();
+
+        /**
+         * What was selected for each targeted plugin, by the version it had.
+         */
+        Map<String, Map<String, Optional<String>>> selectedVersions = new HashMap<>();
 
         /**
          * The versions each targeted plugin has, and the repositories to look for others in.
          */
-        Map<String, Set<@Nullable String>> scannedVersions = new HashMap<>();
+        Map<String, Set<String>> scannedVersions = new HashMap<>();
         Map<String, @Nullable ProjectRepositories> scannedRepositories = new HashMap<>();
 
         /**
@@ -153,9 +156,9 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         Map<String, Set<String>> settingsPluginVersions = new HashMap<>();
 
         /**
-         * By build file, the versions it gives Spring Boot before and after the upgrade.
+         * By build file, the versions it gives Spring Boot before the upgrade.
          */
-        Map<Path, Map<String, String>> bootVersions = new HashMap<>();
+        Map<Path, Set<String>> bootVersions = new HashMap<>();
 
         /**
          * The plugins of each version catalog, and the versions selected for them once a build file needs them.
@@ -293,7 +296,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     return m;
                 }
                 String variable = plugin.getVersion() == null && !m.getArguments().isEmpty() ?
-                        versionVariable(m.getArguments().get(0)) : null;
+                        versionVariable(m.getArguments().get(0), getCursor()) : null;
                 DependencyPlan plan = DependencyPlan.current(ctx);
                 if (plan != null) {
                     plan.declares(getCursor().firstEnclosingOrThrow(SourceFile.class), DependencyPlan.PLUGIN,
@@ -310,60 +313,26 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 }
 
                 String pluginId = plugin.getPluginId();
-                List<Expression> versionArgs = m.getArguments();
-                try {
-                    if (plugin.getVersion() != null) {
-                        String resolvedVersion = scanVersion(pluginId, plugin.getVersion(), ctx);
-                        acc.pluginIdToNewVersion.put(pluginId, resolvedVersion);
-                        if (gradleProject != null && resolvedVersion != null && "org.springframework.boot".equals(pluginId)) {
-                            acc.bootVersions.computeIfAbsent(getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath(),
-                                    k -> new HashMap<>()).put(plugin.getVersion(), resolvedVersion);
-                        }
-                    } else if (versionArgs.get(0) instanceof G.GString) {
-                        G.GString gString = (G.GString) versionArgs.get(0);
-                        if (gString.getStrings().isEmpty() || !(gString.getStrings().get(0) instanceof G.GString.Value)) {
-                            return m;
-                        }
-
-                        G.GString.Value gStringValue = (G.GString.Value) gString.getStrings().get(0);
-                        String versionVariableName = gStringValue.getTree().toString();
-                        String resolvedPluginVersion = scanVersion(pluginId, RequestedVersion.find(
-                                markerArtifact(pluginId), "classpath", gradleProject, gradleSettings), ctx);
-                        if (resolvedPluginVersion == null) {
-                            return m;
-                        }
-
-                        acc.versionPropNameToPluginId.put(versionVariableName, pluginId);
-                        acc.pluginIdToNewVersion.put(pluginId, resolvedPluginVersion);
-                    } else if (versionArgs.get(0) instanceof J.Identifier) {
-                        J.Identifier identifier = (J.Identifier) versionArgs.get(0);
-                        String versionVariableName = identifier.getSimpleName();
-                        String localCurrentVersion = localVariableValues.get(versionVariableName);
-                        String resolvedPluginVersion;
-                        if (localCurrentVersion != null) {
-                            resolvedPluginVersion = scanVersion(pluginId, localCurrentVersion, ctx);
-                        } else {
-                            resolvedPluginVersion = scanVersion(pluginId, RequestedVersion.find(
-                                markerArtifact(pluginId), "classpath", gradleProject, gradleSettings), ctx);
-                        }
-                        if (resolvedPluginVersion == null) {
-                            return m;
-                        }
-
-                        acc.versionPropNameToPluginId.put(versionVariableName, pluginId);
-                        acc.pluginIdToNewVersion.put(pluginId, resolvedPluginVersion);
+                String currentVersion = plugin.getVersion();
+                if (currentVersion != null) {
+                    if (gradleProject != null && "org.springframework.boot".equals(pluginId)) {
+                        acc.bootVersions.computeIfAbsent(getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath(),
+                                k -> new HashSet<>()).add(currentVersion);
                     }
-                } catch (MavenDownloadingException e) {
-                    m = Markup.warn(m, e);
+                } else if (variable != null) {
+                    acc.versionPropNameToPluginId.put(variable, pluginId);
+                    currentVersion = localVariableValues.get(variable);
+                    if (currentVersion == null) {
+                        currentVersion = RequestedVersion.find(markerArtifact(pluginId), "classpath", gradleProject, gradleSettings);
+                    }
+                } else {
+                    return m;
                 }
+                if (currentVersion != null) {
+                    acc.scannedVersions.computeIfAbsent(pluginId, k -> new LinkedHashSet<>()).add(currentVersion);
+                }
+                acc.scannedRepositories.putIfAbsent(pluginId, ProjectRepositories.of(gradleProject, gradleSettings));
                 return m;
-            }
-
-            private @Nullable String scanVersion(String pluginId, @Nullable String currentVersion, ExecutionContext ctx) throws MavenDownloadingException {
-                ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
-                acc.scannedVersions.computeIfAbsent(pluginId, k -> new LinkedHashSet<>()).add(currentVersion);
-                acc.scannedRepositories.putIfAbsent(pluginId, repositories);
-                return selectVersion(pluginId, currentVersion, repositories, ctx);
             }
         };
         TreeVisitor<?, ExecutionContext> gradleVisitor =
@@ -435,7 +404,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
     /**
      * Adds the plugins that only a marker traces to a property or catalog version, once everything is scanned.
      */
-    private void useRecordedVersions(DependencyVersionState acc, ExecutionContext ctx) {
+    private void useRecordedVersions(DependencyVersionState acc) {
         if (!acc.recordedVersionsUsed.compareAndSet(false, true)) {
             return;
         }
@@ -456,16 +425,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             }
             acc.scannedVersions.computeIfAbsent(pluginId, k -> new LinkedHashSet<>()).add(use.getVersion());
             acc.scannedRepositories.putIfAbsent(pluginId, use.getRepositories());
-            if (!isSuperseded(acc, pluginId, ctx)) {
-                try {
-                    if (acc.pluginIdToNewVersion.get(pluginId) == null) {
-                        acc.pluginIdToNewVersion.put(pluginId, selectVersion(pluginId, use.getVersion(), use.getRepositories(), ctx));
-                    }
-                    acc.versionPropNameToPluginId.put(name, pluginId);
-                } catch (MavenDownloadingException ignored) {
-                    // The version stays as it is
-                }
-            }
+            acc.versionPropNameToPluginId.put(name, pluginId);
         }));
     }
 
@@ -488,7 +448,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         return sourceFile instanceof Properties.File && sourceFile.getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME);
     }
 
-    private static @Nullable String versionVariable(Expression version) {
+    private static @Nullable String versionVariable(Expression version, Cursor cursor) {
+        String read = VersionRead.nameOf(version, cursor);
+        if (read != null) {
+            return read;
+        }
         if (version instanceof G.GString) {
             List<J> strings = ((G.GString) version).getStrings();
             return strings.isEmpty() || !(strings.get(0) instanceof G.GString.Value) ? null :
@@ -516,6 +480,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         if (superseded == null) {
             DependencyPlan plan = DependencyPlan.current(ctx);
             Set<@Nullable String> versions = new LinkedHashSet<>(acc.scannedVersions.getOrDefault(pluginId, emptySet()));
+            acc.pluginIdsByVariable.forEach((variable, plugins) -> {
+                if (plugins.contains(pluginId)) {
+                    versions.addAll(acc.propertyValues.getOrDefault(variable, emptySet()));
+                }
+            });
             for (CatalogPlugins catalog : acc.catalogs.keySet()) {
                 if (catalog.getVersions().containsKey(pluginId)) {
                     versions.add(catalog.getVersions().get(pluginId));
@@ -540,16 +509,33 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
     }
 
     /**
-     * The best match newer than the current version, or the best match when there is no current version.
+     * The version to move a targeted plugin to, from the version it has where that is written. Null to leave it there.
      */
-    private @Nullable String selectVersion(String pluginId, @Nullable String currentVersion, @Nullable ProjectRepositories repositories,
+    private @Nullable String selectVersion(@Nullable String pluginId, @Nullable String currentVersion, DependencyVersionState acc, ExecutionContext ctx) {
+        if (pluginId == null || StringUtils.isBlank(currentVersion) || !StringUtils.matchesGlob(pluginId, pluginIdPattern) ||
+            isSuperseded(acc, pluginId, ctx)) {
+            return null;
+        }
+        Map<String, Optional<String>> selected = acc.selectedVersions.computeIfAbsent(pluginId, k -> new HashMap<>());
+        //noinspection OptionalAssignedToNull
+        if (selected.get(currentVersion) == null) {
+            String version = null;
+            try {
+                ProjectRepositories repositories = acc.scannedRepositories.get(pluginId);
+                version = selectVersion(pluginId, currentVersion, repositories == null ? catalogRepositories(acc) : repositories, ctx);
+            } catch (MavenDownloadingException ignored) {
+                // The version stays as it is, and the failure is in the data table
+            }
+            selected.put(currentVersion, Optional.ofNullable(version));
+        }
+        return selected.get(currentVersion).orElse(null);
+    }
+
+    private @Nullable String selectVersion(String pluginId, String currentVersion, @Nullable ProjectRepositories repositories,
                                            ExecutionContext ctx) throws MavenDownloadingException {
-        VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures).withExactAsGiven(true);
-        List<MavenRepository> classpath = repositories == null ? null : repositories.getClasspathRepositories();
-        return currentVersion == null ?
-                versions.select(new GroupArtifact(pluginId, pluginId + ".gradle.plugin"), null, new MavenPomDownloader(ctx), classpath, ctx) :
-                versions.upgrade(new GroupArtifactVersion(pluginId, pluginId + ".gradle.plugin", currentVersion),
-                        new MavenPomDownloader(ctx), classpath, ctx);
+        return VersionSelector.of(newVersion, versionPattern, metadataFailures).withExactAsGiven(true)
+                .upgrade(new GroupArtifactVersion(pluginId, pluginId + ".gradle.plugin", currentVersion),
+                        new MavenPomDownloader(ctx), repositories == null ? null : repositories.getClasspathRepositories(), ctx);
     }
 
     /**
@@ -588,9 +574,9 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
      * The version of Spring Boot after the upgrade, for a build file that leaves its version to a parent project.
      */
     private @Nullable String movedInParent(Path buildFile, String version, DependencyVersionState acc, ExecutionContext ctx) {
-        for (Map.Entry<Path, Map<String, String>> parent : acc.bootVersions.entrySet()) {
-            if (SpringManagedVersions.isParent(parent.getKey(), buildFile) && parent.getValue().containsKey(version)) {
-                return parent.getValue().get(version);
+        for (Map.Entry<Path, Set<String>> parent : acc.bootVersions.entrySet()) {
+            if (SpringManagedVersions.isParent(parent.getKey(), buildFile) && parent.getValue().contains(version)) {
+                return selectVersion("org.springframework.boot", version, acc, ctx);
             }
         }
         return movedElsewhere("org.springframework.boot", version, acc, ctx);
@@ -604,7 +590,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             }
         }
         if (acc.settingsPluginVersions.getOrDefault(pluginId, emptySet()).contains(version)) {
-            return acc.pluginIdToNewVersion.get(pluginId);
+            return selectVersion(pluginId, version, acc, ctx);
         }
         for (Map.Entry<CatalogPlugins, @Nullable Map<String, String>> catalog : acc.catalogs.entrySet()) {
             CatalogPlugins plugins = catalog.getKey();
@@ -622,15 +608,8 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
     }
 
     private @Nullable String upgradedProperty(String property, String currentVersion, DependencyVersionState acc, ExecutionContext ctx) {
-        String resolvedVersion = acc.pluginIdToNewVersion.get(acc.versionPropNameToPluginId.get(property));
-        if (StringUtils.isBlank(newVersion) || resolvedVersion == null || StringUtils.isBlank(currentVersion)) {
-            return null;
-        }
-        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        return versionComparator == null ? null :
-                versionComparator.upgrade(currentVersion, singletonList(resolvedVersion))
-                        .filter(v -> isPublishedForAll(property, currentVersion, v, acc, ctx))
-                        .orElse(null);
+        String version = selectVersion(acc.versionPropNameToPluginId.get(property), currentVersion, acc, ctx);
+        return version != null && isPublishedForAll(property, currentVersion, version, acc, ctx) ? version : null;
     }
 
     @Override
@@ -660,62 +639,51 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof SourceFile) {
                     GradleProject gradleProject = tree.getMarkers().findFirst(GradleProject.class).orElse(null);
-                    String sbVersion = acc.pluginIdToNewVersion.get("org.springframework.boot");
+                    String currentBoot = gradleProject == null ? null : springBootPluginVersion(tree);
+                    String sbVersion = selectVersion("org.springframework.boot", currentBoot, acc, ctx);
                     if (gradleProject != null && sbVersion != null) {
-                        if (acc.pluginIdToNewVersion.containsKey("org.springframework.boot") &&
-                                gradleProject.getPlugins().stream().anyMatch(plugin -> "io.spring.dependency-management".equals(plugin.getId())) &&
+                        if (gradleProject.getPlugins().stream().anyMatch(plugin -> "io.spring.dependency-management".equals(plugin.getId())) &&
                                 gradleProject.getPlugins().stream().anyMatch(plugin -> "org.springframework.boot".equals(plugin.getId()))) {
-                            //noinspection NullableProblems
-                            AtomicReference<@Nullable String> springBootPluginVersion = new GradlePlugin.Matcher()
-                                    .pluginIdPattern("org.springframework.boot")
-                                    .asVisitor((GradlePlugin plugin, AtomicReference<String> ref) -> {
-                                        if (plugin.getVersion() != null) {
-                                            ref.set(plugin.getVersion());
-                                        }
-                                        return plugin.getTree();
-                                    }).reduce(tree, new AtomicReference<>());
-                            if (springBootPluginVersion.get() != null) {
-                                Set<GroupArtifact> requested = gradleProject.getConfigurations().stream()
-                                        .flatMap(conf -> conf.getRequested().stream())
-                                        .map(Dependency::getGav)
-                                        .map(GroupArtifactVersion::asGroupArtifact)
-                                        .collect(toSet());
-                                try {
-                                    MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                                    List<GroupArtifact> oldPlatformManaged = mpd.download(new GroupArtifactVersion("org.springframework.boot", "spring-boot-dependencies", springBootPluginVersion.get()), null, null, gradleProject.getMavenRepositories())
-                                            .resolve(emptyList(), mpd, gradleProject.getMavenRepositories(), ctx).getDependencyManagement().stream()
-                                            .map(md -> new GroupArtifact(md.getGroupId(), md.getArtifactId()))
-                                            .filter(requested::contains)
-                                            .collect(toList());
-                                    List<GroupArtifactVersion> newPlatformManaged = mpd.download(new GroupArtifactVersion("org.springframework.boot", "spring-boot-dependencies", sbVersion), null, null, gradleProject.getMavenRepositories())
-                                            .resolve(emptyList(), mpd, gradleProject.getMavenRepositories(), ctx).getDependencyManagement().stream()
-                                            .map(md -> new GroupArtifactVersion(md.getGroupId(), md.getArtifactId(), md.getVersion()))
-                                            .filter(gav -> requested.stream().anyMatch(r -> r.equals(gav.asGroupArtifact())))
-                                            .collect(toList());
+                            Set<GroupArtifact> requested = gradleProject.getConfigurations().stream()
+                                    .flatMap(conf -> conf.getRequested().stream())
+                                    .map(Dependency::getGav)
+                                    .map(GroupArtifactVersion::asGroupArtifact)
+                                    .collect(toSet());
+                            try {
+                                MavenPomDownloader mpd = new MavenPomDownloader(ctx);
+                                List<GroupArtifact> oldPlatformManaged = mpd.download(new GroupArtifactVersion("org.springframework.boot", "spring-boot-dependencies", currentBoot), null, null, gradleProject.getMavenRepositories())
+                                        .resolve(emptyList(), mpd, gradleProject.getMavenRepositories(), ctx).getDependencyManagement().stream()
+                                        .map(md -> new GroupArtifact(md.getGroupId(), md.getArtifactId()))
+                                        .filter(requested::contains)
+                                        .collect(toList());
+                                List<GroupArtifactVersion> newPlatformManaged = mpd.download(new GroupArtifactVersion("org.springframework.boot", "spring-boot-dependencies", sbVersion), null, null, gradleProject.getMavenRepositories())
+                                        .resolve(emptyList(), mpd, gradleProject.getMavenRepositories(), ctx).getDependencyManagement().stream()
+                                        .map(md -> new GroupArtifactVersion(md.getGroupId(), md.getArtifactId(), md.getVersion()))
+                                        .filter(gav -> requested.stream().anyMatch(r -> r.equals(gav.asGroupArtifact())))
+                                        .collect(toList());
 
-                                    List<GroupArtifact> newlyManaged = newPlatformManaged.stream().map(GroupArtifactVersion::asGroupArtifact).collect(toList());
-                                    List<GroupArtifact> noLongerManaged = new ArrayList<>(oldPlatformManaged);
-                                    noLongerManaged.removeAll(newlyManaged);
+                                List<GroupArtifact> newlyManaged = newPlatformManaged.stream().map(GroupArtifactVersion::asGroupArtifact).collect(toList());
+                                List<GroupArtifact> noLongerManaged = new ArrayList<>(oldPlatformManaged);
+                                noLongerManaged.removeAll(newlyManaged);
 
-                                    newlyManaged.removeAll(oldPlatformManaged);
+                                newlyManaged.removeAll(oldPlatformManaged);
 
 
-                                    gradleProject = gradleProject.upgradeDirectDependencyVersions(newPlatformManaged, ctx);
-                                    DependencyPlan plan = DependencyPlan.current(ctx);
-                                    List<MavenRepository> repositories = gradleProject.getMavenRepositories();
-                                    for (GroupArtifact ga : noLongerManaged) {
-                                        doAfterVisit(new AddExplicitDependencyVersion(ga.getGroupId(), ga.getArtifactId(), plan == null ? null :
-                                                plan.lastManagedVersion(DependencyPlan.PLUGIN, markerArtifact("org.springframework.boot"),
-                                                        new GroupArtifact("org.springframework.boot", "spring-boot-dependencies"), ga,
-                                                        repositories, ctx)));
-                                    }
-
-                                    for (GroupArtifact ga : newlyManaged) {
-                                        doAfterVisit(new RemoveRedundantDependencyVersions(ga.getGroupId(), ga.getArtifactId(), RemoveRedundantDependencyVersions.Comparator.GTE).getVisitor());
-                                    }
-                                } catch (MavenDownloadingException e) {
-                                    tree = Markup.warn(tree, e);
+                                gradleProject = gradleProject.upgradeDirectDependencyVersions(newPlatformManaged, ctx);
+                                DependencyPlan plan = DependencyPlan.current(ctx);
+                                List<MavenRepository> repositories = gradleProject.getMavenRepositories();
+                                for (GroupArtifact ga : noLongerManaged) {
+                                    doAfterVisit(new AddExplicitDependencyVersion(ga.getGroupId(), ga.getArtifactId(), plan == null ? null :
+                                            plan.lastManagedVersion(DependencyPlan.PLUGIN, markerArtifact("org.springframework.boot"),
+                                                    new GroupArtifact("org.springframework.boot", "spring-boot-dependencies"), ga,
+                                                    repositories, ctx)));
                                 }
+
+                                for (GroupArtifact ga : newlyManaged) {
+                                    doAfterVisit(new RemoveRedundantDependencyVersions(ga.getGroupId(), ga.getArtifactId(), RemoveRedundantDependencyVersions.Comparator.GTE).getVisitor());
+                                }
+                            } catch (MavenDownloadingException e) {
+                                tree = Markup.warn(tree, e);
                             }
                         }
                         gradleProject = gradleProject.upgradeBuildscriptDirectDependencyVersions(singletonList(new GroupArtifactVersion("org.springframework.boot", "org.springframework.boot.gradle.plugin", sbVersion)), ctx);
@@ -727,7 +695,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     GradleProject gradleProject = visited.getMarkers().findFirst(GradleProject.class).orElse(null);
                     if (gradleProject != null) {
                         // The build script's classpath requests the plugins whose versions this file now names
-                        GradleProject updated = PluginClasspath.upgrade(gradleProject, acc.pluginIdToNewVersion, ctx);
+                        GradleProject updated = PluginClasspath.upgrade(gradleProject, selectedFor(gradleProject, ctx), ctx);
                         // A new Spring Boot plugin imports a new BOM, which changes what the dependency management plugin manages
                         updated = SpringManagedVersions.update(updated, tree, visited, ctx);
                         if (updated != gradleProject) {
@@ -736,6 +704,25 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     }
                 }
                 return visited;
+            }
+
+            private @Nullable String springBootPluginVersion(Tree buildFile) {
+                //noinspection NullableProblems
+                return new GradlePlugin.Matcher()
+                        .pluginIdPattern("org.springframework.boot")
+                        .asVisitor((GradlePlugin plugin, AtomicReference<String> ref) -> {
+                            if (plugin.getVersion() != null) {
+                                ref.set(plugin.getVersion());
+                            }
+                            return plugin.getTree();
+                        }).reduce(buildFile, new AtomicReference<>()).get();
+            }
+
+            private Map<String, @Nullable String> selectedFor(GradleProject project, ExecutionContext ctx) {
+                Map<String, @Nullable String> selected = new LinkedHashMap<>();
+                PluginClasspath.requestedVersions(project).forEach((id, version) ->
+                        selected.put(id, selectVersion(id, version, acc, ctx)));
+                return selected;
             }
 
             @Override
@@ -750,7 +737,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     return m;
                 }
 
-                String resolvedVersion = acc.pluginIdToNewVersion.get(plugin.getPluginId());
+                String resolvedVersion = selectVersion(plugin.getPluginId(), plugin.getVersion(), acc, ctx);
                 if (resolvedVersion == null) {
                     return m;
                 }
@@ -763,17 +750,9 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 J.VariableDeclarations.NamedVariable visited = (J.VariableDeclarations.NamedVariable) super.visitVariable(variable, ctx);
                 if (acc.versionPropNameToPluginId.containsKey(visited.getSimpleName()) && visited.getInitializer() instanceof J.Literal) {
                     J.Literal initializer = (J.Literal) visited.getInitializer();
-                    String oldVersion = literalValue(initializer);
-                    String resolvedVersion = acc.pluginIdToNewVersion.get(acc.versionPropNameToPluginId.get(visited.getSimpleName()));
-                    if (resolvedVersion != null && !resolvedVersion.equals(oldVersion)) {
-                        VersionComparator versionComparator = Semver.validate(resolvedVersion, versionPattern).getValue();
-                        if (versionComparator == null) {
-                            return visited;
-                        }
-                        Optional<String> finalVersion = versionComparator.upgrade(oldVersion != null ? oldVersion : "", singletonList(resolvedVersion));
-                        if (finalVersion.isPresent()) {
-                            return visited.withInitializer(ChangeStringLiteral.withStringValue(initializer, finalVersion.get()));
-                        }
+                    String resolvedVersion = selectVersion(acc.versionPropNameToPluginId.get(visited.getSimpleName()), literalValue(initializer), acc, ctx);
+                    if (resolvedVersion != null) {
+                        return visited.withInitializer(ChangeStringLiteral.withStringValue(initializer, resolvedVersion));
                     }
                 }
                 return visited;
@@ -799,11 +778,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     if (plan != null) {
                         plan.settle();
                     }
-                    useRecordedVersions(acc, ctx);
-                    acc.pluginIdToNewVersion.keySet().removeIf(id -> isSuperseded(acc, id, ctx));
-                    if (!acc.bootVersions.isEmpty() && isSuperseded(acc, "org.springframework.boot", ctx)) {
-                        acc.bootVersions.clear();
-                    }
+                    useRecordedVersions(acc);
                     if (propertiesVisitor.isAcceptable(sourceFile, ctx)) {
                         t = propertiesVisitor.visitNonNull(t, ctx);
                     }

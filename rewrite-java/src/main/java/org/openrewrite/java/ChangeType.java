@@ -1158,7 +1158,7 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                             return null;
                         } else {
                             String newPkg = targetType.getPackageName();
-                            return JavaTemplate.builder(newPkg).contextSensitive().build().apply(getCursor(), pkg.getCoordinates().replace());
+                            return pkg.withExpression(PackageNameUtils.rename(pkg.getExpression(), newPkg));
                         }
                     }
                 }

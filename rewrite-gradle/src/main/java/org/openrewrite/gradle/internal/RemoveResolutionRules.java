@@ -346,7 +346,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
      * What a rule such as {@code if (requested.group == 'g' && requested.name == 'a') { useVersion '1' }} pins.
      */
     @Value
-    private static class Pins {
+    static class Pins {
         String group;
 
         /**
@@ -355,10 +355,14 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         @Nullable
         Expression names;
 
-        String version;
+        Expression useVersion;
 
         @Nullable
         String because;
+
+        String getVersion() {
+            return Objects.requireNonNull(string(useVersion));
+        }
 
         Set<String> names() {
             Set<String> found = new LinkedHashSet<>();
@@ -367,6 +371,14 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
         }
 
         static @Nullable Pins of(J.If rule) {
+            Pins pins = ofAnyVersion(rule);
+            return pins == null || string(pins.useVersion) == null ? null : pins;
+        }
+
+        /**
+         * Also finds a version that isn't a string literal.
+         */
+        static @Nullable Pins ofAnyVersion(J.If rule) {
             Expression condition = rule.getIfCondition().getTree();
             String group = comparedTo(condition, "group");
             Expression names = null;
@@ -386,7 +398,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
                 }
             }
 
-            String version = null;
+            Expression version = null;
             String because = null;
             Statement then = rule.getThenPart();
             for (Statement s : then instanceof J.Block ? ((J.Block) then).getStatements() : singletonList(then)) {
@@ -396,7 +408,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
                 }
                 J.MethodInvocation call = (J.MethodInvocation) statement;
                 if (METHOD_USE_VERSION.equals(call.getSimpleName()) && version == null) {
-                    version = string(call.getArguments().get(0));
+                    version = call.getArguments().get(0);
                 } else if (METHOD_BECAUSE.equals(call.getSimpleName())) {
                     because = string(call.getArguments().get(0));
                     because = because == null ? "" : because;
@@ -530,7 +542,7 @@ public abstract class RemoveResolutionRules extends JavaIsoVisitor<ExecutionCont
                 METHOD_RESOLUTION_STRATEGY.equals(((J.Identifier) m.getSelect()).getSimpleName());
     }
 
-    private static boolean isInside(Cursor cursor, String methodName) {
+    static boolean isInside(Cursor cursor, String methodName) {
         return cursor.dropParentUntil(value -> value == Cursor.ROOT_VALUE ||
                                                value instanceof J.MethodInvocation &&
                                                methodName.equals(((J.MethodInvocation) value).getSimpleName()))
