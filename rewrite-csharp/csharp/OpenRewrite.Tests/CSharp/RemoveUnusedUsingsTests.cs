@@ -100,6 +100,29 @@ public class RemoveUnusedUsingsTests : RewriteTest
             )
         );
 
+    [Fact]
+    public void AUsingInsideANamespaceCanStartWithAnAlias() =>
+        RewriteRun(
+            spec => spec.SetRecipe(new RemoveUnusedUsings()),
+            CSharp(
+                """
+                using Sys = System;
+
+                namespace N
+                {
+                    using Sys.Text;
+                    using static Sys.Math;
+
+                    class C
+                    {
+                        Encoding e;
+                        int i = Abs(1);
+                    }
+                }
+                """
+            )
+        );
+
     [Theory]
     // names without a type that say nothing about the usings
     [InlineData("string M(int i) => $\"{i:X2}\" + nameof(M);", true)]

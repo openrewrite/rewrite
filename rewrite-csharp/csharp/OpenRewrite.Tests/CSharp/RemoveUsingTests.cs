@@ -81,6 +81,8 @@ public class RemoveUsingTests : RewriteTest
     [InlineData("using T = System.Text;", "T::Encoding e;", "System.Text.StringBuilder")]
     // only a documentation comment names it
     [InlineData("using System.Text;", "/// <summary><see cref=\"Encoding\"/></summary>\n    void M() { }", "System.Text.StringBuilder")]
+    [InlineData("using System.Text;", "/** <see cref=\"Encoding\"/> */\n    void M() { }", "System.Text.StringBuilder")]
+    [InlineData("using T = System.Text;", "/** <see cref='T.Encoding'/> */\n    void M() { }", "System.Text.StringBuilder")]
     [InlineData("using System.Linq;", "object M() => Missing().First();", "System.Linq.*")]
     // a name without a type, as a recipe may have written it
     [InlineData("using System.Missing;", "Widget w;", "System.Missing.Widget")]
@@ -126,6 +128,35 @@ public class RemoveUsingTests : RewriteTest
         "void M(int[] l) { foreach (var (a, b) in l) { } }")]
     [InlineData("static class E { public static void Add(this System.Collections.Generic.Stack<int> s, int i) { } }",
         "object M() => new System.Collections.Generic.Stack<int> { 1 };")]
+    // the type declares the method, but not for these arguments
+    [InlineData("static class E { public static void Add(this System.Collections.Generic.List<(int, int)> l, int a, int b) { } }",
+        "object M() => new System.Collections.Generic.List<(int, int)> { { 1, 2 } };")]
+    [InlineData("static class E { public static void Add(this System.Collections.Generic.List<int> l, string s) { } }",
+        "object M() => new System.Collections.Generic.List<int> { \"1\" };")]
+    [InlineData("static class E { public static void Deconstruct(this App.C.R r, out int a, out int b, out int c) { a = b = c = 0; } }",
+        "internal record R(int A, int B); void M(R r) { var (a, b, c) = r; }")]
+    // a part of the value, and the element of a collection whose own type arguments don't show it
+    [InlineData("static class E { public static void Deconstruct(this int i, out int a, out int b) { a = b = i; } }",
+        "void M((int, int) t) { var (a, (b, c)) = t; }")]
+    [InlineData("static class E { public static void Deconstruct(this int i, out int a, out int b) { a = b = i; } }",
+        "void M() { var (a, (b, c)) = (1, 2); }")]
+    [InlineData("static class E { public static void Deconstruct<K, V>(this System.Collections.Generic.KeyValuePair<K, V> p, out K k, out V v, out int i) { k = p.Key; v = p.Value; i = 0; } }",
+        "void M(System.Collections.Generic.Dictionary<int, int> d) { foreach (var (a, b, c) in d) { } }")]
+    // types without methods of their own, and a loop of the other kind
+    [InlineData("static class E { public static System.Collections.Generic.IEnumerator<int> GetEnumerator(this System.Range r) => null; }",
+        "void M() { foreach (var x in 1..3) { } }")]
+    [InlineData("static class E { public static System.Runtime.CompilerServices.TaskAwaiter GetAwaiter(this System.Threading.Tasks.Task[] t) => default; }",
+        "async System.Threading.Tasks.Task M(System.Threading.Tasks.Task[] t) { await t; }")]
+    [InlineData("static class E { public static System.Runtime.CompilerServices.TaskAwaiter GetAwaiter<T>(this T t) where T : struct => default; }",
+        "async System.Threading.Tasks.Task M<T>(T t) where T : struct { await t; }")]
+    [InlineData("static class E { public static System.Collections.Generic.IAsyncEnumerator<int> GetAsyncEnumerator(this System.Collections.Generic.List<int> l) => null; }",
+        "async System.Threading.Tasks.Task M(System.Collections.Generic.List<int> l) { await foreach (var x in l) { } }")]
+    [InlineData("static class E { public static System.Collections.Generic.IEnumerator<int> GetEnumerator(this System.Version v) => null; }",
+        "int[] M(System.Version v) => [..v];")]
+    [InlineData("static class E { public static ref int GetPinnableReference(this System.Version v) => throw null; }",
+        "unsafe void M(System.Version v) { fixed (int* p = v) { } }")]
+    [InlineData("static class E { extension(App.C c) { public int P { get => 1; set { } } } }", "object M() => new C { P = 1 };")]
+    [InlineData("static class E { extension(App.C c) { public int P => 1; } }", "bool M(C c) => c is { P: 1 };")]
     [InlineData("static class E { extension(int i) { public int Twice => i * 2; } }", "int M() => 1.Twice;")]
     [InlineData("static class E { extension(int i) { public int Plus(int j) => i + j; } }", "int M() => 1.Plus(2);")]
     public void KeepsTheUsingOfAnExtensionThatIsCalledWithoutItsName(string extension, string member) =>
@@ -135,6 +166,29 @@ public class RemoveUsingTests : RewriteTest
             namespace App { class C { {{member}} } }
             namespace Ext { {{extension}} }
             """, "Ext.E");
+
+    [Theory]
+    [InlineData("object o = new System.Collections.Generic.List<long?> { 1, 2L, null };")]
+    [InlineData("object o = new System.Collections.Generic.Dictionary<string, object> { { \"a\", 1 } };")]
+    [InlineData("void M(System.Collections.Generic.Dictionary<int, (int, int)> d) { foreach (var (a, (b, c)) in d) { } }")]
+    [InlineData("unsafe void M(int[] a, string s) { fixed (int* p = a) { } fixed (int* p = &a[0]) { } fixed (char* p = s) { } }")]
+    [InlineData("async System.Threading.Tasks.Task M(System.Collections.Generic.IAsyncEnumerable<int> e) { await foreach (var x in e) { } }")]
+    public void ACallThatTheTypeAnswersItselfNeedsNoUsing(string member)
+    {
+        var rest = $$"""class C { {{member}} }""";
+
+        Assert.Equal(rest, Remove("using System.Text;\n\n" + rest, "System.Text.StringBuilder"));
+    }
+
+    [Fact]
+    public void AUsingCanWriteANameVerbatim() =>
+        AssertKept(
+            """
+            using Some.@Names;
+
+            class C { T t; }
+            namespace Some.Names { class T { } }
+            """, "Some.Names.T");
 
     [Fact]
     public void EachNamespaceKeepsTheUsingsItNeeds()
@@ -272,6 +326,12 @@ public class RemoveUsingTests : RewriteTest
     // the branch that isn't compiled has no types, so a name that only it has can come from any using
     [InlineData("int i;", "Encoding e;", true)]
     [InlineData("int i;", "object o = \"\".Unknown();", true)]
+    // the compiled branch writes the name in a way that needs no using
+    [InlineData("System.Text.Encoding e;", "Encoding e;", true)]
+    [InlineData("int M(string s) => s.Length;", "int M(string s) => s.Length();", true)]
+    // only the other branch has the compiler call a method that the code doesn't name
+    [InlineData("async void M(int i) { M(i); }", "async void M(int i) { await i; }", true)]
+    [InlineData("object M(int[] i) => M(i);", "object M(int[] i) => from M in i select M;", true)]
     public void AFileWithConditionalBlocksKeepsWhatABranchMayNeed(string compiled, string other, bool kept)
     {
         var rest = $$"""

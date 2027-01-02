@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using System.Text.RegularExpressions;
 using OpenRewrite.Core;
 using OpenRewrite.Java;
 
@@ -21,13 +22,14 @@ namespace OpenRewrite.CSharp;
 /// <summary>
 /// What the code in a compilation unit or a namespace declaration may need its usings for.
 /// </summary>
-internal sealed class UsingNeeds
+internal sealed partial class UsingNeeds
 {
     private readonly HashSet<string> _namespaces = new(StringComparer.Ordinal);
     private readonly HashSet<string> _typesOfMembers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unresolvedNames = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, UsingNeeds> _nested = [];
+    private HashSet<string> _aliases = new(StringComparer.Ordinal);
     private bool _unresolvedCall;
     private bool _anyNamespace;
 
@@ -52,7 +54,7 @@ internal sealed class UsingNeeds
         var needs = new UsingNeeds();
         var finder = new Finder(needs);
         finder.Visit(directive.Branches[0].Element, 0);
-        var known = finder.AllNames.ToHashSet(StringComparer.Ordinal);
+        var known = finder.AllNames.ToHashSet();
         var hasUnresolved = needs.HasUnresolved;
         foreach (var branch in directive.Branches.Skip(1))
         {
@@ -80,21 +82,22 @@ internal sealed class UsingNeeds
         {
             return true;
         }
-        var name = AddUsing.QualifiedNameOf(directive.NamespaceOrType);
+        var name = NameOf(directive);
         if (!directive.IsStatic)
         {
-            // A using inside a namespace can leave out the names of the namespaces around it
-            return name == null || _namespaces.Any(ns => ns == name || ns.EndsWith("." + name, StringComparison.Ordinal));
+            // A using inside a namespace can leave out the names of the namespaces around it, or start with an alias
+            return name == null || _aliases.Contains(name.Split('.')[0]) ||
+                   _namespaces.Any(ns => ns == name || ns.EndsWith("." + name, StringComparison.Ordinal));
         }
         // A static using also imports the members that the type inherits
         for (var type = TypeUtils.AsClass(directive.NamespaceOrType.Type); type != null; type = TypeUtils.AsClass(type.Supertype))
         {
-            if (_typesOfMembers.Contains(type.FullyQualifiedName))
+            if (_typesOfMembers.Contains(WithoutVerbatim(type.FullyQualifiedName)))
             {
                 return true;
             }
         }
-        return name == null || _typesOfMembers.Contains(name);
+        return name == null || _aliases.Contains(name.Split('.')[0]) || _typesOfMembers.Contains(name);
     }
 
     /// <summary>Whether a type's name is written, which an attribute can do without its suffix.</summary>
@@ -102,11 +105,25 @@ internal sealed class UsingNeeds
         names.Contains(type) ||
         type.EndsWith("Attribute", StringComparison.Ordinal) && names.Contains(type[..^"Attribute".Length]);
 
+    /// <summary>The namespace or type that a using names, as <see cref="WithoutVerbatim"/> writes it.</summary>
+    internal static string? NameOf(UsingDirective directive) =>
+        AddUsing.QualifiedNameOf(directive.NamespaceOrType) is { } name ? WithoutVerbatim(name) : null;
+
+    /// <summary>A name without the <c>@</c> that code can write before any identifier and the type model writes only
+    /// before keywords.</summary>
+    internal static string WithoutVerbatim(string name) => name.Replace("@", "");
+
     internal static string? NamespaceOf(string fullyQualifiedTypeName) =>
         fullyQualifiedTypeName.LastIndexOf('.') is > 0 and var dot ? fullyQualifiedTypeName[..dot] : null;
 
     internal static string SimpleNameOf(string fullyQualifiedTypeName) =>
         TypeUtils.WithoutArity(fullyQualifiedTypeName[(fullyQualifiedTypeName.LastIndexOfAny(['.', '$']) + 1)..]);
+
+    [GeneratedRegex("""\bcref\s*=\s*(?:"([^"]*)"|'([^']*)')""")]
+    private static partial Regex Cref();
+
+    [GeneratedRegex(@"\w+")]
+    private static partial Regex Word();
 
     private sealed class Finder(UsingNeeds root) : CSharpVisitor<int>
     {
@@ -119,9 +136,21 @@ internal sealed class UsingNeeds
 
         private readonly List<(string Name, UsingNeeds Needs)> _enclosing = [("", root)];
 
-        internal HashSet<string> AllNames { get; } = new(StringComparer.Ordinal);
+        /// <summary>The names with how they are written, as only a name written alike needs the same usings:
+        /// <c>Encoding</c> needs one that <c>System.Text.Encoding</c> doesn't.</summary>
+        internal HashSet<(string Name, NameUse Use)> AllNames { get; } = [];
 
-        public override J VisitUsingDirective(UsingDirective directive, int p) => directive;
+        /// <summary><see cref="Implicit"/> stands for a method that the compiler calls and the code doesn't name.</summary>
+        internal enum NameUse { Simple, Member, Call, Implicit }
+
+        public override J VisitUsingDirective(UsingDirective directive, int p)
+        {
+            if (directive.Alias is { } alias)
+            {
+                root._aliases.Add(Cs.GetValueText(alias.Element));
+            }
+            return directive;
+        }
 
         public override J VisitNamespaceDeclaration(NamespaceDeclaration ns, int p)
         {
@@ -132,14 +161,15 @@ internal sealed class UsingNeeds
             {
                 if (padded.Element is UsingDirective directive)
                 {
+                    VisitUsingDirective(directive, p);
                     Visit(directive.NamespaceOrType, p);
                 }
             }
             // The namespace that a using names has no type
             root.HasUnresolved = hasUnresolved;
 
-            var name = AddUsing.QualifiedNameOf(ns.Name.Element) ?? "";
-            var needs = new UsingNeeds();
+            var name = WithoutVerbatim(AddUsing.QualifiedNameOf(ns.Name.Element) ?? "");
+            var needs = new UsingNeeds { _aliases = root._aliases };
             root._nested[ns.Id] = needs;
             _enclosing.Add((_enclosing.Count > 1 ? _enclosing[^1].Name + "." + name : name, needs));
             foreach (var member in ns.Members)
@@ -157,6 +187,18 @@ internal sealed class UsingNeeds
                 if (comment is CsDocComment.DocComment doc)
                 {
                     new CsDocCommentVisitor<int>(this) { Cursor = Cursor }.Visit(doc, p);
+                }
+                // The tree keeps a /** */ comment as text, so what its names resolve to isn't known
+                else if (comment is TextComment { Multiline: true } block && block.Text.StartsWith('*'))
+                {
+                    foreach (Match cref in Cref().Matches(block.Text))
+                    {
+                        NeedAny();
+                        foreach (Match word in Word().Matches(cref.Groups[1].Value + " " + cref.Groups[2].Value))
+                        {
+                            Need(needs => needs._names.Add(word.Value));
+                        }
+                    }
                 }
             }
             return space;
@@ -197,7 +239,7 @@ internal sealed class UsingNeeds
             var name = Cs.GetValueText(identifier);
             if (!IsDeclaredName(identifier))
             {
-                AllNames.Add(name);
+                AllNames.Add((name, UseOf(identifier)));
             }
             switch (Cursor.ParentTree.Value)
             {
@@ -213,6 +255,15 @@ internal sealed class UsingNeeds
                 case AliasQualifiedName qualified when qualified.Name.Id == identifier.Id:
                 case MethodInvocation { Select: not null } call when call.Name.Id == identifier.Id:
                     return identifier;
+                case NamedExpression named when named.Name.Element.Id == identifier.Id:
+                case Assignment assignment when assignment.Variable.Id == identifier.Id &&
+                                                Cursor.ParentTree.ParentTree.Value is InitializerExpression:
+                    // Only an extension property can be set or matched here and belong to a static class
+                    if ((identifier.FieldType as JavaType.Variable)?.Owner is { } owner && IsStaticClass(owner))
+                    {
+                        NeedExtensionsOf(owner);
+                    }
+                    break;
             }
 
             Need(needs => needs._names.Add(name));
@@ -231,7 +282,7 @@ internal sealed class UsingNeeds
             {
                 if (type.LastIndexOf('$') is > 0 and var nested)
                 {
-                    Need(needs => needs._typesOfMembers.Add(type[..nested]));
+                    Need(needs => needs._typesOfMembers.Add(WithoutVerbatim(type[..nested])));
                 }
                 else
                 {
@@ -265,6 +316,15 @@ internal sealed class UsingNeeds
             return name is not ("" or "var" or "_");
         }
 
+        private NameUse UseOf(Identifier identifier) => Cursor.ParentTree.Value switch
+        {
+            FieldAccess access when access.Name.Element.Id == identifier.Id => NameUse.Member,
+            MemberReference reference when reference.Reference.Element.Id == identifier.Id => NameUse.Member,
+            AliasQualifiedName qualified when qualified.Name.Id == identifier.Id => NameUse.Member,
+            MethodInvocation { Select: not null } call when call.Name.Id == identifier.Id => NameUse.Call,
+            _ => NameUse.Simple
+        };
+
         private bool IsDeclaredName(Identifier identifier) => Cursor.ParentTree.Value switch
         {
             NamedVariable variable => variable.Name.Id == identifier.Id,
@@ -276,83 +336,267 @@ internal sealed class UsingNeeds
 
         public override J VisitAwaitExpression(AwaitExpression await, int p)
         {
-            NeedUnlessDeclared(await.Expression.Type, "GetAwaiter");
+            // An await foreach awaits no value
+            if (await.Expression is not StatementExpression)
+            {
+                NeedUnlessDeclared(await.Expression, "GetAwaiter");
+            }
             return base.VisitAwaitExpression(await, p);
         }
 
         public override J VisitForEachLoop(ForEachLoop loop, int p)
         {
-            NeedUnlessDeclared(loop.LoopControl.Iterable.Element.Type, "GetEnumerator", "GetAsyncEnumerator");
+            NeedUnlessDeclared(loop.LoopControl.Iterable.Element, GetEnumerator);
             return base.VisitForEachLoop(loop, p);
         }
 
         public override J VisitForEachVariableLoop(ForEachVariableLoop loop, int p)
         {
-            var iterable = loop.ControlElement.Iterable.Element.Type;
-            NeedUnlessDeclared(iterable, "GetEnumerator", "GetAsyncEnumerator");
-            NeedUnlessDeclared(iterable switch
-            {
-                JavaType.Array array => array.ElemType,
-                JavaType.Parameterized { TypeParameters: [var element] } => element,
-                _ => null
-            }, "Deconstruct");
+            var iterable = loop.ControlElement.Iterable.Element;
+            NeedUnlessDeclared(iterable, GetEnumerator);
+            NeedToDeconstruct(ElementTypeOf(iterable.Type), loop.ControlElement.Variable.Element);
             return base.VisitForEachVariableLoop(loop, p);
+        }
+
+        public override J VisitSpreadExpression(SpreadExpression spread, int p)
+        {
+            NeedUnlessDeclared(spread.Expression, "GetEnumerator");
+            return base.VisitSpreadExpression(spread, p);
+        }
+
+        public override J VisitQueryExpression(QueryExpression query, int p)
+        {
+            AllNames.Add(("from", NameUse.Implicit));
+            return base.VisitQueryExpression(query, p);
+        }
+
+        private string GetEnumerator =>
+            Cursor.ParentTree is { Value: StatementExpression, ParentTree.Value: AwaitExpression }
+                ? "GetAsyncEnumerator"
+                : "GetEnumerator";
+
+        public override J VisitFixedStatement(FixedStatement statement, int p)
+        {
+            foreach (var variable in statement.Declarations.Tree.Element.Variables)
+            {
+                // The address of a variable, or a pointer that a cast makes, calls nothing
+                if (variable.Element.Initializer?.Element is { } value and not (Unary or TypeCast))
+                {
+                    NeedUnlessDeclared(value, "GetPinnableReference");
+                }
+            }
+            return base.VisitFixedStatement(statement, p);
         }
 
         public override J VisitDeconstructionPattern(DeconstructionPattern pattern, int p)
         {
-            NeedUnlessDeclared(pattern.Type, "Deconstruct");
+            AllNames.Add(("Deconstruct", NameUse.Implicit));
+            if (!IsTuple(pattern.Type) && !MayDeclare(pattern.Type, "Deconstruct", pattern.Nested.Elements.Count))
+            {
+                NeedAny();
+            }
             return base.VisitDeconstructionPattern(pattern, p);
         }
 
         public override J VisitAssignment(Assignment assignment, int p)
         {
-            if (assignment.Variable is TupleExpression or DeclarationExpression { Variables: ParenthesizedVariableDesignation })
-            {
-                NeedUnlessDeclared(assignment.AssignmentValue.Element.Type, "Deconstruct");
-            }
-            if (AddsElements(assignment.AssignmentValue.Element))
-            {
-                NeedUnlessDeclared(assignment.Variable.Type, "Add");
-            }
+            var value = assignment.AssignmentValue.Element;
+            NeedToDeconstruct(value.Type, assignment.Variable, value);
+            NeedToAdd(assignment.Variable.Type, value);
             return base.VisitAssignment(assignment, p);
         }
 
         public override J VisitNewClass(NewClass newClass, int p)
         {
-            if (newClass.Body?.Statements is [{ Element: ExpressionStatement { Expression: { } initializer } }] && AddsElements(initializer))
+            if (newClass.Body?.Statements is [{ Element: ExpressionStatement { Expression: { } initializer } }])
             {
-                NeedUnlessDeclared(newClass.Type, "Add");
+                NeedToAdd(newClass.Type, initializer);
             }
             return base.VisitNewClass(newClass, p);
         }
 
-        private static bool AddsElements(Expression value) =>
-            value is InitializerExpression { Expressions.Elements: var elements } &&
-            elements.Any(e => e.Element is not (Assignment or Empty));
-
-        /// <summary>Needs every using when an extension method, which the tree doesn't name, has to stand in for a
-        /// method that the type doesn't declare.</summary>
-        private void NeedUnlessDeclared(JavaType? type, params string[] methods)
+        private void NeedToAdd(JavaType? type, Expression value)
         {
-            if (!MayDeclare(type, methods))
+            if (value is not InitializerExpression { Expressions.Elements: var elements })
             {
-                Need(needs => needs._anyNamespace = true);
+                return;
+            }
+            foreach (var element in elements)
+            {
+                if (element.Element is Assignment or Empty)
+                {
+                    continue;
+                }
+                AllNames.Add(("Add", NameUse.Implicit));
+                var arguments = element.Element is InitializerExpression { Expressions.Elements: var several }
+                    ? several.Select(e => e.Element.Type).ToList()
+                    : [element.Element.Type];
+                if (!MayDeclare(type, "Add", arguments.Count, add => Accepts(add, arguments, type)))
+                {
+                    NeedAny();
+                }
             }
         }
 
-        private static bool MayDeclare(JavaType? type, string[] methods) => type switch
+        /// <summary>Whether a method may take the arguments. A conversion that the type model doesn't show makes this
+        /// false, which only keeps a using that could go.</summary>
+        private static bool Accepts(JavaType.Method method, List<JavaType?> arguments, JavaType? receiver)
         {
-            JavaType.Primitive primitive =>
-                primitive.Kind == JavaType.Primitive.PrimitiveKind.String && methods.Contains("GetEnumerator"),
-            JavaType.Parameterized parameterized => MayDeclare(parameterized.Type, methods),
-            JavaType.Class c and not JavaType.ShallowClass =>
-                c.FullyQualifiedName.StartsWith("System.ValueTuple", StringComparison.Ordinal) ||
-                c.Methods?.Any(m => methods.Contains(m.Name[(m.Name.LastIndexOf('.') + 1)..])) == true ||
-                c.Supertype != null && MayDeclare(c.Supertype, methods) ||
-                c.Interfaces?.Any(i => MayDeclare(i, methods)) == true,
-            _ => true
-        };
+            return arguments.Zip(method.ParameterTypes!).All(pair => IsPassable(pair.First, pair.Second));
+
+            bool IsPassable(JavaType? from, JavaType? to) => (from, to) switch
+            {
+                (not (JavaType.Primitive or JavaType.FullyQualified or JavaType.Array) or JavaType.Unknown, _) => true,
+                (_, null or JavaType.Unknown) => true,
+                (JavaType.Primitive { Kind: JavaType.PrimitiveKind.Null }, _) => true,
+                (JavaType.Primitive a, JavaType.Primitive b) => a.Kind == b.Kind || IsNumeric(a) && IsNumeric(b),
+                (_, JavaType.Parameterized { TypeParameters: [var inner] }) when
+                    TypeUtils.GetFullyQualifiedName(to) == "System.Nullable`1" => IsPassable(from, inner),
+                (_, JavaType.GenericTypeVariable) =>
+                    receiver is not JavaType.Parameterized { TypeParameters: { } types } ||
+                    types.Any(type => type is not JavaType.GenericTypeVariable && IsPassable(from, type)),
+                _ => TypeUtils.IsObject(to) || TypeUtils.IsString(from) && TypeUtils.IsString(to) ||
+                     TypeUtils.IsAssignableTo(from, to)
+            };
+
+            static bool IsNumeric(JavaType.Primitive primitive) =>
+                primitive.Kind is not (JavaType.PrimitiveKind.Boolean or JavaType.PrimitiveKind.String);
+        }
+
+        /// <summary>Needs every using when a value, or a part of it, is taken apart by an extension method.</summary>
+        private void NeedToDeconstruct(JavaType? type, J target, Expression? value = null)
+        {
+            var targets = target switch
+            {
+                TupleExpression tuple => tuple.Arguments.Elements.Select(e => (J)e.Element).ToList(),
+                DeclarationExpression { Variables: ParenthesizedVariableDesignation variables } => PartsOf(variables),
+                ParenthesizedVariableDesignation variables => PartsOf(variables),
+                _ => null
+            };
+            if (targets == null)
+            {
+                return;
+            }
+            AllNames.Add(("Deconstruct", NameUse.Implicit));
+            if (value is TupleExpression { Arguments.Elements: var values } && values.Count == targets.Count)
+            {
+                for (var i = 0; i < targets.Count; i++)
+                {
+                    var part = values[i].Element is NamedExpression named ? named.Expression : values[i].Element;
+                    NeedToDeconstruct(part.Type, targets[i], part);
+                }
+                return;
+            }
+
+            IList<JavaType>? types = null;
+            if (IsTuple(type))
+            {
+                types = (type as JavaType.Parameterized)?.TypeParameters;
+            }
+            else if (!MayDeclare(type, "Deconstruct", targets.Count, method =>
+                         (types = method.ParameterTypes?.Select(t => Substitute(t, type)).ToList()) != null))
+            {
+                NeedAny();
+                return;
+            }
+            for (var i = 0; i < targets.Count && i < types?.Count; i++)
+            {
+                NeedToDeconstruct(types[i], targets[i]);
+            }
+
+            static List<J> PartsOf(ParenthesizedVariableDesignation variables) =>
+                variables.Variables.Elements.Select(e => (J)e.Element).ToList();
+        }
+
+        private static bool IsTuple(JavaType? type) =>
+            TypeUtils.GetFullyQualifiedName(type)?.StartsWith("System.ValueTuple", StringComparison.Ordinal) == true;
+
+        /// <summary>What a loop over the type iterates, null when that isn't known.</summary>
+        private static JavaType? ElementTypeOf(JavaType? type)
+        {
+            switch (type)
+            {
+                case JavaType.Array array:
+                    return array.ElemType;
+                case JavaType.Parameterized { TypeParameters: { } arguments } parameterized:
+                    if (arguments.Count == 1 && TypeUtils.GetFullyQualifiedName(parameterized) is
+                            "System.Collections.Generic.IEnumerable`1" or "System.Collections.Generic.IAsyncEnumerable`1")
+                    {
+                        return arguments[0];
+                    }
+                    var element = ElementTypeOf(parameterized.Type);
+                    // A type such as Span<T> is iterated without an interface
+                    return element != null ? Substitute(element, parameterized)
+                        : arguments.Count == 1 ? arguments[0]
+                        : null;
+                case JavaType.Class c and not JavaType.ShallowClass:
+                    return (c.Interfaces ?? []).Append(c.Supertype).Select(ElementTypeOf).FirstOrDefault(t => t != null);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>A type that a generic type's declaration mentions, with the arguments of the type given.</summary>
+        private static JavaType Substitute(JavaType type, JavaType? generic)
+        {
+            if (generic is not JavaType.Parameterized { TypeParameters: { } arguments } ||
+                TypeUtils.AsClass(generic)?.TypeParameters is not { } parameters)
+            {
+                return type;
+            }
+            return type switch
+            {
+                JavaType.GenericTypeVariable variable => parameters.Zip(arguments)
+                    .FirstOrDefault(pair => pair.First is JavaType.GenericTypeVariable v && v.Name == variable.Name)
+                    .Second ?? type,
+                JavaType.Parameterized { TypeParameters: { } nested } parameterized =>
+                    new JavaType.Parameterized(parameterized.Type, nested.Select(t => Substitute(t, generic)).ToList()),
+                _ => type
+            };
+        }
+
+        /// <summary>Needs every using when an extension method, which the tree doesn't name, has to stand in for a
+        /// method that the value's type doesn't declare.</summary>
+        private void NeedUnlessDeclared(Expression value, string method)
+        {
+            AllNames.Add((method, NameUse.Implicit));
+            // The tree has no type for a tuple or a range, and neither declares any of the methods
+            if (value is TupleExpression or RangeExpression || !MayDeclare(value.Type, method))
+            {
+                NeedAny();
+            }
+        }
+
+        private void NeedAny() => Need(needs => needs._anyNamespace = true);
+
+        /// <summary>Whether a type has a method, true for a type that isn't known.</summary>
+        private static bool MayDeclare(JavaType? type, string name, int? parameters = null,
+            Func<JavaType.Method, bool>? accepts = null)
+        {
+            // Only a loop also uses a method that an interface declares or that implements one explicitly
+            var isEnumerator = name is "GetEnumerator" or "GetAsyncEnumerator";
+            return Declares(type);
+
+            bool Declares(JavaType? candidate) => candidate switch
+            {
+                JavaType.Primitive primitive => primitive.Kind == JavaType.PrimitiveKind.String &&
+                                                name is "GetEnumerator" or "GetPinnableReference",
+                JavaType.Array => name is "GetEnumerator" or "GetPinnableReference",
+                JavaType.GenericTypeVariable variable => variable.Bounds?.Any(Declares) == true,
+                JavaType.Parameterized parameterized => Declares(parameterized.Type),
+                JavaType.Class c and not JavaType.ShallowClass =>
+                    c.Methods?.Any(IsMatch) == true ||
+                    c.Supertype != null && Declares(c.Supertype) ||
+                    (isEnumerator || c.ClassKind == JavaType.FullyQualified.FullyQualifiedKind.Interface) &&
+                    c.Interfaces?.Any(Declares) == true,
+                _ => true
+            };
+
+            bool IsMatch(JavaType.Method method) =>
+                (isEnumerator ? method.Name[(method.Name.LastIndexOf('.') + 1)..] : method.Name) == name &&
+                (parameters == null || (method.ParameterTypes?.Count ?? 0) == parameters) &&
+                (accepts == null || accepts(method));
+        }
 
         private void NeedIfExtension(JavaType? declaringType, Expression receiver)
         {
@@ -376,12 +620,13 @@ internal sealed class UsingNeeds
         {
             if (TypeUtils.GetFullyQualifiedName(type) is { } name)
             {
-                Need(needs => needs._typesOfMembers.Add(name));
+                Need(needs => needs._typesOfMembers.Add(WithoutVerbatim(name)));
             }
         }
 
         private void NeedNamespace(string? name)
         {
+            name = name == null ? null : WithoutVerbatim(name);
             // A namespace sees its own types and those of the namespaces around it
             if (name != null && !(_enclosing[^1].Name + ".").StartsWith(name + ".", StringComparison.Ordinal))
             {
