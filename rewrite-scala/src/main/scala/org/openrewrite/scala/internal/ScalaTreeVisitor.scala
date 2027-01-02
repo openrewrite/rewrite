@@ -676,7 +676,6 @@ class ScalaTreeVisitor(
     val closeParen = positionOfNext(")", cursor)
     if (closeParen >= 0) cursor = closeParen + 1
     if (app.args.isEmpty) args.addAll(noArguments(parenInterior(openIdx, closeParen)))
-    updateCursor(app.span.end)
     val mt = methodTypeAt(app)
     new J.MethodInvocation(Tree.randomId(), prefix, Markers.EMPTY,
       null, null, typedMethodName(nameId, mt),
@@ -1057,8 +1056,23 @@ class ScalaTreeVisitor(
     )
   }
 
+  /**
+   * Whether this is a call `this(...)` of another constructor, with one or more argument lists. Dotty gives no
+   * position to its `this`, and so places a call without arguments before it at the next argument there is.
+   */
+  private def isSelfCall(tree: Trees.Tree[?]): Boolean = tree match {
+    case app: Trees.Apply[?] => isSelfCall(app.fun)
+    case id: Trees.Ident[?] => id.name.toString == "<init>"
+    case _ => false
+  }
+
   private def visitMethodInvocation(app: Trees.Apply[?]): J = {
-    val prefix = extractPrefix(app.span)
+    val selfCall = isSelfCall(app)
+    val prefix = if (selfCall) {
+      val start = cursor
+      cursor = indexOfNextNonWhitespace(cursor)
+      ScalaSpace.format(source, start, cursor)
+    } else extractPrefix(app.span)
 
     // Note: We deliberately don't create J.ArrayAccess for explicit .apply() calls.
     // In Scala, arr.apply(0) is an explicit method call and should be represented as such.
@@ -1159,7 +1173,7 @@ class ScalaTreeVisitor(
           case e: Expression => e
           case _ => new S.StatementExpression(Tree.randomId(), j)
         }
-        def finishAtAppEnd(): Unit = if (app.span.exists) {
+        def finishAtAppEnd(): Unit = if (app.span.exists && !selfCall) {
           val adjustedEnd = Math.max(0, app.span.end - offsetAdjustment)
           if (adjustedEnd > cursor && adjustedEnd <= source.length) cursor = adjustedEnd
         }
@@ -1167,7 +1181,7 @@ class ScalaTreeVisitor(
 
         val fn = asExpression(visitApply(innerApp))
         val innerEnd = Math.max(0, innerApp.span.end - offsetAdjustment)
-        if (innerEnd > cursor && innerEnd <= source.length) cursor = innerEnd
+        if (!selfCall && innerEnd > cursor && innerEnd <= source.length) cursor = innerEnd
 
         // Outer arg list is `{ ... }` when next non-ws is `{`, `: ...` when it's `:`,
         // otherwise parenthesized `(...)`.
