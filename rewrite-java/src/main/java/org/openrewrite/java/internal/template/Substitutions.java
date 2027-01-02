@@ -235,7 +235,7 @@ public class Substitutions {
                 // wildcards cannot be used as type parameters on method invocations as in `foo.<?> bar()`
                 return "java.lang.Object";
             } else {
-                return toDenotableTypeName(genericType.getBounds().get(0));
+                return withoutWildcard(toDenotableTypeName(genericType.getBounds().get(0)));
             }
         }
         if (type instanceof JavaType.FullyQualified) {
@@ -279,7 +279,8 @@ public class Substitutions {
             }
             return toDenotableTypeName(parameterized.getType(), recursiveTypes) + joiner;
         } else if (type instanceof JavaType.Array) {
-            return toDenotableTypeName(((JavaType.Array) type).getElemType(), recursiveTypes) + "[]";
+            // `E[]` of a `Foo<?>` has a wildcard as its element type, and Java has no `?[]`
+            return withoutWildcard(toDenotableTypeName(((JavaType.Array) type).getElemType(), recursiveTypes)) + "[]";
         } else if (type instanceof JavaType.GenericTypeVariable) {
             JavaType.GenericTypeVariable genericType = (JavaType.GenericTypeVariable) type;
             if (!"?".equals(genericType.getName()) ||
@@ -294,9 +295,23 @@ public class Substitutions {
             String variance = genericType.getVariance() == JavaType.GenericTypeVariable.Variance.COVARIANT ? "? extends " : "? super ";
             String bound = toDenotableTypeName(genericType.getBounds().get(0), recursiveTypes);
             boolean recursive = recursiveTypes.remove(genericType);
+            if (bound.startsWith("?")) {
+                // `? extends E` of a `Foo<?>` has a wildcard as its bound, and Java has no `? extends ?`
+                return !recursive && bound.startsWith(variance) ? bound : "?";
+            }
             return recursive ? "?" : variance + bound;
         }
         return TypeUtils.toString(type);
+    }
+
+    /**
+     * The type to write where Java allows no wildcard.
+     */
+    private static String withoutWildcard(String typeName) {
+        if (typeName.startsWith("? extends ")) {
+            return typeName.substring("? extends ".length());
+        }
+        return typeName.startsWith("?") ? "java.lang.Object" : typeName;
     }
 
     private static boolean containsLocalOrAnonymousClassName(String typeName) {

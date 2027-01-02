@@ -444,4 +444,142 @@ class RemoveObjectsIsNullTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void wildcardOfAnUnboundedTypeArgument() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Iterator;
+              import java.util.Objects;
+              import java.util.function.Consumer;
+
+              class Chain<E> {
+                  Iterator<? extends E> up;
+                  Consumer<? super E> down;
+
+                  static boolean field(Chain<?> chain) {
+                      return Objects.isNull(chain.up) || Objects.isNull(chain.down);
+                  }
+
+                  static boolean sameDirection(Chain<? extends Number> chain) {
+                      return Objects.isNull(chain.up) || Objects.isNull(chain.down);
+                  }
+
+                  static boolean otherDirection(Chain<? super Integer> chain) {
+                      return Objects.isNull(chain.up) || Objects.isNull(chain.down);
+                  }
+
+                  static boolean call(Chain<?> chain) {
+                      return Objects.isNull(chain.up.next());
+                  }
+              }
+              """,
+            """
+              import java.util.Iterator;
+              import java.util.function.Consumer;
+
+              class Chain<E> {
+                  Iterator<? extends E> up;
+                  Consumer<? super E> down;
+
+                  static boolean field(Chain<?> chain) {
+                      return ((chain.up) == null) || ((chain.down) == null);
+                  }
+
+                  static boolean sameDirection(Chain<? extends Number> chain) {
+                      return ((chain.up) == null) || ((chain.down) == null);
+                  }
+
+                  static boolean otherDirection(Chain<? super Integer> chain) {
+                      return ((chain.up) == null) || ((chain.down) == null);
+                  }
+
+                  static boolean call(Chain<?> chain) {
+                      return (chain.up.next()) == null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayOfAWildcard() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Objects;
+
+              class Keys<K> {
+                  K[] keys;
+                  K[][] table;
+
+                  static boolean unbounded(Keys<?> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.table);
+                  }
+
+                  static boolean upper(Keys<? extends Number> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.table);
+                  }
+
+                  static boolean lower(Keys<? super Integer> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.table);
+                  }
+              }
+              """,
+            """
+              class Keys<K> {
+                  K[] keys;
+                  K[][] table;
+
+                  static boolean unbounded(Keys<?> k) {
+                      return ((k.keys) == null) || ((k.table) == null);
+                  }
+
+                  static boolean upper(Keys<? extends Number> k) {
+                      return ((k.keys) == null) || ((k.table) == null);
+                  }
+
+                  static boolean lower(Keys<? super Integer> k) {
+                      return ((k.keys) == null) || ((k.table) == null);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayOfAWildcardWithARecursiveBound() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Objects;
+
+              class Keys<K extends Comparable<K[]>> {
+                  K[] keys;
+                  K key;
+
+                  static boolean none(Keys<?> k) {
+                      return Objects.isNull(k.keys) || Objects.isNull(k.key);
+                  }
+              }
+              """,
+            """
+              class Keys<K extends Comparable<K[]>> {
+                  K[] keys;
+                  K key;
+
+                  static boolean none(Keys<?> k) {
+                      return ((k.keys) == null) || ((k.key) == null);
+                  }
+              }
+              """
+          )
+        );
+    }
 }
