@@ -83,7 +83,7 @@ public final class StaticImportBindings {
         for (JRightPadded<J.Import> padded : before.getPadding().getImports()) {
             J.Import anImport = padded.getElement();
             if (anImport.isStatic()) {
-                String owner = anImport.getQualid().getTarget().printTrimmed();
+                String owner = nameOf(anImport.getQualid().getTarget());
                 originalGroups.computeIfAbsent(owner, k -> new ArrayList<>()).add(padded);
                 if ("*".equals(anImport.getQualid().getSimpleName())) {
                     originalStars.add(owner);
@@ -112,7 +112,7 @@ public final class StaticImportBindings {
         });
         for (JRightPadded<J.Import> padded : after.getPadding().getImports()) {
             J.Import anImport = padded.getElement();
-            String owner = anImport.getQualid().getTarget().printTrimmed();
+            String owner = nameOf(anImport.getQualid().getTarget());
             if (!anImport.isStatic() || !"*".equals(anImport.getQualid().getSimpleName()) || originalStars.contains(owner)) {
                 continue;
             }
@@ -130,8 +130,8 @@ public final class StaticImportBindings {
                         for (JRightPadded<J.Import> original : group) {
                             boolean present = false;
                             for (JRightPadded<J.Import> existing : imports) {
-                                if (existing.getElement().isStatic() && existing.getElement().getQualid().printTrimmed()
-                                        .equals(original.getElement().getQualid().printTrimmed())) {
+                                if (existing.getElement().isStatic() && nameOf(existing.getElement().getQualid())
+                                        .equals(nameOf(original.getElement().getQualid()))) {
                                     present = true;
                                     break;
                                 }
@@ -150,7 +150,7 @@ public final class StaticImportBindings {
         for (JRightPadded<J.Import> paddedImport : imports) {
             J.Import anImport = paddedImport.getElement();
             if (anImport.isStatic()) {
-                paths.add(anImport.getQualid().printTrimmed());
+                paths.add(nameOf(anImport.getQualid()));
                 if ("*".equals(anImport.getQualid().getSimpleName())) {
                     stars.add(anImport);
                 }
@@ -160,12 +160,12 @@ public final class StaticImportBindings {
             J.Import single = padded.getElement();
             String name = single.getQualid().getSimpleName();
             if (!single.isStatic() || "*".equals(name) || !used.contains(name) ||
-                    paths.contains(single.getQualid().printTrimmed())) {
+                    paths.contains(nameOf(single.getQualid()))) {
                 continue;
             }
-            String owner = single.getQualid().getTarget().printTrimmed();
+            String owner = nameOf(single.getQualid().getTarget());
             for (J.Import star : stars) {
-                if (!owner.equals(star.getQualid().getTarget().printTrimmed()) &&
+                if (!owner.equals(nameOf(star.getQualid().getTarget())) &&
                         mayDeclare(star.getQualid().getTarget().getType(), name, namespaces.getOrDefault(name, 7), new HashSet<>())) {
                     // Keep the folded group, restoring only the single import needed to select
                     // its original owner. This also works with a legacy, shared ImportLayoutStyle.
@@ -173,7 +173,7 @@ public final class StaticImportBindings {
                     int index = imports.size();
                     for (int i = 0; i < imports.size(); i++) {
                         J.Import existing = imports.get(i).getElement();
-                        if (existing.isStatic() && owner.equals(existing.getQualid().getTarget().printTrimmed())) {
+                        if (existing.isStatic() && owner.equals(nameOf(existing.getQualid().getTarget()))) {
                             index = i + 1;
                         }
                     }
@@ -186,7 +186,7 @@ public final class StaticImportBindings {
                         }
                     }
                     imports.add(index, retained);
-                    paths.add(single.getQualid().printTrimmed());
+                    paths.add(nameOf(single.getQualid()));
                     break;
                 }
             }
@@ -218,6 +218,16 @@ public final class StaticImportBindings {
             }
         }
         return after.getPadding().withImports(imports);
+    }
+
+    /**
+     * The name as the compiler reads it. In the source it can have spaces and comments beside its dots.
+     */
+    private static String nameOf(Expression name) {
+        if (name instanceof J.FieldAccess) {
+            return nameOf(((J.FieldAccess) name).getTarget()) + "." + ((J.FieldAccess) name).getSimpleName();
+        }
+        return name instanceof J.Identifier ? ((J.Identifier) name).getSimpleName() : name.printTrimmed();
     }
 
     private static boolean mayDeclare(@Nullable JavaType type, String name, int namespace, Set<String> visited) {

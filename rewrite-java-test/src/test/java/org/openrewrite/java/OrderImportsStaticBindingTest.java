@@ -160,6 +160,32 @@ class OrderImportsStaticBindingTest implements RewriteTest {
     }
 
     @Test
+    void foldImportsWithACommentInTheName() {
+        rewriteRun(
+          spec -> spec.recipe(new OrderImports(false, null)),
+          java(
+            """
+              import static java.util./* a */Collections.emptyList;
+              import static java.util.Collections.*;
+
+              class Example {
+                  Object list = emptyList();
+                  Object map = emptyMap();
+              }
+              """,
+            """
+              import static java.util./* a */Collections.*;
+
+              class Example {
+                  Object list = emptyList();
+                  Object map = emptyMap();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void emptySource() {
         rewriteRun(spec -> spec.recipe(new OrderImports(true, null)).parser(JavaParser.fromJavaVersion().styles(singletonList(legacyStyle()))), java("class Empty {}"));
         rewriteRun(spec -> spec.recipe(new OrderImports(false, null)).parser(JavaParser.fromJavaVersion().styles(singletonList(legacyStyle()))), java("class Empty {}"));
