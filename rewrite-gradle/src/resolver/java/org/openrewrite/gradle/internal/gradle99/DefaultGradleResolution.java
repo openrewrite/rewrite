@@ -145,12 +145,6 @@ public final class DefaultGradleResolution implements GradleResolution {
     public String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile,
                               Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
         Resolved resolved = resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx);
-        for (String locked : lockedConfigurations(lockfile)) {
-            GradleDependencyConfiguration c = resolved.configurations.get(locked);
-            if (c != null && c.getExceptionType() != null) {
-                throw new IllegalStateException(locked + " of " + project.getPath() + " did not resolve: " + c.getExceptionMessage());
-            }
-        }
         return header(lockfile) + withoutHeader(Objects.requireNonNull(resolved.lockfile));
     }
 
@@ -243,8 +237,16 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
             Map<String, GradleDependencyConfiguration> configurations = withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
                     resolving.getConfigurations()), rejected), project.getNameToConfiguration());
+            configurations.values().removeIf(c -> !c.isCanBeResolved());
             if (lockfile == null) {
                 return new Resolved(configurations, null);
+            }
+            for (String locked : lockedConfigurations(lockfile)) {
+                GradleDependencyConfiguration c = configurations.get(locked);
+                if (c != null && c.getExceptionType() != null) {
+                    throw new IllegalStateException(locked + " of " + project.getPath() + " did not resolve: " +
+                                                    causeOfFailure(resolving.getConfigurations().getByName(locked), c));
+                }
             }
             ((ProjectInternal) resolving).getServices().get(DependencyLockingProvider.class).buildFinished();
             try {
@@ -526,7 +528,7 @@ public final class DefaultGradleResolution implements GradleResolution {
 
     /**
      * Gives a project the repositories and configurations of its marker. The project being resolved gets its resolvable
-     * configurations; the others get the configurations other projects consume.
+     * configurations; the others, and one that depends on itself, get the configurations other projects consume.
      */
     private static void configure(Project p, GradleProject marker, boolean resolving, Map<String, Project> projects,
                                   Map<String, String> rejected) {
@@ -542,9 +544,10 @@ public final class DefaultGradleResolution implements GradleResolution {
             p.setVersion(marker.getVersion());
         }
         repositories(p.getRepositories(), marker.getMavenRepositories());
+        boolean consumed = !resolving || dependsOnItself(marker);
         for (GradleDependencyConfiguration c : marker.getConfigurations()) {
             boolean resolvable = resolving && c.isCanBeResolved();
-            boolean consumable = !resolving && c.isCanBeConsumed() && !c.isCanBeResolved();
+            boolean consumable = consumed && c.isCanBeConsumed() && !c.isCanBeResolved();
             if (!resolvable && !consumable) {
                 continue;
             }
@@ -556,6 +559,20 @@ public final class DefaultGradleResolution implements GradleResolution {
                 springDependencyManagement(conf, c, marker.getSpringDependencyManagementPlugin(), projects);
             }
         }
+    }
+
+    /**
+     * Plugins do this, such as the one that aggregates the coverage of a project with that of others.
+     */
+    private static boolean dependsOnItself(GradleProject marker) {
+        for (GradleDependencyConfiguration c : marker.getConfigurations()) {
+            for (Dependency d : requests(c)) {
+                if (marker.getPath().equals(d.getAttributes().get(PROJECT_DEPENDENCY))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void repositories(RepositoryHandler handler, List<MavenRepository> repositories) {
@@ -734,6 +751,22 @@ public final class DefaultGradleResolution implements GradleResolution {
             rule.put("module", exclusion.getArtifactId());
         }
         return rule;
+    }
+
+    /**
+     * What Gradle says is wrong, where the message that the marker has only says that something is.
+     */
+    private static @org.jspecify.annotations.Nullable String causeOfFailure(Configuration resolved, GradleDependencyConfiguration marker) {
+        try {
+            resolved.getResolvedConfiguration().rethrowFailure();
+        } catch (RuntimeException e) {
+            Throwable cause = e;
+            while (cause.getCause() != null && cause.getCause() != cause) {
+                cause = cause.getCause();
+            }
+            return cause.getMessage();
+        }
+        return marker.getExceptionMessage();
     }
 
     /**

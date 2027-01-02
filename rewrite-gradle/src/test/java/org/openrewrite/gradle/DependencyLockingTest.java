@@ -448,6 +448,74 @@ class DependencyLockingTest implements RewriteTest {
           new SourceSpecs[]{settings, properties, a, b, aLock, bLock});
     }
 
+    @Test
+    void coverageReportAggregatedFromOtherProjects() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
+          settingsGradle("include 'lib'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+                  id 'jacoco-report-aggregation'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencyLocking {
+                  lockAllConfigurations()
+              }
+              dependencies {
+                  jacocoAggregation project(':lib')
+              }
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+                  id 'jacoco'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'io.netty:netty-common:4.1.130.Final'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+                  id 'jacoco'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'io.netty:netty-common:4.1.142.Final'
+              }
+              """,
+            spec -> spec.path("lib/build.gradle")
+          ),
+          text(
+            aggregated("4.1.130.Final"),
+            aggregated("4.1.142.Final"),
+            spec -> spec.path("gradle.lockfile").noTrim()
+          )
+        );
+    }
+
+    private static String aggregated(String version) {
+        return """
+          # This is a Gradle generated file for dependency locking.
+          # Manual edits can break the build and are not advised.
+          # This file is expected to be part of source control.
+          io.netty:netty-common:%s=aggregateCodeCoverageReportResults
+          empty=annotationProcessor,compileClasspath,runtimeClasspath,testAnnotationProcessor,testCompileClasspath,testRuntimeClasspath
+          """.formatted(version);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void leavesABuildWhoseLockfileCannotBeUpdated(boolean lockfileFirst) {
