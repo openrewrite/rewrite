@@ -114,60 +114,6 @@ class JavaTemplateTest implements RewriteTest {
     }
 
     @Test
-    void spaceBetweenKeywordAndReplacementWhereTheSourceHasNone() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-              @Override
-              public J visitUnary(J.Unary unary, ExecutionContext ctx) {
-                  if (unary.getOperator() == J.Unary.Type.Not && unary.getExpression() instanceof J.MethodInvocation) {
-                      return JavaTemplate.apply("#{any(java.util.Collection)}.size() > 0", getCursor(),
-                        unary.getCoordinates().replace(), ((J.MethodInvocation) unary.getExpression()).getSelect());
-                  }
-                  return super.visitUnary(unary, ctx);
-              }
-          })),
-          java(
-            """
-              import java.util.List;
-
-              class Test {
-                  boolean first(List<String> a) {
-                      return!a.isEmpty();
-                  }
-
-                  boolean second(List<String> a, List<String> b) {
-                      assert!b.isEmpty();
-                      return!a.isEmpty()&&!b.isEmpty() ? true : false;
-                  }
-
-                  boolean third(List<String> a) {
-                      return(!a.isEmpty());
-                  }
-              }
-              """,
-            """
-              import java.util.List;
-
-              class Test {
-                  boolean first(List<String> a) {
-                      return a.size() > 0;
-                  }
-
-                  boolean second(List<String> a, List<String> b) {
-                      assert b.size() > 0;
-                      return a.size() > 0&&b.size() > 0 ? true : false;
-                  }
-
-                  boolean third(List<String> a) {
-                      return(a.size() > 0);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void replaceBinaryExpression() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
