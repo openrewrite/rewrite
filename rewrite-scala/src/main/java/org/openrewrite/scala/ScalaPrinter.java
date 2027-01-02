@@ -49,6 +49,7 @@ import org.openrewrite.scala.marker.ParameterClause;
 import org.openrewrite.scala.marker.SObject;
 import org.openrewrite.scala.marker.Semicolon;
 import org.openrewrite.scala.marker.TrailingComma;
+import org.openrewrite.scala.marker.UsingArguments;
 import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.scala.marker.TypeProjection;
 import org.openrewrite.scala.marker.ScalaForLoop;
@@ -89,6 +90,16 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
                 p.append(closeBracket);
             }
+        } else if (container != null && container.getMarkers().findFirst(UsingArguments.class).isPresent() &&
+                   !container.getElements().stream().allMatch(J.Empty.class::isInstance)) {
+            // `using` needs an argument after it, so a list whose arguments were all removed prints as `()`
+            UsingArguments using = container.getMarkers().findFirst(UsingArguments.class).get();
+            visitSpace(container.getBefore(), location.getBeforeLocation(), p);
+            p.append(before);
+            visitSpace(using.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p);
+            p.append("using");
+            visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
+            p.append(after);
         } else {
             // Delegate to superclass for other container types
             super.visitContainer(before, container, location, suffixBetween, after, p);
