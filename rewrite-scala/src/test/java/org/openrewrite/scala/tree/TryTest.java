@@ -17,7 +17,10 @@ package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.Statement;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.scala.ScalaIsoVisitor;
 import org.openrewrite.scala.tree.S;
 import org.openrewrite.test.RewriteTest;
@@ -520,6 +523,43 @@ class TryTest implements RewriteTest {
                       .allSatisfy(name -> assertThat(name).doesNotContain("(", "|", "@", ":"));
                 })
             )
+        );
+    }
+
+    @Test
+    void catchWithHandlerExpression() {
+        List<S.Try> tries = new ArrayList<>();
+        rewriteRun(
+          scala(
+            """
+            class A(handler: PartialFunction[Throwable, Int]) {
+              def onError(f: Throwable => Int): PartialFunction[Throwable, Int] = { case e => f(e) }
+
+              def a = try { 1 } catch handler
+              def b = try 1 /* 1 */ catch /* 2 */ handler finally println()
+              def c = try { 1 } catch { handler }
+              def d = try { 1 } catch onError { e =>
+                2
+              }
+              def e = try { 1 } catch { handler /* 3 */ ; }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                new ScalaIsoVisitor<Integer>() {
+                    @Override
+                    public S.Try visitSTry(S.Try tryable, Integer p) {
+                        tries.add(tryable);
+                        return super.visitSTry(tryable, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(tries).hasSize(5).allSatisfy(t -> {
+                    assertThat(t.getCatches()).isNotNull();
+                    Statement handler = t.getCatches().getStatements().get(0);
+                    Expression expression = handler instanceof S.ExpressionStatement es ? es.getExpression() : (Expression) handler;
+                    assertThat(TypeUtils.isOfClassType(expression.getType(), "scala.PartialFunction")).isTrue();
+                });
+            })
+          )
         );
     }
 

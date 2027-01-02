@@ -3743,12 +3743,14 @@ public interface S extends J {
      * (extractors like {@code NonFatal(e)}, alternatives like {@code _: A | _: B}, and
      * at-bindings like {@code e @ (_: C)}). The handler is therefore modelled as a
      * {@link J.Block} of {@link J.Case}, exactly like a {@code match} block, so those rich
-     * patterns are preserved instead of being crammed into an identifier name.
+     * patterns are preserved instead of being crammed into an identifier name. A handler that is
+     * an expression is the only statement of that block.
      * <p>
      * Examples:
      * <pre>{@code
      * try { risky() } catch { case NonFatal(e) => log(e) } finally { cleanup() }
      * try risky() catch case _: IOException => recover()   // Scala 3 brace-less
+     * try risky() catch handler
      * }</pre>
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
@@ -3775,9 +3777,9 @@ public interface S extends J {
 
         /**
          * The catch handler. The padding's before-space is the space before the
-         * {@code catch} keyword; the element is a {@link J.Block} of {@link J.Case} whose
-         * prefix is the space before the opening {@code {} (empty for the brace-less form,
-         * flagged by an {@code OmitBraces} marker on the block).
+         * {@code catch} keyword; the element is a {@link J.Block} of {@link J.Case}, or of the
+         * handler expression, whose prefix is the space before the opening {@code {} (empty for
+         * the brace-less form, flagged by an {@code OmitBraces} marker on the block).
          */
         @Nullable
         JLeftPadded<J.Block> catches;
