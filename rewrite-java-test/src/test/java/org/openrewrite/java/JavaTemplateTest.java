@@ -168,6 +168,48 @@ class JavaTemplateTest implements RewriteTest {
     }
 
     @Test
+    void spaceBetweenReturnAndNullCheckWhereTheSourceHasNone() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+              @Override
+              public J visitUnary(J.Unary unary, ExecutionContext ctx) {
+                  if (unary.getOperator() == J.Unary.Type.Not && unary.getExpression() instanceof J.MethodInvocation call &&
+                      "isNullOrEmpty".equals(call.getSimpleName())) {
+                      return JavaTemplate.apply("#{s:any(java.lang.String)} != null && !#{s}.isEmpty()", getCursor(),
+                        unary.getCoordinates().replace(), call.getArguments().get(0));
+                  }
+                  return super.visitUnary(unary, ctx);
+              }
+          })),
+          java(
+            """
+              class Strings {
+                  static boolean isNullOrEmpty(String s) {
+                      return s == null || s.isEmpty();
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Test {
+                  boolean hasText(String s) {
+                      return!Strings.isNullOrEmpty(s);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  boolean hasText(String s) {
+                      return s != null && !s.isEmpty();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void replaceBinaryExpression() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
