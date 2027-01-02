@@ -19,6 +19,7 @@ import lombok.Value;
 import lombok.With;
 import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
+import org.openrewrite.java.marker.CommentDelimiters;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 
@@ -55,12 +56,30 @@ public class TextComment implements Comment {
     private static final UnaryOperator<String> JAVA_MARKER_WRAPPER =
             out -> "/*~~" + out + (out.isEmpty() ? "" : "~~") + ">*/";
 
+    /**
+     * After an odd number of backslashes, another one starts no unicode escape.
+     */
+    private boolean isLastBackslashOpen() {
+        int i = text.length();
+        while (i > 0 && text.charAt(i - 1) == '\\') {
+            i--;
+        }
+        return (text.length() - i) % 2 == 1;
+    }
+
     @Override
     public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
         for (Marker marker : markers.getMarkers()) {
             p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(cursor, this), JAVA_MARKER_WRAPPER));
         }
-        p.append(multiline ? "/*" + text + "*/" : "//" + text);
+        CommentDelimiters delimiters = markers.getMarkers().isEmpty() ? null :
+                markers.findFirst(CommentDelimiters.class).filter(d -> d.isMultiline() == multiline).orElse(null);
+        if (delimiters == null) {
+            p.append(multiline ? "/*" + text + "*/" : "//" + text);
+        } else {
+            p.append(delimiters.getStart() + text + (isLastBackslashOpen() && delimiters.getEnd().startsWith("\\") ?
+                    (multiline ? "*/" : "\n") : delimiters.getEnd()));
+        }
         for (Marker marker : markers.getMarkers()) {
             p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(cursor, this), JAVA_MARKER_WRAPPER));
         }

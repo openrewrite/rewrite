@@ -126,4 +126,24 @@ class SingleLineCommentsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void codeAfterEscapedEndOfComment() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  int i = 1 /*\\u002a\\u002f + 2; String s = "//k"; /* a */
+                  //b \\u000a String t = "//k";
+              }
+              """,
+            """
+              class Test {
+                  int i = 1 /*\\u002a\\u002f + 2; String s = "//k"; /* a */
+                  // b \\u000a String t = "//k";
+              }
+              """
+          )
+        );
+    }
 }

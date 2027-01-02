@@ -30,6 +30,7 @@ import org.openrewrite.FileAttributes;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.java.internal.EscapedComments;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.DimensionAnnotations;
 import org.openrewrite.java.marker.OmitParentheses;
@@ -56,7 +57,6 @@ import static java.util.stream.StreamSupport.stream;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.internal.StringUtils.indexOfNextNonWhitespace;
 import static org.openrewrite.java.tree.Space.EMPTY;
-import static org.openrewrite.java.tree.Space.format;
 
 /**
  * Maps the compiler internal AST to the Rewrite {@link J} AST.
@@ -73,6 +73,7 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
     @Nullable
     private final FileAttributes fileAttributes;
 
+    private final EscapedComments escapedComments;
     private final String source;
     private final Charset charset;
     private final boolean charsetBomMarked;
@@ -102,7 +103,8 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
                                         Context context) {
         this.sourcePath = sourcePath;
         this.fileAttributes = fileAttributes;
-        this.source = source.readFully();
+        this.escapedComments = EscapedComments.of(source.readFully());
+        this.source = escapedComments.getSource();
         this.charset = source.getCharset();
         this.charsetBomMarked = source.isCharsetBomMarked();
         this.styles = styles;
@@ -191,7 +193,7 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
 
     @Override
     public J visitErroneous(ErroneousTree node, Space fmt) {
-        String erroneousNode = source.substring(((JCTree) node).getStartPosition(), ((JCTree) node).getEndPosition(endPosTable));
+        String erroneousNode = escapedComments.restore(source.substring(((JCTree) node).getStartPosition(), ((JCTree) node).getEndPosition(endPosTable)));
         return new J.Erroneous(
                 randomId(),
                 fmt,
@@ -1523,7 +1525,7 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
             if (startPos == endPos) {
                 endPos = startPos + 1;
             }
-            String erroneousNode = source.substring(startPos, endPos);
+            String erroneousNode = escapedComments.restore(source.substring(startPos, endPos));
             return new J.Erroneous(
                     randomId(),
                     fmt,
@@ -2398,8 +2400,19 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
         return annotations;
     }
 
+    private Space format(String formatting) {
+        return format(formatting, 0, formatting.length());
+    }
+
+    private Space format(String formatting, int beginIndex, int toIndex) {
+        return escapedComments.restore(Space.format(formatting, beginIndex, toIndex));
+    }
+
     Space formatWithDocComment(String prefix, JCTree tree) {
         Space fmt = format(prefix);
+        if (EscapedComments.isIn(fmt)) {
+            return fmt;
+        }
         if (docCommentTable.hasComment(tree)) {
             List<Comment> comments = fmt.getComments();
             int i;
