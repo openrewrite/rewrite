@@ -117,14 +117,20 @@ class ChildConnection:
         self._proc = proc
         self._upstream = upstream
         self._id = 0
+        self.broken = False
 
     def request(self, method: str, params: dict):
         self._id += 1
         rid = self._id
-        self._write({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        try:
+            self._write({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        except OSError:
+            self.broken = True
+            raise
         while True:
             msg = self._read()
             if msg is None:
+                self.broken = True
                 raise RuntimeError(f"child closed the connection during {method}")
 
             if msg.get("id") == rid and ("result" in msg or "error" in msg):

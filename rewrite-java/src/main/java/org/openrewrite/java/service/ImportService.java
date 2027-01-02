@@ -16,6 +16,7 @@
 package org.openrewrite.java.service;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Incubating;
 import org.openrewrite.TreeVisitor;
@@ -52,6 +53,14 @@ public class ImportService {
      * through this service instead.
      */
     public boolean usesStatementBasedImports() {
+        return false;
+    }
+
+    /**
+     * Whether the type name at the cursor is written where imports don't apply, as after C#'s {@code global::}, so that
+     * only the fully qualified name of another type can replace it.
+     */
+    public boolean ignoresImports(Cursor typeName) {
         return false;
     }
 

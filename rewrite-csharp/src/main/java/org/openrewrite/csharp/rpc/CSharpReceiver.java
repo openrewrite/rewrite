@@ -143,6 +143,14 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, RpcReceiveQueue q) {
+        return positionalPattern
+                .withPattern(q.receive(positionalPattern.getPattern(), el -> (J.DeconstructionPattern) visitNonNull(el, q)))
+                .withProperties(q.receive(positionalPattern.getProperties(), el -> (Cs.PropertyPattern) visitNonNull(el, q)))
+                .withDesignation(q.receive(positionalPattern.getDesignation(), el -> (Cs.VariableDesignation) visitNonNull(el, q)));
+    }
+
+    @Override
     public J visitPropertyPattern(Cs.PropertyPattern propertyPattern, RpcReceiveQueue q) {
         return propertyPattern
                 .withTypeQualifier(q.receive(propertyPattern.getTypeQualifier(), el -> (TypeTree) visitNonNull(el, q)))
@@ -505,7 +513,7 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
 
     @Override
     public J visitSlicePattern(Cs.SlicePattern slicePattern, RpcReceiveQueue q) {
-        return slicePattern;
+        return slicePattern.withPattern(q.receive(slicePattern.getPattern(), el -> (Expression) visitNonNull(el, q)));
     }
 
     @Override
@@ -663,6 +671,17 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
                 .withIdentifier(q.receive(delegateDeclaration.getIdentifier(), el -> (J.Identifier) visitNonNull(el, q)))
                 .getPadding().withTypeParameters(q.receive(delegateDeclaration.getPadding().getTypeParameters(), el -> visitContainer(el, q)))
                 .getPadding().withParameters(q.receive(delegateDeclaration.getPadding().getParameters(), el -> visitContainer(el, q)));
+    }
+
+    @Override
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, RpcReceiveQueue q) {
+        return extensionBlockDeclaration
+                .withAttributeLists(q.receiveList(extensionBlockDeclaration.getAttributeLists(), el -> (Cs.AttributeList) visitNonNull(el, q)))
+                .withModifiers(q.receiveList(extensionBlockDeclaration.getModifiers(), el -> (J.Modifier) visitNonNull(el, q)))
+                .withExtensionKeyword(q.receive(extensionBlockDeclaration.getExtensionKeyword(), el -> (Cs.Keyword) visitNonNull(el, q)))
+                .getPadding().withTypeParameters(q.receive(extensionBlockDeclaration.getPadding().getTypeParameters(), el -> visitContainer(el, q)))
+                .getPadding().withParameters(q.receive(extensionBlockDeclaration.getPadding().getParameters(), el -> visitContainer(el, q)))
+                .withBody(q.receive(extensionBlockDeclaration.getBody(), el -> (J.Block) visitNonNull(el, q)));
     }
 
     @Override
@@ -908,6 +927,13 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
                     .withComments(q.receiveList(space.getComments(), c -> {
                         if (c instanceof CsDocComment.DocComment) {
                             return (Comment) new CsDocCommentReceiver(delegate).visit((CsDocComment.DocComment) c, q);
+                        }
+                        if (c instanceof Cs.DirectiveComment) {
+                            Cs.DirectiveComment dc = (Cs.DirectiveComment) c;
+                            return dc.withId(q.receiveAndGet(dc.getId(), UUID::fromString))
+                                    .withMarkers(q.receive(dc.getMarkers()))
+                                    .withDirective(q.receive(dc.getDirective(), d -> (Statement) delegate.visitNonNull(d, q)))
+                                    .withSuffix(q.receive(dc.getSuffix()));
                         }
                         if (c instanceof TextComment) {
                             TextComment tc = (TextComment) c;

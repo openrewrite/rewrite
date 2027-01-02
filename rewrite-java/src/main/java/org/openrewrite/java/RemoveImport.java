@@ -27,6 +27,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.style.Style;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.openrewrite.Tree.randomId;
@@ -68,6 +69,7 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
 
             Set<String> methodsAndFieldsUsed = new HashSet<>();
             Set<String> otherMethodsAndFieldsInTypeUsed = new TreeSet<>();
+            Set<String> nestedTypesUsed = new HashSet<>();
             Set<String> originalImports = new HashSet<>();
             boolean starImportOfOwner = false;
             boolean memberImportOfType = false;
@@ -118,6 +120,11 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
                 if (javaType instanceof JavaType.FullyQualified) {
                     JavaType.FullyQualified fullyQualified = (JavaType.FullyQualified) javaType;
+                    JavaType.FullyQualified owningClass = fullyQualified.getOwningClass();
+                    if (owningClass != null && TypeUtils.fullyQualifiedNamesAreEqual(owningClass.getFullyQualifiedName(), type)) {
+                        String className = fullyQualified.getClassName();
+                        nestedTypesUsed.add(className.substring(className.lastIndexOf('.') + 1));
+                    }
                     if (TypeUtils.fullyQualifiedNamesAreEqual(fullyQualified.getFullyQualifiedName(), type)) {
                         typeInUse = true;
                     } else if (TypeUtils.fullyQualifiedNamesAreEqual(fullyQualified.getFullyQualifiedName(), owner) ||
@@ -143,6 +150,9 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                     namesInSource(cu) : Collections.emptySet();
             boolean typeUsed = typeImportMayStay && namesInSource.contains(simpleName);
             otherTypesInPackageUsed.retainAll(namesInSource);
+            if (starImportOfOwner && !otherTypesInPackageUsed.isEmpty()) {
+                otherTypesInPackageUsed.removeAll(namesOfTypesOutsidePackage(cu, owner));
+            }
 
             JavaSourceFile c = cu;
 
@@ -158,6 +168,10 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                 String typeName = import_.getTypeName();
                 J.Identifier alias = import_.getAlias();
                 if (import_.isStatic()) {
+                    if (typeImportMayStay && import_.getQualid().isFullyQualifiedClassReference(type) &&
+                            usesUnqualifiedName(cu, alias != null ? alias.getSimpleName() : simpleName)) {
+                        return import_;
+                    }
                     String imported = import_.getQualid().getSimpleName();
                     if (TypeUtils.fullyQualifiedNamesAreEqual(typeName + "." + imported, type) &&
                             (force || !methodsAndFieldsUsed.contains(imported) && !fieldNamedLikeTypeUsed)) {
@@ -174,7 +188,8 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                             methodsAndFieldsUsed.addAll(otherMethodsAndFieldsInTypeUsed);
                             return unfoldStarImport(import_, methodsAndFieldsUsed, cu);
                         }
-                    } else if (TypeUtils.fullyQualifiedNamesAreEqual(typeName, type) && !methodsAndFieldsUsed.contains(imported)) {
+                    } else if (TypeUtils.fullyQualifiedNamesAreEqual(typeName, type) && !methodsAndFieldsUsed.contains(imported) &&
+                            !nestedTypesUsed.contains(imported)) {
                         // e.g. remove java.util.Collections.emptySet when type is java.util.Collections
                         spaceForNextImport.set(import_.getPrefix());
                         return null;
@@ -262,6 +277,67 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                 return super.visitIdentifier(identifier, names);
             }
         }.reduce(cu, new HashSet<>());
+    }
+
+    /// The unqualified type names that the source writes only for types outside the package, such as its own class
+    /// `Optional` next to a star import of `java.util`. An import of `java.util.Optional` would hide that class.
+    private static Set<String> namesOfTypesOutsidePackage(JavaSourceFile cu, String packageName) {
+        Set<String> inPackage = new HashSet<>();
+        Set<String> outsidePackage = new JavaIsoVisitor<Set<String>>() {
+            @Override
+            public J.Import visitImport(J.Import import_, Set<String> names) {
+                return import_;
+            }
+
+            @Override
+            public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, Set<String> names) {
+                visit(fieldAccess.getTarget(), names);
+                return fieldAccess;
+            }
+
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, Set<String> names) {
+                JavaType.FullyQualified type = TypeUtils.asFullyQualified(identifier.getType());
+                String name = identifier.getSimpleName();
+                // a variable has the type of its value, and `var` the type that the compiler infers
+                if (type != null && identifier.getFieldType() == null && name.equals(simpleNameOf(type))) {
+                    boolean isInPackage = TypeUtils.fullyQualifiedNamesAreEqual(type.getFullyQualifiedName(), packageName + "." + name);
+                    (isInPackage ? inPackage : names).add(name);
+                }
+                return super.visitIdentifier(identifier, names);
+            }
+        }.reduce(cu, new HashSet<>());
+        outsidePackage.removeAll(inPackage);
+        return outsidePackage;
+    }
+
+    private static String simpleNameOf(JavaType.FullyQualified type) {
+        String className = type.getClassName();
+        return className.substring(className.lastIndexOf('.') + 1);
+    }
+
+    /// A name qualified like `Outer.Inner` does not rely on an import of `Inner`.
+    private static boolean usesUnqualifiedName(JavaSourceFile cu, String name) {
+        return new JavaIsoVisitor<AtomicBoolean>() {
+            @Override
+            public J.Import visitImport(J.Import import_, AtomicBoolean found) {
+                return import_;
+            }
+
+            @Override
+            public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean found) {
+                visit(fieldAccess.getTarget(), found);
+                return fieldAccess;
+            }
+
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean found) {
+                if (identifier.getSimpleName().equals(name)) {
+                    found.set(true);
+                }
+                return identifier;
+            }
+        }.reduce(cu, new AtomicBoolean()).get();
     }
 
     private long countTrailingLinebreaks(Space space) {

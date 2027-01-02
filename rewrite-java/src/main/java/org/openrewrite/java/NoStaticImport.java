@@ -19,10 +19,15 @@ import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.emptyList;
 
@@ -38,7 +43,7 @@ public class NoStaticImport extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "java.util.Collections emptyList()")
     String methodPattern;
 
@@ -60,23 +65,32 @@ public class NoStaticImport extends Recipe {
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (methodMatcher.matches(m) && m.getSelect() == null && m.getMethodType() != null) {
+                // An inherited instance method is called by its name alone too, and has no qualified form
+                if (methodMatcher.matches(m) && m.getSelect() == null && m.getMethodType() != null &&
+                    m.getMethodType().hasFlags(Flag.Static)) {
                     // Do not replace calls to super() in constructors
                     if ("super".equals(m.getName().getSimpleName())) {
                         return m;
                     }
 
+                    J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
+                    // Do not replace when we can not determine the enclosing class, such as in build.gradle files
+                    if (enclosingClass == null || enclosingClass.getType() == null) {
+                        return m;
+                    }
+
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+                    // A public subclass can offer the methods of a type that this file can't name
+                    if (!receiverType.getPackageName().isEmpty() && !UseStaticImport.isImportable(receiverType, getCursor())) {
+                        return m;
+                    }
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
-                    if (!getAfterVisit().contains(op)) {
+                    if (!getAfterVisit().contains(op) && !importsUsedFieldOrType(receiverType, method.getSimpleName())) {
                         doAfterVisit(op);
                     }
 
-                    J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
                     // Do not replace if method is in java.lang.Object
                     if ("java.lang.Object".equals(receiverType.getFullyQualifiedName()) ||
-                            // Do not replace when we can not determine the enclosing class, such as in build.gradle files
-                            enclosingClass == null || enclosingClass.getType() == null ||
                             // Do not replace if receiverType is the same as surrounding class
                             enclosingClass.getType().equals(receiverType) ||
                             // Do not replace if method is in a wrapping outer class; not looking up more than one level
@@ -88,17 +102,52 @@ public class NoStaticImport extends Recipe {
                         return m;
                     }
 
-                    // Change method invocation to use fully qualified name
+                    // Change method invocation to use the name that the import of the type brings in
+                    String className = receiverType.getClassName();
                     maybeAddImport(receiverType.getFullyQualifiedName());
+                    if (receiverType.getOwningClass() != null) {
+                        // Importing a nested type also shortens `Outer.Nested`, which can leave the import of `Outer` unused
+                        maybeRemoveImport(receiverType.getOwningClass());
+                    }
                     m = m.withSelect(new J.Identifier(Tree.randomId(),
                             Space.EMPTY,
                             Markers.EMPTY,
                             emptyList(),
-                            receiverType.getClassName(),
-                            receiverType,
+                            className.substring(className.lastIndexOf('.') + 1),
+                            // The name of a generic type before a static call has no type arguments
+                            receiverType instanceof JavaType.Parameterized ?
+                                    ((JavaType.Parameterized) receiverType).getType() : receiverType,
                             null));
                 }
                 return m;
+            }
+
+            /**
+             * A static import brings in every static member of the name, so a field or nested type of the method's name
+             * still needs it.
+             */
+            private boolean importsUsedFieldOrType(JavaType.FullyQualified owner, String name) {
+                return new JavaIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean found) {
+                        // The name after the dot is qualified
+                        visit(fieldAccess.getTarget(), found);
+                        return fieldAccess;
+                    }
+
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean found) {
+                        if (name.equals(identifier.getSimpleName())) {
+                            JavaType.Variable field = identifier.getFieldType();
+                            JavaType.FullyQualified type = TypeUtils.asFullyQualified(identifier.getType());
+                            JavaType usedFrom = field != null ? field.getOwner() : type == null ? null : type.getOwningClass();
+                            if (TypeUtils.isOfClassType(usedFrom, owner.getFullyQualifiedName())) {
+                                found.set(true);
+                            }
+                        }
+                        return identifier;
+                    }
+                }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
             }
         });
     }

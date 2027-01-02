@@ -688,11 +688,11 @@ class ChangeMethodAccessLevelTest implements RewriteTest {
           java(
             """
               package com.abc;
-              
+
               import a.b.c.DataSource;
               import org.springframework.context.annotation.Bean;
               import org.springframework.context.annotation.Primary;
-              
+
               public class DatabaseConfiguration {
                   // primary comments
                   @Primary
@@ -715,11 +715,11 @@ class ChangeMethodAccessLevelTest implements RewriteTest {
               """,
             """
               package com.abc;
-              
+
               import a.b.c.DataSource;
               import org.springframework.context.annotation.Bean;
               import org.springframework.context.annotation.Primary;
-              
+
               public class DatabaseConfiguration {
                   // primary comments
                   @Primary
@@ -737,6 +737,47 @@ class ChangeMethodAccessLevelTest implements RewriteTest {
                   // comments
                   static DataSource dataSource(Double i) {
                       return new DataSource();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void lineUnderAnAnnotationKeepsItsIndentation() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodAccessLevel("com.abc.A *(..)", "package", null)),
+          java(
+            """
+              package com.abc;
+
+              class A {
+              \t@Deprecated
+              \tpublic void a() {
+              \t}
+
+                  @Deprecated
+                  public static void b() {
+                  }
+
+                  void c() {
+                  }
+              }
+              """,
+            """
+              package com.abc;
+
+              class A {
+              \t@Deprecated
+              \tvoid a() {
+              \t}
+
+                  @Deprecated
+                  static void b() {
+                  }
+
+                  void c() {
                   }
               }
               """

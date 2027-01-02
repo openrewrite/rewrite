@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.Core;
+using OpenRewrite.CSharp;
 using OpenRewrite.CSharp.Template;
 using OpenRewrite.Java;
 
@@ -50,6 +52,25 @@ public class TemplateCacheTests
 
         Assert.Contains(source.Name, names.Found);
         Assert.Contains(predicate.Name, names.Found);
+    }
+
+    [Fact]
+    public void ValuesOfDifferentEnumsShareOneParsedTemplate()
+    {
+        var x = Capture.Expression();
+        var template = CSharpTemplate.Expression($"Tuple.Create({x}).EnumProbe()");
+
+        foreach (var name in new[] { "Color", "Shape" })
+        {
+            var value = new Identifier(Guid.NewGuid(), Space.Empty, Markers.Empty, [], "value",
+                new JavaType.Class { FullyQualifiedName = name, ClassKind = JavaType.FullyQualified.FullyQualifiedKind.Enum }, null);
+            var call = Assert.IsType<MethodInvocation>(template.Apply(new CSharpVisitor<int> { Cursor = new Cursor(null, Cursor.ROOT_VALUE) },
+                MatchResult.Of((x, (J)value))));
+            var tuple = Assert.IsType<JavaType.Parameterized>(((MethodInvocation)call.Select!.Element).MethodType!.ReturnType);
+            Assert.Equal(name, TypeUtils.GetFullyQualifiedName(tuple.TypeParameters![0]));
+        }
+
+        Assert.Single(TemplateEngine.CacheKeys, k => k.Contains("EnumProbe"));
     }
 
     private sealed class PlaceholderCollector : JavaVisitor<int>

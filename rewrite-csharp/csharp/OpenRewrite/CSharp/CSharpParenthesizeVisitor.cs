@@ -366,8 +366,8 @@ public class CSharpParenthesizeVisitor<P> : CSharpVisitor<P>
         CsBinary { Operator.Element: CsBinary.OperatorType.Or or CsBinary.OperatorType.And } combined =>
             EndsInTypeOrPattern(combined.Right),
         CsUnary { Operator.Element: CsUnary.OperatorKind.Not } negated => EndsInTypeOrPattern(negated.Expression),
-        StatementExpression or PropertyPattern or ListPattern or DeconstructionPattern or Parentheses<Expression> =>
-            true,
+        StatementExpression or DeclarationExpression or PropertyPattern or PositionalPattern or ListPattern or
+            DeconstructionPattern or Parentheses<Expression> => true,
         Identifier or FieldAccess or PointerFieldAccess => IsKeywordType(expr),
         TypeTree => true,
         _ => false

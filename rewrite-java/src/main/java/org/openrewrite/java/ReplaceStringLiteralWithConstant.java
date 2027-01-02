@@ -23,6 +23,7 @@ import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
@@ -121,7 +122,8 @@ public class ReplaceStringLiteralWithConstant extends Recipe {
         public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
             // Only handle String literals
             if (!TypeUtils.isString(literal.getType()) ||
-                !Objects.equals(literalValue, literal.getValue())) {
+                !Objects.equals(literalValue, literal.getValue()) ||
+                !isStringExpression(literal)) {
                 return super.visitLiteral(literal, ctx);
             }
 
@@ -140,6 +142,24 @@ public class ReplaceStringLiteralWithConstant extends Recipe {
                     .apply(getCursor(), literal.getCoordinates().replace())
                     .withPrefix(literal.getPrefix());
             return constant instanceof J.FieldAccess ? attributed((J.FieldAccess) constant) : constant;
+        }
+
+        /**
+         * Whether an expression can take the literal's place. It can't where the literal is the text between the
+         * expressions of a Kotlin or Groovy string template, a Groovy pattern such as {@code ~/a/}, or a Groovy map key.
+         */
+        private boolean isStringExpression(J.Literal literal) {
+            String source = literal.getValueSource();
+            if (source != null && !source.isEmpty()) {
+                boolean quoted = !source.equals(literal.getValue()) && "\"'/$`".indexOf(source.charAt(source.length() - 1)) >= 0;
+                if (!quoted || source.charAt(0) == '~') {
+                    return false;
+                }
+            }
+            Object parent = getCursor().getParentTreeCursor().getValue();
+            return !"org.openrewrite.groovy.tree.G$MapEntry".equals(parent.getClass().getName()) ||
+                   // the key is right padded, for its colon, and the value is not
+                   !(getCursor().getParentOrThrow().getValue() instanceof JRightPadded);
         }
 
         // A constant declared outside the JDK is unknown to the template parser, so attribute its access here

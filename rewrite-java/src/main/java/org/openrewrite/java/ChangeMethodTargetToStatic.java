@@ -39,7 +39,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "com.google.common.collect.ImmutableSet of(..)")
     String methodPattern;
 
@@ -84,6 +84,12 @@ public class ChangeMethodTargetToStatic extends Recipe {
     }
 
     String displayName = "Change method target to static";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        String targetType = fullyQualifiedTargetTypeName.substring(fullyQualifiedTargetTypeName.lastIndexOf('.') + 1);
+        return String.format("`%s` to `%s`", methodPattern, targetType);
+    }
 
     String description = "Change method invocations to static method calls.";
 
@@ -153,24 +159,41 @@ public class ChangeMethodTargetToStatic extends Recipe {
                 if (m.getSelect() == null && !enclosingClassHasMethodNamed(m.getSimpleName())) {
                     maybeAddImport(fullyQualifiedTargetTypeName, m.getSimpleName(), !matchUnknownTypes);
                 } else {
-                    maybeAddImport(fullyQualifiedTargetTypeName, !matchUnknownTypes);
-                    m = m.withSelect(
-                            new J.Identifier(randomId(),
-                                    select == null ?
-                                            Space.EMPTY :
-                                            select.getPrefix(),
-                                    Markers.EMPTY,
-                                    emptyList(),
-                                    classType.getClassName(),
-                                    classType,
-                                    null
-                            )
-                    );
+                    m = m.withSelect(targetType(select == null ? Space.EMPTY : select.getPrefix()));
                 }
                 m = m.withMethodType(transformedType)
                         .withName(m.getName().withType(transformedType));
             }
             return m;
+        }
+
+        /**
+         * The target type as the call's qualifier: its simple name and an import, or its fully qualified name where
+         * the simple name means something else.
+         */
+        private Expression targetType(Space prefix) {
+            if (isTargetNameHidden()) {
+                return FullyQualifyTypeReference.qualifiedName(classType, prefix, emptyList());
+            }
+            maybeAddImport(fullyQualifiedTargetTypeName, !matchUnknownTypes);
+            return new J.Identifier(randomId(), prefix, Markers.EMPTY, emptyList(), classType.getClassName(), classType, null);
+        }
+
+        /**
+         * A variable, type parameter or class of the target's simple name that is in scope at the call hides an
+         * imported type of that name.
+         */
+        private boolean isTargetNameHidden() {
+            String simpleName = classType.getClassName();
+            int nested = simpleName.indexOf('.');
+            String outermost = nested < 0 ? simpleName : simpleName.substring(0, nested);
+            String outermostType = classType.getPackageName().isEmpty() ? outermost : classType.getPackageName() + "." + outermost;
+            Scope scope = Scope.at(getCursor());
+            return scope.lookup(outermost).isPresent() ||
+                    scope.lookup(outermost, Scope.Namespace.TYPE)
+                            .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED &&
+                                    !TypeUtils.isOfClassType(binding.getType(), outermostType))
+                            .isPresent();
         }
 
         /**
@@ -194,17 +217,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
                     maybeRemoveImport(memberRef.getMethodType().getDeclaringType());
                     transformedType = transformMethodType(memberRef.getMethodType());
                 }
-                maybeAddImport(fullyQualifiedTargetTypeName, !matchUnknownTypes);
-                m = memberRef.withContaining(
-                        new J.Identifier(randomId(),
-                                containing.getPrefix(),
-                                Markers.EMPTY,
-                                emptyList(),
-                                classType.getClassName(),
-                                classType,
-                                null
-                        )
-                );
+                m = memberRef.withContaining(targetType(containing.getPrefix()));
                 m = m.withMethodType(transformedType);
             }
             return m;
@@ -234,17 +247,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
                     return n;
                 }
 
-                maybeAddImport(fullyQualifiedTargetTypeName, !matchUnknownTypes);
-
-                J.Identifier selectId = new J.Identifier(
-                        randomId(),
-                        n.getPrefix(),
-                        Markers.EMPTY,
-                        emptyList(),
-                        classType.getClassName(),
-                        classType,
-                        null
-                );
+                Expression selectId = targetType(n.getPrefix());
 
                 J.Identifier nameId = new J.Identifier(
                         randomId(),

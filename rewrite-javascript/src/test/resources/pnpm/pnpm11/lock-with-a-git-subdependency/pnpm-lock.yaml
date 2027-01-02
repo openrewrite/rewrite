@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-hpyCRvAOfZQUGDlMonDYmoLtq1WpamJl9uCxa5CwbUXJFJk0UyDS4ENlxQ30mMg5+DWxJbzFZlUY5C2MGzgVfQ==}
+
+  b@git+ssh://git@example.com/o/r.git#0123456789abcdef0123456789abcdef01234567:
+    resolution: {commit: 0123456789abcdef0123456789abcdef01234567, repo: ssh://git@example.com/o/r.git, type: git}
+    version: 1.0.0
+
+snapshots:
+
+  a@1.0.0:
+    dependencies:
+      b: git+ssh://git@example.com/o/r.git#0123456789abcdef0123456789abcdef01234567
+
+  b@git+ssh://git@example.com/o/r.git#0123456789abcdef0123456789abcdef01234567: {}

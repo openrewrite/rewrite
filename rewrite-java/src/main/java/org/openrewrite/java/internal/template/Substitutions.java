@@ -59,6 +59,7 @@ public class Substitutions {
     private final Map<Integer, JavaType> declaredParameterTypes = new HashMap<>();
     private final Map<String, @Nullable JavaType> typeVariableBindings = new HashMap<>();
     private final Set<UUID> splicedParameterIds = new HashSet<>();
+    private final Map<UUID, Expression> splicedExpressions = new HashMap<>();
 
     /**
      * Parameters are spliced into the parsed template verbatim, so a node serving more than one
@@ -66,9 +67,46 @@ public class Substitutions {
      */
     private J spliceParameter(int index) {
         J parameter = (J) parameters[index];
-        return splicedParameterIds.add(parameter.getId()) ?
+        J spliced = splicedParameterIds.add(parameter.getId()) ?
                 parameter :
                 new RandomizeIdVisitor<Integer>().visitNonNull(parameter, 0);
+        if (spliced instanceof Expression) {
+            splicedExpressions.put(spliced.getId(), (Expression) spliced);
+        }
+        return spliced;
+    }
+
+    @SuppressWarnings("unchecked")
+    <J2 extends J> J2 restoreExpressionTrivia(J2 formatted, Cursor parent) {
+        if (splicedExpressions.isEmpty() || !restoresExpressionTrivia(parent.firstEnclosing(JavaSourceFile.class))) {
+            return formatted;
+        }
+        return (J2) new JavaIsoVisitor<Integer>() {
+            @Override
+            public J preVisit(J tree, Integer p) {
+                Expression original = splicedExpressions.get(tree.getId());
+                if (original == null || !isSingleLine(original) || !isSingleLine(tree)) {
+                    return tree;
+                }
+                stopAfterPreVisit();
+                // Keep the caller's horizontal spacing without changing how the new site wraps
+                // or indents the expression. The outer prefix continues to belong to the new slot.
+                return original.withPrefix(tree.getPrefix()).withMarkers(tree.getMarkers());
+            }
+
+            private boolean isSingleLine(J tree) {
+                String source = tree.withPrefix(Space.EMPTY).printTrimmed(parent);
+                return source.indexOf('\n') < 0 && source.indexOf('\r') < 0;
+            }
+        }.visitNonNull(formatted, 0);
+    }
+
+    /**
+     * Whether expressions spliced into a template keep their own horizontal spacing after the template is
+     * auto-formatted, rather than taking the spacing the formatter gives them.
+     */
+    protected boolean restoresExpressionTrivia(@Nullable JavaSourceFile sourceFile) {
+        return sourceFile instanceof J.CompilationUnit;
     }
 
     public boolean isParameter(J j) {
@@ -183,7 +221,7 @@ public class Substitutions {
     }
 
     protected String newPrimitiveParameter(String fqn, int index) {
-        return "__P__./*__p" + index + "__*/" + fqn + "p()";
+        return "__P__./*__p" + index + "__*/" + (JavaType.Primitive.Null.getKeyword().equals(fqn) ? "" : fqn) + "p()";
     }
 
     static String getTypeName(@Nullable JavaType type) {

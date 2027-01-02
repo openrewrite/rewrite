@@ -36,6 +36,8 @@ import org.openrewrite.scala.marker.AmpersandIntersection;
 import org.openrewrite.scala.marker.AsInstanceOfPrefix;
 import org.openrewrite.scala.marker.EndMarker;
 import org.openrewrite.scala.marker.BlockArgument;
+import org.openrewrite.scala.marker.ChainedPackage;
+import org.openrewrite.scala.marker.CommaSeparatedParents;
 import org.openrewrite.scala.marker.DottedMatch;
 import org.openrewrite.scala.marker.Given;
 import org.openrewrite.scala.marker.GivenConditionArrow;
@@ -49,12 +51,15 @@ import org.openrewrite.scala.marker.ParameterClause;
 import org.openrewrite.scala.marker.SObject;
 import org.openrewrite.scala.marker.Semicolon;
 import org.openrewrite.scala.marker.TrailingComma;
+import org.openrewrite.scala.marker.UsingArguments;
+import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.scala.marker.TypeProjection;
 import org.openrewrite.scala.marker.ScalaForLoop;
 import org.openrewrite.scala.marker.TypeAscription;
 import org.openrewrite.scala.marker.PartialFunctionLiteral;
 import org.openrewrite.scala.marker.ContextFunctionArrow;
 import org.openrewrite.scala.marker.UnderscorePlaceholderLambda;
+import org.openrewrite.scala.marker.UnderscoreWildcard;
 import org.openrewrite.scala.marker.UnicodeArrow;
 import org.openrewrite.scala.marker.ValVarKeyword;
 import org.openrewrite.scala.marker.PackageSemicolon;
@@ -87,6 +92,16 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
                 p.append(closeBracket);
             }
+        } else if (container != null && container.getMarkers().findFirst(UsingArguments.class).isPresent() &&
+                   !container.getElements().stream().allMatch(J.Empty.class::isInstance)) {
+            // `using` needs an argument after it, so a list whose arguments were all removed prints as `()`
+            UsingArguments using = container.getMarkers().findFirst(UsingArguments.class).get();
+            visitSpace(container.getBefore(), location.getBeforeLocation(), p);
+            p.append(before);
+            visitSpace(using.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p);
+            p.append("using");
+            visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
+            p.append(after);
         } else {
             // Delegate to superclass for other container types
             super.visitContainer(before, container, location, suffixBetween, after, p);
@@ -99,9 +114,10 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             JRightPadded<? extends J> node = nodes.get(i);
             visit(node.getElement(), p);
             boolean isLast = i == nodes.size() - 1;
-            Optional<TrailingComma> trailingComma = isLast ? node.getMarkers().findFirst(TrailingComma.class) : Optional.empty();
-            if (trailingComma.isPresent()) {
-                visitSpace(trailingComma.get().getPrefix(), location.getAfterLocation(), p);
+            Optional<TrailingComma> trailingComma = node.getMarkers().findFirst(TrailingComma.class);
+            // An element that a recipe moved off the last position still owns the comments in the marker
+            trailingComma.ifPresent(t -> visitSpace(t.getPrefix(), location.getAfterLocation(), p));
+            if (isLast && trailingComma.isPresent()) {
                 p.append(suffixBetween);
                 visitSpace(node.getAfter(), location.getAfterLocation(), p);
                 visitMarkers(node.getMarkers(), p);
@@ -122,9 +138,9 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
      * that don't go through {@link #visitRightPadded}.
      */
     private void visitListElementSuffix(JRightPadded<? extends J> node, boolean isLast, Space.Location afterLocation, PrintOutputCapture<P> p) {
-        Optional<TrailingComma> trailingComma = isLast ? node.getMarkers().findFirst(TrailingComma.class) : Optional.empty();
-        if (trailingComma.isPresent()) {
-            visitSpace(trailingComma.get().getPrefix(), afterLocation, p);
+        Optional<TrailingComma> trailingComma = node.getMarkers().findFirst(TrailingComma.class);
+        trailingComma.ifPresent(t -> visitSpace(t.getPrefix(), afterLocation, p));
+        if (isLast && trailingComma.isPresent()) {
             p.append(',');
             visitSpace(node.getAfter(), afterLocation, p);
         } else {
@@ -170,11 +186,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 JRightPadded<TypeTree> elem = boundElems.get(i);
                 TypeTree boundTree = elem.getElement();
                 if (boundTree instanceof J.TypeBound) {
-                    J.TypeBound tb = (J.TypeBound) boundTree;
-                    beforeSyntax(tb, Space.Location.TYPE_BOUNDS, p);
-                    p.append(tb.getKind() == J.TypeBound.Kind.Lower ? ">:" : "<:");
-                    visit((J) tb.getBoundedType(), p);
-                    afterSyntax(tb, p);
+                    visit(boundTree, p);
                 } else {
                     // Context bound or plain type — use `:`
                     visitSpace(typeParam.getPadding().getBounds().getBefore(), Space.Location.TYPE_BOUNDS, p);
@@ -189,6 +201,15 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
     }
 
     @Override
+    public J visitTypeBound(J.TypeBound typeBound, PrintOutputCapture<P> p) {
+        beforeSyntax(typeBound, Space.Location.TYPE_BOUND_PREFIX, p);
+        p.append(typeBound.getKind() == J.TypeBound.Kind.Lower ? ">:" : "<:");
+        visit(typeBound.getBoundedType(), p);
+        afterSyntax(typeBound, p);
+        return typeBound;
+    }
+
+    @Override
     public J visitFieldAccess(J.FieldAccess fieldAccess, PrintOutputCapture<P> p) {
         // Skip compiler-synthetic _root_.scala.Predef.??? chain (from procedure syntax desugaring)
         if (isSyntheticPredefChain(fieldAccess)) {
@@ -200,6 +221,16 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             visit(fieldAccess.getTarget(), p);
             p.append('#');
             visit(fieldAccess.getName(), p);
+            afterSyntax(fieldAccess, p);
+            return fieldAccess;
+        }
+        if (fieldAccess.getMarkers().findFirst(ChainedPackage.class).isPresent()) {
+            beforeSyntax(fieldAccess, Space.Location.FIELD_ACCESS_PREFIX, p);
+            visit(fieldAccess.getTarget(), p);
+            if (fieldAccess.getMarkers().findFirst(PackageSemicolon.class).isPresent()) {
+                p.append(';');
+            }
+            visitLeftPadded("package", fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
             afterSyntax(fieldAccess, p);
             return fieldAccess;
         }
@@ -428,8 +459,12 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             p.append(".");
         }
         p.append("match");
-        boolean indented = switch_.getMarkers().findFirst(IndentedSyntax.class).isPresent();
-        J.Block casesBlock = switch_.getCases();
+        printCases(switch_.getCases(), switch_.getMarkers().findFirst(IndentedSyntax.class).isPresent(), p);
+        afterSyntax(switch_, p);
+        return switch_;
+    }
+
+    private void printCases(J.Block casesBlock, boolean indented, PrintOutputCapture<P> p) {
         if (indented) {
             beforeSyntax(casesBlock.getPrefix(), casesBlock.getMarkers(), null, p);
         } else {
@@ -451,8 +486,6 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             p.append("}");
         }
         afterSyntax(casesBlock, p);
-        afterSyntax(switch_, p);
-        return switch_;
     }
 
     @Override
@@ -495,6 +528,17 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     @Override
     public J visitMethodDeclaration(J.MethodDeclaration method, PrintOutputCapture<P> p) {
+        // A recipe that renames the class can rename its constructors too, but the class still holds this one.
+        // The name identifies a constructor that is printed on its own.
+        if (getCursor().getParentTreeCursor().getValue() instanceof J.ClassDeclaration ||
+            "<constructor>".equals(method.getSimpleName())) {
+            beforeSyntax(method, Space.Location.METHOD_DECLARATION_PREFIX, p);
+            visit(method.getLeadingAnnotations(), p);
+            visit(method.getModifiers(), p);
+            visitPrimaryConstructor(method.getPadding().getParameters(), p);
+            afterSyntax(method, p);
+            return method;
+        }
         beforeSyntax(method, Space.Location.METHOD_DECLARATION_PREFIX, p);
         visit(method.getLeadingAnnotations(), p);
         boolean defAlreadyPrinted = false;
@@ -602,7 +646,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                     boolean omit = bodyBlock.getMarkers().findFirst(
                             org.openrewrite.scala.marker.OmitBraces.class).isPresent();
                     if (omit && bodyBlock.getStatements().size() == 1) {
-                        beforeSyntax(bodyBlock.getPrefix(), bodyBlock.getMarkers(), null, p);
+                        beforeSyntax(bodyBlock, Space.Location.BLOCK_PREFIX, p);
                         visit(bodyBlock.getStatements().get(0), p);
                         afterSyntax(bodyBlock, p);
                     } else {
@@ -734,6 +778,8 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return visitScalaPackageDeclaration((S.PackageDeclaration) tree, p);
         } else if (tree instanceof S.Wildcard) {
             return visitWildcard((S.Wildcard) tree, p);
+        } else if (tree instanceof S.DoubleBoundedWildcard) {
+            return visitDoubleBoundedWildcard((S.DoubleBoundedWildcard) tree, p);
         } else if (tree instanceof S.TuplePattern) {
             return visitTuplePattern((S.TuplePattern) tree, p);
         } else if (tree instanceof S.StatementExpression) {
@@ -746,6 +792,10 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return visitTypeAscription((S.TypeAscription) tree, p);
         } else if (tree instanceof S.TypeAlias) {
             return visitTypeAlias((S.TypeAlias) tree, p);
+        } else if (tree instanceof S.TypeLambda) {
+            return visitTypeLambda((S.TypeLambda) tree, p);
+        } else if (tree instanceof S.MatchType) {
+            return visitMatchType((S.MatchType) tree, p);
         } else if (tree instanceof S.Export) {
             return visitExport((S.Export) tree, p);
         } else if (tree instanceof S.Import) {
@@ -794,6 +844,12 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return visitUnionType((S.UnionType) tree, p);
         } else if (tree instanceof S.Macro) {
             return visitMacro((S.Macro) tree, p);
+        } else if (tree instanceof S.Quote) {
+            return visitQuote((S.Quote) tree, p);
+        } else if (tree instanceof S.Quote.Type) {
+            return visitQuoteType((S.Quote.Type) tree, p);
+        } else if (tree instanceof S.Splice) {
+            return visitSplice((S.Splice) tree, p);
         } else if (tree instanceof S.ExtensionMethods) {
             return visitExtensionMethods((S.ExtensionMethods) tree, p);
         } else if (tree instanceof S.For) {
@@ -1094,13 +1150,14 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return;
         }
         visitSpace(parents.getBefore(), Space.Location.IMPLEMENTS, p);
-        p.append(firstKeyword);
+        String separator = parents.getMarkers().findFirst(CommaSeparatedParents.class).isPresent() ? "," : "with";
+        p.append("with".equals(firstKeyword) ? separator : firstKeyword);
         List<JRightPadded<TypeTree>> elements = parents.getPadding().getElements();
         for (int i = 0; i < elements.size(); i++) {
             visit(elements.get(i).getElement(), p);
             if (i < elements.size() - 1) {
                 visitSpace(elements.get(i).getAfter(), Space.Location.IMPLEMENTS_SUFFIX, p);
-                p.append("with");
+                p.append(separator);
             }
         }
     }
@@ -1394,7 +1451,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
         // In Scala, variable declarations don't have a type at the declaration level
         // Each variable has its own type annotation
-        
+
         // Visit each variable (the variable's prefix already contains the space)
         visitRightPadded(multiVariable.getPadding().getVariables(), JRightPadded.Location.NAMED_VARIABLE, ",", p);
 
@@ -1448,7 +1505,8 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         p.append("new");
         JContainer<Expression> arguments = newClass.getPadding().getArguments();
         boolean printArguments = arguments != null &&
-                (!arguments.getElements().isEmpty() || !arguments.getMarkers().findFirst(OmitParentheses.class).isPresent());
+                (!arguments.getMarkers().findFirst(OmitParentheses.class).isPresent() ||
+                 !arguments.getElements().stream().allMatch(J.Empty.class::isInstance));
         if (newClass.getClazz() instanceof J.IntersectionType && printArguments) {
             J.IntersectionType intersectionType = (J.IntersectionType) newClass.getClazz();
             beforeSyntax(intersectionType, Space.Location.INTERSECTION_TYPE_PREFIX, p);
@@ -1860,8 +1918,35 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         return tuplePattern;
     }
 
+    @Override
+    public J visitWildcard(J.Wildcard wildcard, PrintOutputCapture<P> p) {
+        beforeSyntax(wildcard, Space.Location.WILDCARD_PREFIX, p);
+        p.append(wildcard.getMarkers().findFirst(UnderscoreWildcard.class).isPresent() ? '_' : '?');
+        JLeftPadded<J.Wildcard.Bound> bound = wildcard.getPadding().getBound();
+        if (bound != null) {
+            visitSpace(bound.getBefore(), Space.Location.WILDCARD_BOUND, p);
+            p.append(bound.getElement() == J.Wildcard.Bound.Extends ? "<:" : ">:");
+        }
+        visit(wildcard.getBoundedType(), p);
+        afterSyntax(wildcard, p);
+        return wildcard;
+    }
+
+    public J visitDoubleBoundedWildcard(S.DoubleBoundedWildcard wildcard, PrintOutputCapture<P> p) {
+        beforeSyntax(wildcard, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append(wildcard.getMarkers().findFirst(UnderscoreWildcard.class).isPresent() ? '_' : '?');
+        visitLeftPadded(">:", wildcard.getPadding().getLowerBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        visitLeftPadded("<:", wildcard.getPadding().getUpperBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        afterSyntax(wildcard, p);
+        return wildcard;
+    }
+
     public J visitWildcard(S.Wildcard wildcard, PrintOutputCapture<P> p) {
         beforeSyntax(wildcard, Space.Location.LANGUAGE_EXTENSION, p);
+        wildcard.getMarkers().findFirst(TypeParameterVariance.class).ifPresent(variance -> {
+            p.append(variance.isCovariant() ? '+' : '-');
+            visitSpace(variance.getSuffix(), Space.Location.LANGUAGE_EXTENSION, p);
+        });
         p.append('_');
         afterSyntax(wildcard, p);
         return wildcard;
@@ -1869,9 +1954,36 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     public J visitTypeAlias(S.TypeAlias typeAlias, PrintOutputCapture<P> p) {
         beforeSyntax(typeAlias, Space.Location.LANGUAGE_EXTENSION, p);
-        p.append(typeAlias.getText());
+        visit(typeAlias.getLeadingAnnotations(), p);
+        for (J.Modifier modifier : typeAlias.getModifiers()) {
+            visit(modifier, p);
+        }
+        visit(typeAlias.getName(), p);
+        visitTypeParameters(typeAlias.getPadding().getTypeParameters(), p);
+        visitLeftPadded(">:", typeAlias.getPadding().getLowerBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        visitLeftPadded("<:", typeAlias.getPadding().getUpperBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        visitLeftPadded("=", typeAlias.getPadding().getInitializer(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
         afterSyntax(typeAlias, p);
         return typeAlias;
+    }
+
+    public J visitTypeLambda(S.TypeLambda typeLambda, PrintOutputCapture<P> p) {
+        beforeSyntax(typeLambda, Space.Location.LANGUAGE_EXTENSION, p);
+        visitTypeParameters(typeLambda.getPadding().getTypeParameters(), p);
+        visitLeftPadded("=>>", typeLambda.getPadding().getBody(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        afterSyntax(typeLambda, p);
+        return typeLambda;
+    }
+
+    public J visitMatchType(S.MatchType matchType, PrintOutputCapture<P> p) {
+        beforeSyntax(matchType, Space.Location.LANGUAGE_EXTENSION, p);
+        JRightPadded<TypeTree> selector = matchType.getPadding().getSelector();
+        visit(selector.getElement(), p);
+        visitSpace(selector.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
+        p.append("match");
+        printCases(matchType.getCases(), matchType.getMarkers().findFirst(IndentedSyntax.class).isPresent(), p);
+        afterSyntax(matchType, p);
+        return matchType;
     }
 
     public J visitExport(S.Export export, PrintOutputCapture<P> p) {
@@ -2160,10 +2272,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         for (int i = 0; i < elements.size(); i++) {
             JRightPadded<TypeTree> element = elements.get(i);
             visit(element.getElement(), p);
-            visitSpace(element.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
-            if (i < elements.size() - 1) {
-                p.append(',');
-            }
+            visitListElementSuffix(element, i == elements.size() - 1, Space.Location.LANGUAGE_EXTENSION, p);
         }
         if (functionType.isParenthesized()) {
             p.append(')');
@@ -2189,10 +2298,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         for (int i = 0; i < padded.size(); i++) {
             JRightPadded<TypeTree> element = padded.get(i);
             visit(element.getElement(), p);
-            visitSpace(element.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
-            if (i < padded.size() - 1) {
-                p.append(',');
-            }
+            visitListElementSuffix(element, i == padded.size() - 1, Space.Location.LANGUAGE_EXTENSION, p);
         }
         p.append(')');
         afterSyntax(tupleType, p);
@@ -2222,28 +2328,57 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     public J visitMacro(S.Macro macro, PrintOutputCapture<P> p) {
         beforeSyntax(macro, Space.Location.LANGUAGE_EXTENSION, p);
-        switch (macro.getKind()) {
-            case Splice:
-                p.append("${");
-                visit(macro.getExpression(), p);
-                p.append('}');
-                break;
-            case QuoteBlock:
-                p.append("'{");
-                visit(macro.getExpression(), p);
-                p.append('}');
-                break;
-            case QuoteIdent:
-                p.append('\'');
-                visit(macro.getExpression(), p);
-                break;
-            case Scala2Macro:
-                p.append("macro");
-                visit(macro.getExpression(), p);
-                break;
-        }
+        p.append("macro");
+        visit(macro.getExpression(), p);
         afterSyntax(macro, p);
         return macro;
+    }
+
+    public J visitQuote(S.Quote quote, PrintOutputCapture<P> p) {
+        beforeSyntax(quote, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append('\'');
+        printStaged(quote.getBody(), isKeywordLiteral(quote.getBody()), p);
+        afterSyntax(quote, p);
+        return quote;
+    }
+
+    public J visitQuoteType(S.Quote.Type type, PrintOutputCapture<P> p) {
+        beforeSyntax(type, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append('[');
+        visitStatements(type.getPadding().getDefinitions(), JRightPadded.Location.LANGUAGE_EXTENSION, p);
+        visitRightPadded(type.getPadding().getTypeExpression(), JRightPadded.Location.LANGUAGE_EXTENSION, p);
+        p.append(']');
+        afterSyntax(type, p);
+        return type;
+    }
+
+    public J visitSplice(S.Splice splice, PrintOutputCapture<P> p) {
+        beforeSyntax(splice, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append('$');
+        printStaged(splice.getBody(), splice.getBody() instanceof S.Wildcard, p);
+        afterSyntax(splice, p);
+        return splice;
+    }
+
+    /** {@code 'true}, {@code 'false} and {@code 'null} need no braces, but {@code '1} is not valid. */
+    private static boolean isKeywordLiteral(J body) {
+        if (!(body instanceof J.Literal)) {
+            return false;
+        }
+        String source = ((J.Literal) body).getValueSource();
+        return "true".equals(source) || "false".equals(source) || "null".equals(source);
+    }
+
+    private void printStaged(J body, boolean singleToken, PrintOutputCapture<P> p) {
+        boolean braces = !(singleToken || body instanceof J.Block || body instanceof J.Identifier ||
+                           body instanceof S.Quote.Type);
+        if (braces) {
+            p.append('{');
+        }
+        visit(body, p);
+        if (braces) {
+            p.append('}');
+        }
     }
 
     public J visitExtensionMethods(S.ExtensionMethods ext, PrintOutputCapture<P> p) {

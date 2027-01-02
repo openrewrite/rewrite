@@ -48,6 +48,22 @@ class UnnecessaryParenthesesTest implements RewriteTest {
 
     @DocumentExample
     @Test
+    void keepParenthesesAroundCompoundAssignmentWithMethodCall() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  String test(String s) {
+                      return (s += " b ").trim();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void fullUnwrappingDefault() {
         rewriteRun(
           java(
@@ -92,6 +108,25 @@ class UnnecessaryParenthesesTest implements RewriteTest {
                               .forEach(System.out::println);
 
                       return square;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepUnarySignsFromBecomingIncrementOrDecrement() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  int positive(int n) {
+                      return +(+n);
+                  }
+
+                  int negative(int n) {
+                      return -(-n);
                   }
               }
               """
@@ -1385,6 +1420,45 @@ class UnnecessaryParenthesesTest implements RewriteTest {
                 void f(String s) {
                   s.trim().length();
                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepParenthesesAroundAssignmentOrTernaryInTernaryCondition() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  boolean test(boolean a, boolean b) {
+                      boolean assigned = (a = b) ? true : a;
+                      boolean compound = (a |= b) ? b : !b;
+                      boolean nested = (a ? b : a) ? false : true;
+                      return assigned && compound && nested;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepParenthesesAroundNegatedCompoundAssignment() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  int i;
+                  boolean b;
+
+                  int test(boolean a) {
+                      boolean c = !(b |= a);
+                      return -(i += 2);
+                  }
               }
               """
           )

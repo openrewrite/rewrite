@@ -25,19 +25,25 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.csharp.CSharpPrinter;
 import org.openrewrite.csharp.CSharpVisitor;
 import org.openrewrite.csharp.marker.RecordClass;
+import org.openrewrite.csharp.marker.SemicolonPrefix;
 import org.openrewrite.csharp.marker.Struct;
+import org.openrewrite.java.marker.TrailingComma;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JLeftPadded;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -148,6 +154,60 @@ class CsSerializationTest {
         assertThat(print(record(old))).isEqualTo("record struct R {}");
         J.ClassDeclaration oldRecord = record(old);
         assertThat(new CSharpVisitor<Integer>().visit(oldRecord, 0)).isSameAs(oldRecord);
+    }
+
+    @Test
+    void accessorSerializedBeforeSemicolonPrefix() throws Exception {
+        SemicolonPrefix marker = new SemicolonPrefix(randomId(), Space.format("\n    "));
+        SemicolonPrefix loaded = mapper.treeToValue(mapper.valueToTree(marker), SemicolonPrefix.class);
+        assertThat(loaded.getPrefix().getWhitespace()).isEqualTo("\n    ");
+        Cs.AccessorDeclaration accessor = getter(Markers.build(List.of(loaded)));
+        assertThat(print(accessor)).isEqualTo("get => x\n    ;");
+        assertThat(new CSharpVisitor<Integer>().visit(accessor, 0)).isSameAs(accessor);
+
+        // an accessor parsed before the marker existed has none
+        Cs.AccessorDeclaration old = getter(Markers.EMPTY);
+        assertThat(print(old)).isEqualTo("get => x;");
+        assertThat(new CSharpVisitor<Integer>().visit(old, 0)).isSameAs(old);
+    }
+
+    static Stream<Statement> directives() {
+        return Stream.of(
+          new Cs.PragmaWarningDirective(randomId(), Space.EMPTY, Markers.EMPTY,
+            Cs.PragmaWarningDirective.PragmaWarningAction.Disable,
+            List.of(JRightPadded.<Expression>build(identifier("CS0618").withPrefix(Space.SINGLE_SPACE))),
+            Space.SINGLE_SPACE, Space.SINGLE_SPACE),
+          new Cs.PragmaChecksumDirective(randomId(), Space.EMPTY, Markers.EMPTY, Space.SINGLE_SPACE,
+            "\"f.cs\" \"{406EA660-64CF-4C82-B6F0-42D48172A799}\" \"ab\""),
+          new Cs.NullableDirective(randomId(), Space.EMPTY, Markers.EMPTY,
+            Cs.NullableDirective.NullableSetting.Enable, null, "", "", " "),
+          new Cs.RegionDirective(randomId(), Space.EMPTY, Markers.EMPTY, " R", ""),
+          new Cs.EndRegionDirective(randomId(), Space.EMPTY, Markers.EMPTY, null, ""),
+          new Cs.DefineDirective(randomId(), Space.EMPTY, Markers.EMPTY, identifier("A").withPrefix(Space.SINGLE_SPACE)),
+          new Cs.UndefDirective(randomId(), Space.EMPTY, Markers.EMPTY, identifier("A").withPrefix(Space.SINGLE_SPACE)),
+          new Cs.ErrorDirective(randomId(), Space.EMPTY, Markers.EMPTY, " oops"),
+          new Cs.WarningDirective(randomId(), Space.EMPTY, Markers.EMPTY, " careful"),
+          new Cs.LineDirective(randomId(), Space.EMPTY, Markers.EMPTY, Cs.LineDirective.LineKind.Hidden, null, null)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("directives")
+    void trailingCommaWithDirectiveInSuffix(Statement directive) throws Exception {
+        TrailingComma marker = new TrailingComma(randomId(), Space.build("\n",
+          List.of(new Cs.DirectiveComment(randomId(), Markers.EMPTY, directive, "\n"))));
+
+        TrailingComma loaded = mapper.readValue(mapper.writeValueAsBytes(marker), TrailingComma.class);
+        assertThat(loaded.getSuffix().getComments()).singleElement()
+          .isInstanceOfSatisfying(Cs.DirectiveComment.class, c ->
+            assertThat(print(c.getDirective())).isEqualTo(print(directive)));
+    }
+
+    private static Cs.AccessorDeclaration getter(Markers markers) {
+        return new Cs.AccessorDeclaration(randomId(), Space.EMPTY, markers, emptyList(), emptyList(),
+          JLeftPadded.build(Cs.AccessorDeclaration.AccessorKinds.Get),
+          JLeftPadded.<Expression>build(identifier("x").withPrefix(Space.SINGLE_SPACE)).withBefore(Space.SINGLE_SPACE),
+          null);
     }
 
     private static J.ClassDeclaration record(Marker keyword) {

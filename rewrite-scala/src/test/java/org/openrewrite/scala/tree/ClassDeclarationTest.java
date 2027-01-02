@@ -693,4 +693,27 @@ class ClassDeclarationTest implements RewriteTest {
             )
         );
     }
+
+    @Test
+    void parenthesizedParents() {
+        rewriteRun(
+          scala(
+            """
+            trait T[A, B]
+            trait U
+            class C[A, B](i: Int)
+            class D extends (Int T String)
+            class E extends U with (Int T String) with (Int => Int) { def apply(i: Int) = i }
+            class F extends ( Int C String )(1) with U
+            object G extends (Int T String)
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getClasses().get(3).getExtends()).isInstanceOf(J.ParenthesizedTypeTree.class);
+                assertThat(cu.getClasses().get(4).getImplements()).hasOnlyElementsOfType(J.ParenthesizedTypeTree.class);
+                assertThat(((S.ConstructorInvocation) cu.getClasses().get(5).getExtends()).getTypeTree()).isInstanceOf(J.ParenthesizedTypeTree.class);
+                assertThat(cu.getClasses().get(6).getExtends()).isInstanceOf(J.ParenthesizedTypeTree.class);
+            })
+          )
+        );
+    }
 }

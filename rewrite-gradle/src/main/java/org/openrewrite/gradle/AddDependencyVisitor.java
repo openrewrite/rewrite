@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.internal.StringUtils;
@@ -29,6 +30,8 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
@@ -89,6 +92,12 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             if (gdc.findRequestedDependency(groupId, artifactId) != null) {
                 return sourceFile;
             }
+            // As Gradle would fail the build. A marker older than the flag has it on no configuration.
+            if (!gdc.isCanBeDeclared() &&
+                gradleProject.getConfigurations().stream().anyMatch(GradleDependencyConfiguration::isCanBeDeclared)) {
+                return Markup.warn(sourceFile, new IllegalStateException(
+                        "Dependencies can not be declared against the `" + configuration + "` configuration."));
+            }
 
             isKotlinDsl = sourceFile instanceof K.CompilationUnit;
             if (version != null) {
@@ -96,8 +105,9 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                     resolvedVersion = version;
                 } else {
                     try {
-                        resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                .select(new GroupArtifact(groupId, artifactId), configuration, version, versionPattern, ctx);
+                        resolvedVersion = VersionSelector.of(version, versionPattern, metadataFailures)
+                                .select(new GroupArtifact(groupId, artifactId), null, new MavenPomDownloader(ctx),
+                                        ProjectRepositories.of(gradleProject).forConfiguration(configuration), ctx);
                     } catch (MavenDownloadingException e) {
                         return (J) e.warn(tree);
                     }
@@ -108,12 +118,13 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                     .visitNonNull(sourceFile, ctx);
 
             if (sourceFile != tree) {
-                String versionWithPattern = StringUtils.isBlank(resolvedVersion) || resolvedVersion.startsWith("$") ? null : resolvedVersion;
+                String versionWithPattern = StringUtils.isBlank(resolvedVersion) ? null : resolvedVersion;
                 sourceFile = org.openrewrite.gradle.internal.AddDependencyVisitor.addDependency(
                         sourceFile,
                         gradleProject.getConfiguration(configuration),
                         new GroupArtifactVersion(groupId, artifactId, versionWithPattern),
                         classifier,
+                        dependencyModifier,
                         ctx
                 );
             }

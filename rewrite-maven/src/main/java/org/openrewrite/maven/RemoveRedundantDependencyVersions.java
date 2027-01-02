@@ -34,7 +34,6 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.util.*;
 
-import static java.util.Collections.emptyList;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 @Value
@@ -136,8 +135,33 @@ public class RemoveRedundantDependencyVersions extends Recipe {
     private static final Set<String> REDUNDANT_MANAGED_DEPENDENCY_TAGS = new HashSet<>(Arrays.asList(
             "groupId", "artifactId", "version", "type", "classifier", "scope"));
 
+    /**
+     * Whether a managed dependency declares nothing but its coordinates, version and scope, so that another entry
+     * with the same coordinates and scope can stand in for it. Exclusions, optional or a systemPath would be lost.
+     */
+    static boolean declaresOnlyCoordinatesVersionAndScope(Xml.Tag managedDependency) {
+        return managedDependency.getChildren().stream()
+                .allMatch(t -> REDUNDANT_MANAGED_DEPENDENCY_TAGS.contains(t.getName()));
+    }
+
+    /**
+     * Removes the explicit version of each dependency in the pom's {@code <dependencies>} whose managed version comes
+     * from the given BOM and equals that version, unless it matches a GAV in {@code except}. Managed dependencies and
+     * plugins are left alone, since a BOM import never overrides an entry the pom or its parents declare in
+     * dependencyManagement and has no say over plugins.
+     */
+    static TreeVisitor<?, ExecutionContext> versionsManagedByBom(String bomGroupId, String bomArtifactId,
+                                                                 @Nullable List<String> except) {
+        return new RemoveRedundantDependencyVersions(null, null, null, except)
+                .visitor(new GroupArtifact(bomGroupId, bomArtifactId));
+    }
+
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
+        return visitor(null);
+    }
+
+    private TreeVisitor<?, ExecutionContext> visitor(@Nullable GroupArtifact managedByBom) {
         ArrayList<String> properties = new ArrayList<>();
         Comparator comparator = determineComparator();
         return new MavenIsoVisitor<ExecutionContext>() {
@@ -148,6 +172,9 @@ public class RemoveRedundantDependencyVersions extends Recipe {
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 parentPom = null;
                 parentPomResolved = false;
+                if (!isModelOfCurrentParent(document)) {
+                    return document;
+                }
                 Xml.Document d = super.visitDocument(document, ctx);
                 if (d != document) {
                     d = (Xml.Document) new RemoveEmptyDependenciesTags().visitNonNull(d, ctx);
@@ -165,6 +192,18 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                 return d;
             }
 
+            /**
+             * The model keeps the old parent when a pom doesn't resolve with its new one. What the old parent manages
+             * says nothing about which versions are redundant now.
+             */
+            private boolean isModelOfCurrentParent(Xml.Document document) {
+                ResolvedPom pom = getResolutionResult().getPom();
+                Parent parent = pom.getRequested().getParent();
+                String version = document.getRoot().getChild("parent").flatMap(p -> p.getChildValue("version")).orElse(null);
+                return parent == null || version == null ||
+                       Objects.equals(pom.getValue(version), pom.getValue(parent.getVersion()));
+            }
+
             @Override
             public  Xml.@Nullable Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 if (isDependencyTag()) {
@@ -173,11 +212,12 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                             matchesGroup(d) &&
                             matchesArtifact(d) &&
                             matchesVersion(d) &&
+                            matchesBom(d) &&
                             isNotExcepted(d.getGroupId(), d.getArtifactId())) {
                         Xml.Tag version = tag.getChild("version").orElse(null);
                         return tag.withContent(withoutVersion(tag, version));
                     }
-                } else if (isManagedDependencyTag()) {
+                } else if (managedByBom == null && isManagedDependencyTag()) {
                     ResolvedManagedDependency managed = findOwnManagedDependency(tag);
                     if (managed != null &&
                             matchesGroup(managed) &&
@@ -186,14 +226,14 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                             isManagedTheSameByParent(tag, managed, ctx)) {
                         return null;
                     }
-                } else if (isPluginTag()) {
+                } else if (managedByBom == null && isPluginTag()) {
                     if (isManagedPluginTag()) {
                         Xml.Tag version = tag.getChild("version").orElse(null);
                         if (version == null) {
                             // version is not managed here
                             return tag;
                         }
-                        Plugin p = findManagedPlugin(tag);
+                        Plugin p = findPlugin(tag, getResolutionResult().getPom().getPluginManagement());
                         if (p != null && matchesGroup(p) && matchesArtifact(p) && matchesManagedVersion(p, ctx)) {
                             Set<String> gavTags = new HashSet<>(Arrays.asList("groupId", "artifactId", "version"));
                             if (tag.getChildren().stream().allMatch(t -> gavTags.contains(t.getName()))) {
@@ -204,7 +244,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                             return tag.withContent(withoutVersion(tag, version));
                         }
                     } else {
-                        Plugin p = findPlugin(tag);
+                        Plugin p = findPlugin(tag, getResolutionResult().getPom().getPlugins());
                         if (p != null && matchesGroup(p) && matchesArtifact(p) && matchesVersion(p)) {
                             Xml.Tag version = tag.getChild("version").orElse(null);
                             return tag.withContent(withoutVersion(tag, version));
@@ -225,6 +265,25 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                     }
                     return c;
                 });
+            }
+
+            /**
+             * Finds the plugin that matches the tag. Unlike {@link MavenVisitor#findPlugin(Xml.Tag)}, it fills in
+             * properties in the tag's version, so {@code ${kotlin.version}} matches the plugin's actual version.
+             */
+            private @Nullable Plugin findPlugin(Xml.Tag tag, List<Plugin> plugins) {
+                ResolvedPom pom = getResolutionResult().getPom();
+                String tagGroupId = tag.getChildValue("groupId").orElse(Plugin.PLUGIN_DEFAULT_GROUPID);
+                String tagArtifactId = tag.getChildValue("artifactId").orElse(null);
+                String tagVersion = tag.getChildValue("version").map(pom::getValue).orElse(null);
+                for (Plugin plugin : plugins) {
+                    if (plugin.getGroupId().equals(tagGroupId) &&
+                            plugin.getArtifactId().equals(tagArtifactId) &&
+                            (plugin.getVersion() == null || tagVersion == null || tagVersion.equals(pom.getValue(plugin.getVersion())))) {
+                        return plugin;
+                    }
+                }
+                return null;
             }
 
             private boolean matchesGroup(ResolvedManagedDependency d) {
@@ -273,9 +332,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
              * also declares exclusions, optional or a systemPath is kept, since removing it would drop those too.
              */
             private boolean isManagedTheSameByParent(Xml.Tag tag, ResolvedManagedDependency d, ExecutionContext ctx) {
-                if (d.getRequested().getVersion() == null ||
-                        !tag.getChildren().stream()
-                                .allMatch(t -> REDUNDANT_MANAGED_DEPENDENCY_TAGS.contains(t.getName()))) {
+                if (d.getRequested().getVersion() == null || !declaresOnlyCoordinatesVersionAndScope(tag)) {
                     return false;
                 }
                 ResolvedManagedDependency parent = findParentManagedDependency(d, ctx);
@@ -301,14 +358,25 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                         try {
                             MavenPomDownloader mpd = new MavenPomDownloader(mrr.getProjectPoms(), ctx,
                                     MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
-                            parentPom = mpd.download(parent.getGav(), null, mrr.getPom(), mrr.getPom().getRepositories())
-                                    .resolve(emptyList(), mpd, ctx);
+                            parentPom = mpd.download(parent.getGav(), parent.getRelativePath(), mrr.getPom(),
+                                            mrr.getPom().getRepositories())
+                                    .resolve(mrr.getActiveProfiles(), mpd, ctx);
                         } catch (Exception e) {
                             parentPom = null;
                         }
                     }
                 }
                 return parentPom;
+            }
+
+            private boolean matchesBom(ResolvedDependency d) {
+                if (managedByBom == null) {
+                    return true;
+                }
+                ResolvedManagedDependency managed = getResolutionResult().getPom().getManagedDependency(d.getGroupId(),
+                        d.getArtifactId(), d.getRequested().getType(), d.getRequested().getClassifier());
+                ResolvedGroupArtifactVersion bomGav = managed == null ? null : managed.getBomGav();
+                return bomGav != null && managedByBom.equals(new GroupArtifact(bomGav.getGroupId(), bomGav.getArtifactId()));
             }
 
             private boolean matchesVersion(ResolvedDependency d) {
@@ -343,7 +411,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                     return false;
                 }
                 return parent.getPluginManagement().stream()
-                        .filter(plugin -> !"false".equals(plugin.getInherited()))
+                        // A parent entry with inherited=false never reaches this pom
+                        .filter(plugin -> !"false".equals(parent.getValue(plugin.getInherited())))
                         .filter(plugin -> plugin.getGroupId().equals(p.getGroupId()) && plugin.getArtifactId().equals(p.getArtifactId()))
                         .findFirst()
                         .map(Plugin::getVersion)

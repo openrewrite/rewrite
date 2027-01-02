@@ -51,7 +51,7 @@ import {
 import {JavaScriptTypeMapping} from "./type-mapping";
 import {JavaScriptNameResolver} from "./name-resolver";
 import {TsConfigResolver} from "./tsconfig";
-import {castDraft, create as produce} from "mutative";
+import {castDraft, create as produce, Draft} from "mutative";
 import ComputedPropertyName = JS.ComputedPropertyName;
 import Attribute = JSX.Attribute;
 import SpreadAttribute = JSX.SpreadAttribute;
@@ -155,8 +155,7 @@ export class JavaScriptParser extends Parser {
             emitDecoratorMetadata: true,
             forceConsistentCasingInFileNames: false,
             jsx: ts.JsxEmit.Preserve,
-            // Strictness is a property of the parsed project rather than of the compiler we pin: under
-            // `strictNullChecks` every nullable type carries an extra `null` union constituent.
+            // Only `strictNullChecks` follows the project's config, which TsConfigResolver explains
             strict: false,
             // `types` defaults to `[]`, which attributes ambient `@types/*` packages only when named;
             // `*` enumerates everything under `node_modules/@types`.
@@ -420,11 +419,11 @@ export class JavaScriptParser extends Parser {
                 const sourceFileOptions: ts.CreateSourceFileOptions = typeof languageVersion === 'number'
                     ? {
                         languageVersion: languageVersion,
-                        jsDocParsingMode: ts.JSDocParsingMode.ParseNone // We override this as otherwise invalid JSDoc causes parse errors
+                        jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo
                     }
                     : {
                         ...languageVersion,
-                        jsDocParsingMode: ts.JSDocParsingMode.ParseNone // We override this as otherwise invalid JSDoc causes parse errors
+                        jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo
                     };
 
                 sourceFile = ts.createSourceFile(normalizedFileName, sourceText, sourceFileOptions, true, scriptKind);
@@ -1019,19 +1018,8 @@ export class JavaScriptParserVisitor {
     }
 
     visitNumericLiteral(node: ts.NumericLiteral): J.Literal {
-        // Parse the numeric value from the text
-        const text = node.text;
-        let value: number;
-
-        if (text.includes('.') || text.toLowerCase().includes('e')) {
-            // Floating point number
-            value = parseFloat(text);
-        } else {
-            // Integer - but JavaScript doesn't distinguish, so use number
-            value = parseInt(text, text.startsWith('0x') ? 16 : text.startsWith('0o') ? 8 : text.startsWith('0b') ? 2 : 10);
-        }
-
-        return this.mapLiteral(node, value);
+        // The scanner has already evaluated the literal, so its text is decimal or `Infinity`
+        return this.mapLiteral(node, Number(node.text));
     }
 
     visitTrueKeyword(node: ts.TrueLiteral): J.Literal {
@@ -1244,8 +1232,12 @@ export class JavaScriptParserVisitor {
     }
 
     visitParameter(node: ts.ParameterDeclaration): J.VariableDeclarations {
+        // A name starts at the same trivia as its parameter, and the first to ask for the prefix gets it
+        const prefix = this.prefix(node);
+        const trailingDecorators = this.trailingDecorators(node);
+        const variablePrefix = this.prefix(trailingDecorators[0] ?? node.dotDotDotToken ?? node.name);
         let name: VariableDeclarator = produce(this.convert<VariableDeclarator>(node.name), draft => {
-            draft.markers = this.maybeAddOptionalMarker(draft, node);
+            this.maybeAddOptionalMarker(draft, node);
         });
         if (node.dotDotDotToken) {
             // Wrap in JS.Spread; prefix between ... and identifier stays on the inner expression
@@ -1259,11 +1251,11 @@ export class JavaScriptParserVisitor {
             };
             name = spread;
         }
-        name = this.annotateName(name, this.trailingDecorators(node));
+        name = this.annotateName(name, trailingDecorators);
         return {
             kind: J.Kind.VariableDeclarations,
             id: randomId(),
-            prefix: this.prefix(node),
+            prefix,
             markers: emptyMarkers,
             leadingAnnotations: this.mapDecorators(node),
             modifiers: this.mapModifiers(node),
@@ -1272,7 +1264,7 @@ export class JavaScriptParserVisitor {
                 {
                     kind: J.Kind.NamedVariable,
                     id: randomId(),
-                    prefix: node.dotDotDotToken ? this.prefix(node.dotDotDotToken) : this.prefix(node.name),
+                    prefix: variablePrefix,
                     markers: emptyMarkers,
                     name: name,
                     dimensionsAfterName: [],
@@ -1378,7 +1370,7 @@ export class JavaScriptParserVisitor {
                     prefix: this.prefix(node.name),
                     markers: emptyMarkers,
                     name: produce(this.convert<VariableDeclarator>(node.name), draft => {
-                        draft.markers = this.maybeAddOptionalMarker(draft, node);
+                        this.maybeAddOptionalMarker(draft, node);
                     }) as VariableDeclarator,
                     dimensionsAfterName: [],
                     initializer: initializer && this.leftPadded(this.prefix(node.getChildAt(node.getChildren().indexOf(initializer) - 1)), this.visit(initializer)),
@@ -1405,7 +1397,7 @@ export class JavaScriptParserVisitor {
                     prefix: this.prefix(node.name),
                     markers: emptyMarkers,
                     name: produce(this.convert<VariableDeclarator>(node.name), draft => {
-                        draft.markers = this.maybeAddOptionalMarker(draft, node);
+                        this.maybeAddOptionalMarker(draft, node);
 
                         // This will be mutually exclusive with the optional token
                         if (node.exclamationToken) {
@@ -1440,7 +1432,7 @@ export class JavaScriptParserVisitor {
                 typeParameters: this.mapTypeParametersAsObject(node),
                 returnTypeExpression: this.mapTypeInfo(node),
                 name: produce(this.convert<ComputedPropertyName>(node.name), draft => {
-                    draft.markers = this.maybeAddOptionalMarker(draft, node);
+                    this.maybeAddOptionalMarker(draft, node);
                 }),
                 parameters: this.mapCommaSeparatedList(this.getParameterListNodes(node)),
                 methodType: methodType
@@ -1448,7 +1440,7 @@ export class JavaScriptParserVisitor {
         }
         let name = this.mapMethodName(node, methodType) as J.Identifier;
         name = produce(name, draft => {
-            draft.markers = this.maybeAddOptionalMarker(draft, node);
+            this.maybeAddOptionalMarker(draft, node);
         });
 
         return {
@@ -1483,7 +1475,7 @@ export class JavaScriptParserVisitor {
 
         let name = this.mapMethodName(node, methodType);
         name = produce(name, draft => {
-            draft.markers = this.maybeAddOptionalMarker(draft, node);
+            this.maybeAddOptionalMarker(draft, node);
         });
 
         if (ts.isComputedPropertyName(node.name)) {
@@ -2114,8 +2106,9 @@ export class JavaScriptParserVisitor {
     //  and this would potentially just trip up flow analyses. The names exist purely for documentation purposes,
     //  they has no semantics. See https://stackoverflow.com/questions/63629315/what-are-named-or-labeled-tuples-in-typescript.
     visitNamedTupleMember(node: ts.NamedTupleMember): J.VariableDeclarations {
+        const prefix = this.prefix(node);
         let name: VariableDeclarator = produce(this.convert<J.Identifier>(node.name), draft => {
-            draft.markers = this.maybeAddOptionalMarker(draft, node);
+            this.maybeAddOptionalMarker(draft, node);
         });
         if (node.dotDotDotToken) {
             // Wrap in JS.Spread; use emptySpace since the whitespace belongs
@@ -2133,7 +2126,7 @@ export class JavaScriptParserVisitor {
         return {
             kind: J.Kind.VariableDeclarations,
             id: randomId(),
-            prefix: this.prefix(node),
+            prefix,
             markers: emptyMarkers,
             leadingAnnotations: [],
             modifiers: [],
@@ -2554,7 +2547,8 @@ export class JavaScriptParserVisitor {
                 body: this.convert(node.body),
                 type: this.mapType(node)
             },
-            returnTypeExpression: this.mapTypeInfo(node)
+            returnTypeExpression: this.mapTypeInfo(node),
+            methodType: this.mapMethodType(node)
         };
     }
 
@@ -4136,7 +4130,8 @@ export class JavaScriptParserVisitor {
                 ),
             children: this.mapJsxChildren<JSX.EmbeddedExpression | JSX.Tag | J.Identifier | J.Literal>(node.children),
             closingName: this.leftPadded(this.prefix(node.closingElement.tagName), this.visit(node.closingElement.tagName)),
-            afterClosingName: this.suffix(node.closingElement.tagName)
+            afterClosingName: this.suffix(node.closingElement.tagName),
+            methodType: this.mapMethodType(node.openingElement)
         };
     }
 
@@ -4159,6 +4154,7 @@ export class JavaScriptParserVisitor {
                     () => emptyMarkers
                 ),
             selfClosing: this.prefix(this.findChildNode(node, ts.SyntaxKind.SlashToken)!),
+            methodType: this.mapMethodType(node)
         };
     }
 
@@ -4932,18 +4928,16 @@ export class JavaScriptParserVisitor {
         return {kind: J.Kind.Empty, id: randomId(), prefix: prefix, markers: markers ?? emptyMarkers};
     }
 
-    private maybeAddOptionalMarker(t: {
+    private maybeAddOptionalMarker(draft: Draft<{
         markers: Markers
-    }, node: ts.MethodSignature | ts.MethodDeclaration | ts.ParameterDeclaration | ts.PropertySignature | ts.PropertyDeclaration | ts.NamedTupleMember): Markers {
-        return produce(t.markers, draft => {
-            if (node.questionToken) {
-                draft.markers.push({
-                    kind: JS.Markers.Optional,
-                    id: randomId(),
-                    prefix: this.suffix(node.name)
-                } satisfies Optional as Optional);
-            }
-        });
+    }>, node: ts.MethodSignature | ts.MethodDeclaration | ts.ParameterDeclaration | ts.PropertySignature | ts.PropertyDeclaration | ts.NamedTupleMember): void {
+        if (node.questionToken) {
+            draft.markers.markers.push(castDraft({
+                kind: JS.Markers.Optional,
+                id: randomId(),
+                prefix: this.suffix(node.name)
+            } satisfies Optional as Optional));
+        }
     }
 }
 

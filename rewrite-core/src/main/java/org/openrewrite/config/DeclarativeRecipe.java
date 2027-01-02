@@ -22,6 +22,7 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.scheduling.RecipeRunCycle;
 
 import java.net.URI;
 import java.time.Duration;
@@ -100,20 +101,8 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         initialize(recipeMap::get);
     }
 
-    @Deprecated
-    public void initialize(Collection<Recipe> availableRecipes,
-                           @SuppressWarnings("unused") Map<String, List<Contributor>> recipeToContributors) {
-        this.initialize(availableRecipes);
-    }
-
     public void initialize(Function<String, @Nullable Recipe> availableRecipes) {
         initialize(availableRecipes, new LinkedHashSet<>());
-    }
-
-    @Deprecated
-    public void initialize(Function<String, @Nullable Recipe> availableRecipes,
-                           @SuppressWarnings("unused") Map<String, List<Contributor>> recipeToContributors) {
-        this.initialize(availableRecipes);
     }
 
     private void initialize(Function<String, @Nullable Recipe> availableRecipes, Set<String> initializingRecipes) {
@@ -239,13 +228,7 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
 
                 private TreeVisitor<?, ExecutionContext> resolve(ExecutionContext ctx) {
                     if (p == null) {
-                        Cursor rootCursor = getCursor().getRoot();
-                        List<TreeVisitor<?, ExecutionContext>> andVisitors = new ArrayList<>();
-                        for (Recipe precondition : declarativeRecipe.preconditions) {
-                            andVisitors.add(declarativeRecipe.orVisitors(precondition, rootCursor, ctx));
-                        }
-                        //noinspection unchecked
-                        p = Preconditions.and(andVisitors.toArray(new TreeVisitor[0]));
+                        p = declarativeRecipe.andVisitors(declarativeRecipe.preconditions, getCursor().getRoot(), ctx);
                     }
                     return p;
                 }
@@ -253,9 +236,16 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         }
     }
 
+    /**
+     * A recipe that only makes changes where the preconditions of a declarative recipe containing it apply.
+     */
+    interface BellwetherDecorated extends DelegatingRecipe {
+        PreconditionBellwether getBellwether();
+    }
+
     @EqualsAndHashCode(callSuper = false)
     @Value
-    static class BellwetherDecoratedRecipe extends Recipe implements DelegatingRecipe, RecipePreconditions {
+    static class BellwetherDecoratedRecipe extends Recipe implements BellwetherDecorated, RecipePreconditions {
 
         DeclarativeRecipe.PreconditionBellwether bellwether;
         Recipe delegate;
@@ -366,7 +356,7 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
 
     @Value
     @EqualsAndHashCode(callSuper = false)
-    static class BellwetherDecoratedScanningRecipe<T> extends ScanningRecipe<T> implements DelegatingRecipe, RecipePreconditions {
+    static class BellwetherDecoratedScanningRecipe<T> extends ScanningRecipe<T> implements BellwetherDecorated, RecipePreconditions {
 
         DeclarativeRecipe.PreconditionBellwether bellwether;
         ScanningRecipe<T> delegate;
@@ -388,7 +378,37 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
 
         @Override
         public TreeVisitor<?, ExecutionContext> getVisitor(T acc) {
-            return Preconditions.check(bellwether.isPreconditionApplicable(), delegate.getVisitor(acc));
+            TreeVisitor<?, ExecutionContext> v = delegate.getVisitor(acc);
+            return bellwether.isPreconditionApplicable() ? Preconditions.check(true, v) : Preconditions.check(alternative(), v);
+        }
+
+        /**
+         * The visitor the recipe gave {@link ScannedPreconditions#or}, which is only known from the cycle that is running.
+         */
+        private TreeVisitor<?, ExecutionContext> alternative() {
+            return new TreeVisitor<Tree, ExecutionContext>() {
+                private @Nullable TreeVisitor<?, ExecutionContext> find(ExecutionContext ctx) {
+                    RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+                    return cycle == null ? null : cycle.getPreconditions().getAlternative(delegate);
+                }
+
+                @Override
+                public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                    TreeVisitor<?, ExecutionContext> v = find(ctx);
+                    return v != null && v.isAcceptable(sourceFile, ctx);
+                }
+
+                @Override
+                public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                    TreeVisitor<?, ExecutionContext> v = find(ctx);
+                    return v == null ? tree : v.visit(tree, ctx);
+                }
+
+                @Override
+                public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx, Cursor parent) {
+                    return visit(tree, ctx);
+                }
+            };
         }
 
         @Override
@@ -584,6 +604,15 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         return false;
     }
 
+    TreeVisitor<?, ExecutionContext> andVisitors(List<Recipe> preconditions, Cursor rootCursor, ExecutionContext ctx) {
+        List<TreeVisitor<?, ExecutionContext>> andVisitors = new ArrayList<>();
+        for (Recipe precondition : preconditions) {
+            andVisitors.add(orVisitors(precondition, rootCursor, ctx));
+        }
+        //noinspection unchecked
+        return Preconditions.and(andVisitors.toArray(new TreeVisitor[0]));
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private TreeVisitor<?, ExecutionContext> orVisitors(Recipe recipe, Cursor rootCursor, ExecutionContext ctx) {
         List<TreeVisitor<?, ExecutionContext>> conditions = new ArrayList<>();
@@ -616,7 +645,7 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         return mappedRecipeList;
     }
 
-    private static boolean isScanningRequired(Recipe recipe) {
+    static boolean isScanningRequired(Recipe recipe) {
         if (recipe instanceof ScanningRecipe) {
             // DeclarativeRecipe is technically a ScanningRecipe, but it only needs the
             // scanning phase if it or one of its sub-recipes or preconditions is a ScanningRecipe

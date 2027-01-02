@@ -91,6 +91,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             InitializerExpression ie => VisitInitializerExpression(ie, q),
             RelationalPattern rp => VisitRelationalPattern(rp, q),
             PropertyPattern pp => VisitPropertyPattern(pp, q),
+            PositionalPattern pop => VisitPositionalPattern(pop, q),
             ConstrainedTypeParameter ctp => VisitConstrainedTypeParameter(ctp, q),
             InterpolatedString istr => VisitInterpolatedString(istr, q),
             Interpolation interp => VisitInterpolation(interp, q),
@@ -147,6 +148,7 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
             RangeExpression rang => VisitRangeExpression(rang, q),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, q),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, q),
+            ExtensionBlockDeclaration ebd => VisitExtensionBlockDeclaration(ebd, q),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, q),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, q),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, q),
@@ -383,6 +385,15 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         q.GetAndSend(pp, p => p.Subpatterns, c => VisitContainer(c, q));
         q.GetAndSend(pp, p => (J?)p.Designation, el => Visit(el!, q));
         return pp;
+    }
+
+    // ---- PositionalPattern ----
+    public override J VisitPositionalPattern(PositionalPattern positional, RpcSendQueue q)
+    {
+        q.GetAndSend(positional, p => (J)p.Pattern, el => Visit(el, q));
+        q.GetAndSend(positional, p => (J?)p.Properties, el => Visit(el!, q));
+        q.GetAndSend(positional, p => (J?)p.Designation, el => Visit(el!, q));
+        return positional;
     }
 
     // ---- ConstrainedTypeParameter ----
@@ -850,6 +861,12 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         return lp;
     }
 
+    public override J VisitSlicePattern(SlicePattern sp, RpcSendQueue q)
+    {
+        q.GetAndSend(sp, s => (J?)s.Pattern, el => Visit(el!, q));
+        return sp;
+    }
+
     public override J VisitSwitchExpression(SwitchExpression swe, RpcSendQueue q)
     {
         q.GetAndSend(swe, s => s.ExpressionPadded, rp => VisitRightPadded(rp, q));
@@ -910,6 +927,19 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         q.GetAndSend(deld, d => d.TypeParameters, c => VisitContainer(c!, q));
         q.GetAndSend(deld, d => d.Parameters, c => VisitContainer(c, q));
         return deld;
+    }
+
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration ebd, RpcSendQueue q)
+    {
+        q.GetAndSendList(ebd, e => e.AttributeLists,
+            t => (object)t.Id, t => Visit(t, q));
+        q.GetAndSendList(ebd, e => e.Modifiers,
+            m => (object)m.Id, m => Visit(m, q));
+        q.GetAndSend(ebd, e => (J)e.ExtensionKeyword, el => Visit(el, q));
+        q.GetAndSend(ebd, e => e.TypeParameters, c => VisitContainer(c!, q));
+        q.GetAndSend(ebd, e => e.Parameters, c => VisitContainer(c, q));
+        q.GetAndSend(ebd, e => (J)e.Body, el => Visit(el, q));
+        return ebd;
     }
 
     public override J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration cod, RpcSendQueue q)
@@ -1102,7 +1132,12 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         public override void VisitSpace(Space space, RpcSendQueue q)
         {
             q.GetAndSendList(space, s => s.Comments,
-                c => c is CsDocComment.DocComment dc ? dc.Id : (object)(c.Text + c.Suffix),
+                c => c switch
+                {
+                    CsDocComment.DocComment dc => dc.Id,
+                    DirectiveComment dir => dir.Id,
+                    _ => (object)(c.Text + c.Suffix)
+                },
                 c =>
                 {
                     if (c is CsDocComment.DocComment dc)
@@ -1110,6 +1145,13 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
                         // A structured doc comment is a proper tree, keyed by its id and
                         // decomposed over RPC (mirroring the Java CSharpSender).
                         new CsDocCommentSender(_outer).Visit(dc, q);
+                    }
+                    else if (c is DirectiveComment dir)
+                    {
+                        q.GetAndSend(dir, d => d.Id);
+                        q.GetAndSend(dir, d => Reference.AsRef(d.Markers));
+                        q.GetAndSend(dir, d => d.Directive, d => _outer.Visit(d, q));
+                        q.GetAndSend(dir, d => d.Suffix);
                     }
                     else
                     {

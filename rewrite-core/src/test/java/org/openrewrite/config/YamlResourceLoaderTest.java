@@ -180,6 +180,26 @@ class YamlResourceLoaderTest implements RewriteTest {
     }
 
     @Test
+    void unquotedVersionKeepsItsTrailingZero() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(
+            //language=yml
+            """
+              type: specs.openrewrite.org/v1beta/recipe
+              name: test.ChangeTextToVersion
+              displayName: Change text to a version
+              description: Change text to a version.
+              recipeList:
+                - org.openrewrite.text.ChangeText:
+                    toText: 3.10
+              """,
+            "test.ChangeTextToVersion"
+          ),
+          text("3.9", "3.10")
+        );
+    }
+
+    @Test
     void caseInsensitiveEnums() {
         rewriteRun(
           spec -> spec.recipeFromYaml(

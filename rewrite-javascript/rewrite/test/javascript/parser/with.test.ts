@@ -125,7 +125,7 @@ describe('with mapping', () => {
                              result = templateText.replace(/\\[renderTemplate\\:(.*?)\\]/g, function (match, templateName) {
                                  return ko.renderTemplate(templateName, data, options);
                              });
- 
+
                              var evalHandler = function (match, script) {
                                  try {
                                      var evalResult = eval(script);
@@ -134,10 +134,10 @@ describe('with mapping', () => {
                                      throw new Error("Error evaluating script: [js: " + script + "]\\n\\nException: " + ex.toString());
                                  }
                              }
- 
+
                              // Dummy [[js:...]] syntax (in case you need to use square brackets inside the expression)
                              result = result.replace(/\\[\\[js\\:([\\s\\S]*?)\\]\\]/g, evalHandler);
- 
+
                              // Dummy [js:...] syntax
                              result = result.replace(/\\[js\\:([\\s\\S]*?)\\]/g, evalHandler);
                          }

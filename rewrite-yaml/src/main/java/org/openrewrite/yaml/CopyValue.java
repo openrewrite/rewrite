@@ -96,11 +96,6 @@ public class CopyValue extends ScanningRecipe<CopyValue.Accumulator> {
         this.createNewKeys = createNewKeys;
     }
 
-    @Deprecated
-    public CopyValue(String oldKeyPath, String oldFilePath, String newKey, String newFilePath) {
-        this(oldKeyPath, oldFilePath, newKey, newFilePath, null);
-    }
-
     public static class Accumulator {
         final Map<Path, String> snippetsByPath = new HashMap<>();
     }

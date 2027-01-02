@@ -1928,6 +1928,16 @@ type prepareRecipeResponse struct {
 	// leaf; null only for a delegating recipe, whose children the host resolves itself).
 	RecipeList         []prepareRecipeResponse `json:"recipeList"`
 	CausesAnotherCycle bool                    `json:"causesAnotherCycle,omitempty"`
+	// Validations carries the options of this node that this server rejected. The host resolves
+	// the offending value from this node's Descriptor, so nothing here repeats it.
+	Validations []optionValidation `json:"validations,omitempty"`
+}
+
+// optionValidation is one rejected option. Message completes "<option> was '<value>' but it ...",
+// the form the host renders, so it reads "is required" rather than as a sentence.
+type optionValidation struct {
+	Option  string `json:"option"`
+	Message string `json:"message"`
 }
 
 type delegatesToResponse struct {
@@ -2009,13 +2019,11 @@ func (s *server) prepareInstance(instance recipe.Recipe, name string, acceptsCau
 	desc := recipe.Describe(instance)
 
 	_, isDelegating := instance.(recipe.DelegatesTo)
+	var validations []optionValidation
 	if !isDelegating {
 		for _, opt := range instance.Options() {
 			if opt.Required && opt.Value == nil {
-				return prepareRecipeResponse{}, &rpcError{
-					Code:    -32602,
-					Message: fmt.Sprintf("Missing required option `%s` for recipe `%s`.", opt.Name, desc.Name),
-				}
+				validations = append(validations, optionValidation{Option: opt.Name, Message: "is required"})
 			}
 		}
 	}
@@ -2030,6 +2038,7 @@ func (s *server) prepareInstance(instance recipe.Recipe, name string, acceptsCau
 		EditVisitor:       "edit:" + recipeID,
 		EditPreconditions: []any{},
 		ScanPreconditions: []any{},
+		Validations:       validations,
 	}
 	if c, ok := instance.(recipe.CausesAnotherCycle); ok && acceptsCausesAnotherCycle {
 		resp.CausesAnotherCycle = c.CausesAnotherCycle()
@@ -2711,12 +2720,8 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 	// non-fatal — the affected files just lose module context and fall
 	// back to stdlib-only attribution.
 	type modCtx struct {
-		dir string // absolute directory containing go.mod
-		mrr *golang.GoResolutionResult
-		// buildList is what `go list -m` selected: one version per module path.
-		// mrr.ResolvedDependencies merges go.sum in and so names several
-		// versions of the same module, only one of which is on disk.
-		buildList []golang.GoResolvedDependency
+		dir       string // absolute directory containing go.mod
+		mrr       *golang.GoResolutionResult
 		goProject golang.GoProject // lightweight per-CU marker; one shared instance per module
 		// unresolved lists imports that resolved to no module; when non-empty the
 		// package->module map was withheld and a warning is attached to the go.mod.
@@ -2741,24 +2746,20 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 				mrr.Path = rel
 			}
 		}
-		// If a sibling go.sum exists, populate ResolvedDependencies too.
-		sumPath := filepath.Join(filepath.Dir(modPath), "go.sum")
-		if sumData, err := os.ReadFile(sumPath); err == nil {
-			mrr.ResolvedDependencies = goparser.ParseGoSum(string(sumData))
-		}
-		// Enrich the resolved build list with go list/go mod graph metadata + the
-		// package->module map. Best-effort: on any toolchain/network failure keep
-		// the go.sum-only result (never fail the parse).
+		// Resolve the build list and the package->module map with the toolchain.
+		// Best-effort: on any toolchain/network failure keep the versions go.mod
+		// requires (never fail the parse).
 		moduleDir := filepath.Dir(modPath)
-		var buildList []golang.GoResolvedDependency
 		var unresolved []string
 		if resolved, pkgs, rerr := goparser.ResolveModuleGraph(moduleDir); rerr != nil {
 			mrr.ResolutionStatus = golang.GoResolutionGoSumOnly
 			mrr.ResolutionError = rerr.Error()
-			s.logger.Printf("ParseProject: module resolution failed for %s (go.sum-only): %v", moduleDir, rerr)
+			if sumData, err := os.ReadFile(filepath.Join(moduleDir, "go.sum")); err == nil {
+				mrr.ResolvedDependencies = goparser.AttachGoSumHashes(mrr.ResolvedDependencies, goparser.ParseGoSum(string(sumData)))
+			}
+			s.logger.Printf("ParseProject: module resolution failed for %s (falling back to go.mod): %v", moduleDir, rerr)
 		} else {
-			buildList = resolved
-			mrr.ResolvedDependencies = goparser.MergeResolvedDependencies(mrr.ResolvedDependencies, resolved)
+			mrr.ResolvedDependencies = resolved
 			// A partial package->module map omits the modules that failed to resolve, so a
 			// still-used require would look unused. Withhold it and let require-removal
 			// no-op (its gate is len(PackageModules)==0) rather than break the build.
@@ -2775,7 +2776,6 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 		mods[filepath.Dir(modPath)] = &modCtx{
 			dir:        filepath.Dir(modPath),
 			mrr:        mrr,
-			buildList:  buildList,
 			goProject:  golang.NewGoProject(mrr.ModulePath, mrr.ModulePath),
 			unresolved: unresolved,
 		}
@@ -2823,19 +2823,11 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 		for _, r := range m.mrr.Replaces {
 			pi.AddReplace(r.OldPath, r.NewPath, r.NewVersion)
 		}
-		// The build list names the version MVS selected, which is the coordinate
-		// whose sources the module cache holds. Without toolchain resolution the
-		// go.mod requires name the minimum versions, which MVS selects for every
-		// module no other requirement raises.
-		if len(m.buildList) > 0 {
-			for _, d := range m.buildList {
-				if !d.Main {
-					pi.AddModule(d.ModulePath, d.ReplacePath, versionOfResolved(d))
-				}
-			}
-		} else {
-			for _, r := range m.mrr.Requires {
-				pi.AddModule(r.ModulePath, "", r.Version)
+		// The module cache holds sources under the selected version, or under the
+		// replacement's coordinate.
+		for _, d := range m.mrr.ResolvedDependencies {
+			if !d.Main {
+				pi.AddModule(d.ModulePath, d.ReplacePath, versionOfResolved(d))
 			}
 		}
 		piByModule[m.dir] = pi
@@ -3049,7 +3041,7 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 			gm.Markers = java.AddMarker(java.AddMarker(gm.Markers, *m.mrr), m.goProject)
 			if m.mrr.ResolutionStatus == golang.GoResolutionGoSumOnly {
 				gm.Markers = java.MarkupWarnDetail(gm.Markers,
-					"Go module resolution failed, so dependencies were derived from go.sum alone. go.sum records every version ever seen rather than the selected build list, so the dependency set is incomplete and may name older versions. Recipes that depend on the resolved module graph (e.g. go mod tidy) must not be trusted for this module until resolution succeeds.",
+					"Go module resolution failed, so dependencies were read from go.mod rather than the build list Go selects. Some versions may be older than the ones Go builds with, and a go.mod below go 1.17 leaves out most transitive dependencies. Recipes that depend on the resolved module graph (e.g. go mod tidy) must not be trusted for this module until resolution succeeds.",
 					m.mrr.ResolutionError)
 			} else if len(m.unresolved) > 0 {
 				gm.Markers = java.MarkupWarnDetail(gm.Markers,

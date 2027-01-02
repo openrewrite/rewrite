@@ -751,6 +751,21 @@ class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"true ? 1 : 2.0", "true ? 1 : 2L", "false ? 'a' : 98", "true ? boxed : i", "(true) ? 'a' : 0L"})
+    void preserveTernaryThatConvertsItsOperand(String expression) {
+        rewriteRun(java("class A { Object f(Integer boxed, int i) { return " + expression + "; } }"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"true ? 1 : 2 | 1", "false ? 1L : 2L | 2L", "true ? i : 2 | i", "true ? boxed : null | boxed"})
+    void simplifyTernaryThatKeepsTheTypeOfItsOperand(String expression, String simplified) {
+        rewriteRun(java(
+          "class A { Object f(Integer boxed, int i) { return " + expression + "; } }",
+          "class A { Object f(Integer boxed, int i) { return " + simplified + "; } }"
+        ));
+    }
+
     @Test
     void ternaryDoubleNegation() {
         rewriteRun(
@@ -1196,6 +1211,94 @@ class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
                       boolean i = true;
                       boolean j = false;
                       boolean k = true;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void promoteIntAndFloatBeforeComparing() {
+        rewriteRun(
+          java(
+            """
+              class A {
+                  {
+                      boolean v0 = 16777217 == 16777216.0f;
+                      boolean v1 = 16777216.0f == 16777217;
+                      boolean v2 = 16777217 != 16777216.0f;
+                      boolean v3 = 16777216.0f != 16777217;
+                      boolean v4 = 16777217 < 16777216.0f;
+                      boolean v5 = 16777216.0f < 16777217;
+                      boolean v6 = 16777217 <= 16777216.0f;
+                      boolean v7 = 16777216.0f <= 16777217;
+                      boolean v8 = 16777217 > 16777216.0f;
+                      boolean v9 = 16777216.0f > 16777217;
+                      boolean v10 = 16777217 >= 16777216.0f;
+                      boolean v11 = 16777216.0f >= 16777217;
+                  }
+              }
+              """,
+            """
+              class A {
+                  {
+                      boolean v0 = true;
+                      boolean v1 = true;
+                      boolean v2 = false;
+                      boolean v3 = false;
+                      boolean v4 = false;
+                      boolean v5 = false;
+                      boolean v6 = true;
+                      boolean v7 = true;
+                      boolean v8 = false;
+                      boolean v9 = false;
+                      boolean v10 = true;
+                      boolean v11 = true;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void promoteLongAndFloatBeforeComparing() {
+        rewriteRun(
+          java(
+            """
+              class A {
+                  {
+                      boolean v0 = 16777217L == 16777216.0f;
+                      boolean v1 = 16777216.0f == 16777217L;
+                      boolean v2 = 16777217L != 16777216.0f;
+                      boolean v3 = 16777216.0f != 16777217L;
+                      boolean v4 = 16777217L < 16777216.0f;
+                      boolean v5 = 16777216.0f < 16777217L;
+                      boolean v6 = 16777217L <= 16777216.0f;
+                      boolean v7 = 16777216.0f <= 16777217L;
+                      boolean v8 = 16777217L > 16777216.0f;
+                      boolean v9 = 16777216.0f > 16777217L;
+                      boolean v10 = 16777217L >= 16777216.0f;
+                      boolean v11 = 16777216.0f >= 16777217L;
+                  }
+              }
+              """,
+            """
+              class A {
+                  {
+                      boolean v0 = true;
+                      boolean v1 = true;
+                      boolean v2 = false;
+                      boolean v3 = false;
+                      boolean v4 = false;
+                      boolean v5 = false;
+                      boolean v6 = true;
+                      boolean v7 = true;
+                      boolean v8 = false;
+                      boolean v9 = false;
+                      boolean v10 = true;
+                      boolean v11 = true;
                   }
               }
               """

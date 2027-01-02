@@ -68,6 +68,11 @@ public class CSharpIsoVisitor<P> extends CSharpVisitor<P>
     }
 
     @Override
+    public Cs.PositionalPattern visitPositionalPattern(Cs.PositionalPattern positionalPattern, P p) {
+        return (Cs.PositionalPattern) super.visitPositionalPattern(positionalPattern, p);
+    }
+
+    @Override
     public Cs.PropertyPattern visitPropertyPattern(Cs.PropertyPattern propertyPattern, P p) {
         return (Cs.PropertyPattern) super.visitPropertyPattern(propertyPattern, p);
     }
@@ -421,6 +426,11 @@ public class CSharpIsoVisitor<P> extends CSharpVisitor<P>
     @Override
     public Cs.DelegateDeclaration visitDelegateDeclaration(Cs.DelegateDeclaration delegateDeclaration, P p) {
         return (Cs.DelegateDeclaration) super.visitDelegateDeclaration(delegateDeclaration, p);
+    }
+
+    @Override
+    public Cs.ExtensionBlockDeclaration visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, P p) {
+        return (Cs.ExtensionBlockDeclaration) super.visitExtensionBlockDeclaration(extensionBlockDeclaration, p);
     }
 
     @Override

@@ -24,27 +24,29 @@ import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.groovy.tree.G;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.properties.tree.Properties;
-import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -85,6 +87,8 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
     String description = "Downloads a BOM and compares its properties against Gradle ext properties. " +
             "When the BOM defines a higher version for a property, the ext property is updated to match " +
             "(or removed if `removeRedundantOverrides` is enabled, unless a build script reads it). " +
+            "Entries of `gradle.properties` are synced too in a build that applies the Spring dependency management plugin, " +
+            "which reads them as overrides. " +
             "With `removeRedundantOverrides`, a property whose value refers to an entry of `gradle.properties` " +
             "is compared by that entry's value.";
 
@@ -105,6 +109,11 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
          * Every name and string a build script uses other than to assign an ext property.
          */
         final Set<String> reads = new HashSet<>();
+
+        /**
+         * The repositories of the projects that apply the Spring dependency management plugin.
+         */
+        final Set<MavenRepository> pluginRepositories = new LinkedHashSet<>();
     }
 
     @Override
@@ -127,6 +136,9 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                     }
                 } else if (tree instanceof JavaSourceFile && IsBuildGradle.matches(((JavaSourceFile) tree).getSourcePath())) {
                     new FindReads().visit(tree, acc.reads);
+                    tree.getMarkers().findFirst(GradleProject.class)
+                            .filter(SpringBomProperty::isPluginApplied)
+                            .ifPresent(project -> acc.pluginRepositories.addAll(project.getMavenRepositories()));
                 }
                 return tree;
             }
@@ -176,7 +188,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new RemoveStatementsVisitor<ExecutionContext>() {
+        TreeVisitor<?, ExecutionContext> syncBuildFile = Preconditions.check(new IsBuildGradle<>(), new RemoveStatementsVisitor<ExecutionContext>() {
             final ExtraProperty.Matcher matcher = new ExtraProperty.Matcher().matchVariableDeclarations(false);
             final LatestRelease versionComparator = new LatestRelease(null);
             @Nullable
@@ -192,30 +204,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                         .map(GradleProject::getMavenRepositories)
                         .orElse(singletonList(MavenRepository.MAVEN_CENTRAL))
                         : singletonList(MavenRepository.MAVEN_CENTRAL);
-                try {
-                    MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                    String bomVersion = selectVersion(mpd, repos);
-                    if (bomVersion == null) {
-                        return bomProperties = emptyMap();
-                    }
-                    Pom bom = mpd.download(new GroupArtifactVersion(groupId, artifactId, bomVersion), null, null, repos);
-                    bomProperties = bom.resolve(emptyList(), mpd, repos, ctx).getProperties();
-                } catch (MavenDownloadingException e) {
-                    bomProperties = emptyMap();
-                }
-                return bomProperties;
-            }
-
-            private @Nullable String selectVersion(MavenPomDownloader mpd, List<MavenRepository> repos) throws MavenDownloadingException {
-                VersionComparator selector = Semver.validate(version, null).getValue();
-                if (selector == null || selector instanceof ExactVersion) {
-                    return version;
-                }
-                return mpd.downloadMetadata(new GroupArtifact(groupId, artifactId), null, repos)
-                        .getVersioning().getVersions().stream()
-                        .filter(v -> selector.isValid(null, v))
-                        .max((v1, v2) -> selector.compare(null, v1, v2))
-                        .orElse(null);
+                return bomProperties = bomProperties(repos, ctx);
             }
 
             // The value of an override written as `"$name"`, `"${name}"` or `name`, when gradle.properties defines it
@@ -289,5 +278,52 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                 return super.visitStatement(statement, ctx);
             }
         });
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof Properties.File) {
+                    return !acc.pluginRepositories.isEmpty() && ((Properties.File) tree).getSourcePath().endsWith("gradle.properties") ?
+                            syncGradleProperties((Properties.File) tree, acc, ctx) : tree;
+                }
+                return tree instanceof SourceFile && syncBuildFile.isAcceptable((SourceFile) tree, ctx) ? syncBuildFile.visit(tree, ctx) : tree;
+            }
+        };
+    }
+
+    private Properties.File syncGradleProperties(Properties.File file, Accumulator acc, ExecutionContext ctx) {
+        Map<String, String> bomProperties = bomProperties(new ArrayList<>(acc.pluginRepositories), ctx);
+        LatestRelease versionComparator = new LatestRelease(null);
+        Properties.File synced = file.withContent(ListUtils.map(file.getContent(), content -> {
+            if (!(content instanceof Properties.Entry)) {
+                return content;
+            }
+            Properties.Entry entry = (Properties.Entry) content;
+            String bomVersion = bomProperties.get(entry.getKey());
+            String value = entry.getValue().getText();
+            if (bomVersion == null || !Semver.isVersion(value)) {
+                return content;
+            }
+            int cmp = versionComparator.compare(null, value, bomVersion);
+            if (Boolean.TRUE.equals(removeRedundantOverrides) && cmp <= 0 && !acc.reads.contains(entry.getKey())) {
+                return null;
+            }
+            return cmp < 0 ? entry.withValue(entry.getValue().withText(bomVersion)) : entry;
+        }));
+        return synced == file || file.getContent().isEmpty() ? synced : synced.withContent(ListUtils.mapFirst(synced.getContent(), first ->
+                (Properties.Content) first.withPrefix(file.getContent().get(0).getPrefix())));
+    }
+
+    private Map<String, String> bomProperties(List<MavenRepository> repositories, ExecutionContext ctx) {
+        try {
+            MavenPomDownloader mpd = new MavenPomDownloader(ctx);
+            String bomVersion = VersionSelector.of(version, null, null).select(new GroupArtifact(groupId, artifactId), null, mpd, repositories, ctx);
+            if (bomVersion == null) {
+                return emptyMap();
+            }
+            Pom bom = mpd.download(new GroupArtifactVersion(groupId, artifactId, bomVersion), null, null, repositories);
+            return bom.resolve(emptyList(), mpd, repositories, ctx).getProperties();
+        } catch (MavenDownloadingException e) {
+            return emptyMap();
+        }
     }
 }

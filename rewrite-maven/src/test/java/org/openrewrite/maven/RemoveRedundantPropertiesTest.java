@@ -366,9 +366,9 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                         <artifactId>child</artifactId>
                         <version>1.0.0</version>
                       </parent>
-                    
+
                       <artifactId>grandchild</artifactId>
-                    
+
                       <properties>
                         <junit.version>5.9.1</junit.version>
                       </properties>
@@ -381,7 +381,7 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                         <artifactId>child</artifactId>
                         <version>1.0.0</version>
                       </parent>
-                    
+
                       <artifactId>grandchild</artifactId>
                     </project>
                     """
@@ -461,6 +461,7 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                   <version>1.0.0</version>
                   <packaging>pom</packaging>
                   <properties>
+                    <source.encoding>UTF-8</source.encoding>
                     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
                     <maven.compiler.source>17</maven.compiler.source>
                   </properties>
@@ -481,7 +482,7 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                     </parent>
                     <artifactId>child</artifactId>
                     <properties>
-                      <project.build.sourceEncoding>${project.build.sourceEncoding}</project.build.sourceEncoding>
+                      <project.build.sourceEncoding>${source.encoding}</project.build.sourceEncoding>
                       <maven.compiler.source>17</maven.compiler.source>
                     </properties>
                   </project>
@@ -495,7 +496,7 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                     </parent>
                     <artifactId>child</artifactId>
                     <properties>
-                      <project.build.sourceEncoding>${project.build.sourceEncoding}</project.build.sourceEncoding>
+                      <project.build.sourceEncoding>${source.encoding}</project.build.sourceEncoding>
                     </properties>
                   </project>
                   """

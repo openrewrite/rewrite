@@ -171,9 +171,9 @@ class OrderPomElementsTest implements RewriteTest {
             """
               <project>
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
                   <!-- modelVersion1 -->
 
@@ -222,9 +222,9 @@ class OrderPomElementsTest implements RewriteTest {
                   <!-- modelVersion2 -->
                   <modelVersion>4.0.0</modelVersion>
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
                   <groupId>my.org.project</groupId>
                   <artifactId>my-project</artifactId>
@@ -274,9 +274,9 @@ class OrderPomElementsTest implements RewriteTest {
             """
               <project>
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
 
                   <!-- model version comment -->
@@ -330,9 +330,9 @@ class OrderPomElementsTest implements RewriteTest {
                   <modelVersion>4.0.0</modelVersion>
 
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
 
                   <groupId>my.org.project</groupId>
@@ -371,6 +371,95 @@ class OrderPomElementsTest implements RewriteTest {
 
                   <build>
                   </build>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepTrailingCommentWhenOrderIsAlreadyCorrect() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo-parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+                  <name>Demo Parent</name>
+                  <!-- trailing comment -->
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepTrailingCommentWhenReorderingTopLevelElements() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <artifactId>demo-parent</artifactId>
+                  <groupId>com.example</groupId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+                  <name>Demo Parent</name>
+                  <!-- trailing comment -->
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo-parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+                  <name>Demo Parent</name>
+                  <!-- trailing comment -->
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepTrailingCommentWhenReorderingGav() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo</artifactId>
+                  <version>1.0.0</version>
+                  <dependencies>
+                      <dependency>
+                          <artifactId>guava</artifactId>
+                          <groupId>com.google.guava</groupId>
+                          <version>30.0-jre</version>
+                          <!-- trailing comment -->
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo</artifactId>
+                  <version>1.0.0</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                          <version>30.0-jre</version>
+                          <!-- trailing comment -->
+                      </dependency>
+                  </dependencies>
               </project>
               """
           )

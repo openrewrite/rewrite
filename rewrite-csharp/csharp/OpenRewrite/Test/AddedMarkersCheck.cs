@@ -45,7 +45,6 @@ internal static class AddedMarkersCheck
     /// <summary>Markers that rewrite's own Java recipes still leave for themselves, as the Java harness allows.</summary>
     private static readonly HashSet<string> RewriteRecipeMarkers =
     [
-        "org.openrewrite.yaml.MultilineScalarChanged",
         "org.openrewrite.java.search.UsesMethod$MethodMatch"
     ];
 
@@ -119,7 +118,8 @@ internal static class AddedMarkersCheck
 
             foreach (var marker in MarkersOf(node)?.MarkerList ?? [])
             {
-                if (marker is SearchResult or Markup or RecipesThatMadeChanges ||
+                // The fresh parse has no semantic model, so it holds no CalledMethod to compare with
+                if (marker is SearchResult or Markup or RecipesThatMadeChanges or CalledMethod ||
                     RewriteRecipeMarkers.Contains(MarkerType(marker)))
                 {
                     continue;

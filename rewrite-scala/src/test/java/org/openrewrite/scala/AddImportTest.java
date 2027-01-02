@@ -18,6 +18,7 @@ package org.openrewrite.scala;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.scala.tree.S;
 import org.openrewrite.test.RewriteTest;
@@ -273,6 +274,63 @@ class AddImportTest implements RewriteTest {
               class A {
                 val u = java.util.UUID.randomUUID()
               }
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotesNamesThatNeedBackticks() {
+        rewriteRun(
+          spec -> spec.recipe(new ShortenFullyQualifiedTypeReferences()),
+          scala(
+            """
+              package p.`type`
+
+              class `my-type`
+              class plain_+
+              """
+          ),
+          scala(
+            """
+              package q
+
+              class A {
+                def a(x: p.`type`.`my-type`, y: p.`type`.plain_+): Int = 1
+              }
+              """,
+            """
+              package q
+
+              import p.`type`.`my-type`
+              import p.`type`.plain_+
+
+              class A {
+                def a(x: `my-type`, y: plain_+): Int = 1
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addsAfterTheLastOfChainedPackageClauses() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
+          scala(
+            """
+              package p
+              package q
+
+              class A
+              """,
+            """
+              package p
+              package q
+
+              import java.util.UUID
+
+              class A
               """
           )
         );

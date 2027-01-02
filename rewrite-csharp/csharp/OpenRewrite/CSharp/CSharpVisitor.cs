@@ -57,6 +57,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             InitializerExpression ie => VisitInitializerExpression(ie, p),
             RelationalPattern rp => VisitRelationalPattern(rp, p),
             PropertyPattern pp => VisitPropertyPattern(pp, p),
+            PositionalPattern pop => VisitPositionalPattern(pop, p),
             ConstrainedTypeParameter ctp => VisitConstrainedTypeParameter(ctp, p),
             InterpolatedString istr => VisitInterpolatedString(istr, p),
             Interpolation interp => VisitInterpolation(interp, p),
@@ -113,6 +114,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             RangeExpression rang => VisitRangeExpression(rang, p),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, p),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, p),
+            ExtensionBlockDeclaration ebd => VisitExtensionBlockDeclaration(ebd, p),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, p),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, p),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, p),
@@ -149,14 +151,24 @@ public class CSharpVisitor<P> : JavaVisitor<P>
     /// Registers an <see cref="AddUsing{P}"/> after-visitor (once per type) that adds
     /// <c>using &lt;namespace&gt;;</c> for the namespace of
     /// <paramref name="fullyQualifiedTypeName"/> when the current source file has been fully
-    /// visited — the C# counterpart of Java's <c>maybeAddImport</c>. No-op when the using is
-    /// already present, when the type is not referenced by its simple name (unless
-    /// <paramref name="onlyIfReferenced"/> is false), or when the file already binds the simple
-    /// name to a different type.
+    /// visited — the C# counterpart of Java's <c>maybeAddImport</c>. No-op when the file or its
+    /// project already imports the namespace, when the type is not referenced by its simple name
+    /// (unless <paramref name="onlyIfReferenced"/> is false), or when the file already binds the
+    /// simple name to a different type.
     /// </summary>
     public void MaybeAddUsing(string fullyQualifiedTypeName, bool onlyIfReferenced = true)
     {
         MaybeDoAfterVisit(new AddUsing<P>(fullyQualifiedTypeName, onlyIfReferenced));
+    }
+
+    /// <summary>
+    /// Registers a <see cref="RemoveUsing{P}"/> after-visitor (once per type) that removes the usings
+    /// <paramref name="fullyQualifiedTypeName"/> needed when nothing else in the current source file
+    /// needs them once it has been fully visited, the C# counterpart of Java's <c>maybeRemoveImport</c>.
+    /// </summary>
+    public void MaybeRemoveUsing(string fullyQualifiedTypeName)
+    {
+        MaybeDoAfterVisit(new RemoveUsing<P>(fullyQualifiedTypeName));
     }
 
     public override Marker VisitMarker(Marker marker, P p)
@@ -172,6 +184,16 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         if (marker is RecordClass recordClass)
         {
             return recordClass.WithPrefix(VisitSpace(recordClass.Prefix, p));
+        }
+        if (marker is SemicolonPrefix semicolonPrefix)
+        {
+            return semicolonPrefix.WithPrefix(VisitSpace(semicolonPrefix.Prefix, p));
+        }
+        if (marker is ConstraintParentheses parentheses)
+        {
+            return parentheses
+                .WithPrefix(VisitSpace(parentheses.Prefix, p))
+                .WithInside(VisitSpace(parentheses.Inside, p));
         }
 
         return base.VisitMarker(marker, p);
@@ -489,6 +511,21 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             .WithTypeQualifier((TypeTree?)Visit(node.TypeQualifier, p))
             .WithSubpatterns(VisitContainer(node.Subpatterns, p)!)
             .WithDesignation((Identifier?)Visit(node.Designation, p));
+    }
+
+    public virtual J VisitPositionalPattern(PositionalPattern positional, P p)
+    {
+        positional = positional
+            .WithPrefix(VisitSpace(positional.Prefix, p))
+            .WithMarkers(VisitMarkers(positional.Markers, p));
+
+        var exprResult = VisitExpression(positional, p);
+        if (exprResult is not PositionalPattern node) return exprResult;
+
+        return node
+            .WithPattern((DeconstructionPattern)Visit(node.Pattern, p)!)
+            .WithProperties((PropertyPattern?)Visit(node.Properties, p))
+            .WithDesignation((VariableDesignation?)Visit(node.Designation, p));
     }
 
     public virtual J VisitConstrainedTypeParameter(ConstrainedTypeParameter ctp, P p)
@@ -1096,7 +1133,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         var exprResult = VisitExpression(slicePattern, p);
         if (exprResult is not SlicePattern node) return exprResult;
 
-        return node;
+        return node.WithPattern((Expression?)Visit(node.Pattern, p));
     }
 
     public virtual J VisitListPattern(ListPattern listPattern, P p)
@@ -1214,6 +1251,24 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             .WithIdentifierName((Identifier)Visit(node.IdentifierName, p)!)
             .WithTypeParameters(VisitContainer(node.TypeParameters, p))
             .WithParameters(VisitContainer(node.Parameters, p)!);
+    }
+
+    public virtual J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration extensionBlock, P p)
+    {
+        extensionBlock = extensionBlock
+            .WithPrefix(VisitSpace(extensionBlock.Prefix, p))
+            .WithMarkers(VisitMarkers(extensionBlock.Markers, p));
+
+        var stmtResult = VisitStatement(extensionBlock, p);
+        if (stmtResult is not ExtensionBlockDeclaration node) return stmtResult;
+
+        return node
+            .WithAttributeLists(ListUtils.Map(node.AttributeLists, al => Visit(al, p) as AttributeList))
+            .WithModifiers(VisitModifiers(node.Modifiers, p))
+            .WithExtensionKeyword((Keyword)Visit(node.ExtensionKeyword, p)!)
+            .WithTypeParameters(VisitContainer(node.TypeParameters, p))
+            .WithParameters(VisitContainer(node.Parameters, p)!)
+            .WithBody((Block)Visit(node.Body, p)!);
     }
 
     public virtual J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration conversion, P p)

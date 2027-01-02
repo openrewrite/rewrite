@@ -57,6 +57,7 @@ import static org.openrewrite.Tree.randomId;
 
 public class YamlParser implements org.openrewrite.Parser {
     private static final Path GITHUB_ACTIONS_LOCKFILE = Paths.get(".github", "workflows", "actions.lock");
+    private static final Path KUSTOMIZATION = Paths.get("Kustomization");
 
     private static final Pattern VARIABLE_PATTERN = Pattern.compile(":\\s+(@[^\n\r@]+@)");
     // Match single-brace placeholder templates like {C App} that contain at least one space
@@ -275,7 +276,7 @@ public class YamlParser implements org.openrewrite.Parser {
                         List<Yaml.Directive> directives = documentDirectives.poll();
                         String documentPrefix;
                         if (directives != null && !directives.isEmpty()) {
-                            // Directives were pre-scanned, document prefix is whatever remains after them
+                            // Directives were pre-scanned, and the last one's suffix holds the text up to the document start
                             documentPrefix = "";
                         } else {
                             directives = new ArrayList<>();
@@ -440,17 +441,7 @@ public class YamlParser implements org.openrewrite.Parser {
                         Yaml.Scalar finalScalar = new Yaml.Scalar(randomId(), fmt, markers, style, anchor, tag, scalarValue);
                         BlockBuilder builder = blockStack.isEmpty() ? null : blockStack.peek();
                         if (builder instanceof SequenceBuilder) {
-                            // Inline sequences like [1, 2] need to keep track of any whitespace between the element
-                            // and its trailing comma.
-                            SequenceBuilder sequenceBuilder = (SequenceBuilder) builder;
-                            String betweenEvents = reader.readStringFromBuffer(event.getEndMark().getIndex(), parser.peekEvent().getStartMark().getIndex() - 1);
-                            int commaIndex = commentAwareIndexOf(',', betweenEvents);
-                            String commaPrefix = null;
-                            if (commaIndex != -1) {
-                                commaPrefix = betweenEvents.substring(0, commaIndex);
-                            }
-                            lastEnd = event.getEndMark().getIndex() + commaIndex + 1;
-                            sequenceBuilder.push(finalScalar, commaPrefix);
+                            lastEnd = pushSequenceItem(reader, parser, (SequenceBuilder) builder, finalScalar, event.getEndMark().getIndex());
                         } else if (builder == null) {
                             if (!"".equals(finalScalar.getValue())) {
                                 // If the "scalar" is just a comment, allow it to accrue to the Document.End rather than create a phantom scalar
@@ -487,6 +478,8 @@ public class YamlParser implements org.openrewrite.Parser {
                         if (blockStack.isEmpty()) {
                             assert document != null;
                             document = document.withBlock(mappingOrSequence);
+                        } else if (blockStack.peek() instanceof SequenceBuilder) {
+                            lastEnd = pushSequenceItem(reader, parser, (SequenceBuilder) blockStack.peek(), mappingOrSequence, lastEnd);
                         } else {
                             blockStack.peek().push(mappingOrSequence);
                         }
@@ -586,8 +579,13 @@ public class YamlParser implements org.openrewrite.Parser {
                                     "found undefined alias " + alias.getAnchor(), event.getStartMark());
                         }
                         BlockBuilder builder = blockStack.peek();
-                        builder.push(new Yaml.Alias(randomId(), fmt, Markers.EMPTY, anchor));
-                        lastEnd = event.getEndMark().getIndex();
+                        Yaml.Alias yamlAlias = new Yaml.Alias(randomId(), fmt, Markers.EMPTY, anchor);
+                        if (builder instanceof SequenceBuilder) {
+                            lastEnd = pushSequenceItem(reader, parser, (SequenceBuilder) builder, yamlAlias, event.getEndMark().getIndex());
+                        } else {
+                            builder.push(yamlAlias);
+                            lastEnd = event.getEndMark().getIndex();
+                        }
                         break;
                     }
                     case StreamEnd: {
@@ -675,6 +673,12 @@ public class YamlParser implements org.openrewrite.Parser {
                 }
 
                 @Override
+                public Yaml.Directive visitDirective(Yaml.Directive directive, Integer p) {
+                    Yaml.Directive d = super.visitDirective(directive, p);
+                    return d.withSuffix(restoreUuidPlaceholders(d.getSuffix()));
+                }
+
+                @Override
                 public Yaml.Document.End visitDocumentEnd(Yaml.Document.End end, Integer integer) {
                     return end.withPrefix(restoreUuidPlaceholders(end.getPrefix()));
                 }
@@ -684,6 +688,17 @@ public class YamlParser implements org.openrewrite.Parser {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static int pushSequenceItem(FormatPreservingReader reader, Parser parser, SequenceBuilder builder,
+                                        Yaml.Block item, int itemEnd) {
+        String betweenEvents = reader.readStringFromBuffer(itemEnd, parser.peekEvent().getStartMark().getIndex() - 1);
+        int commaIndex = commentAwareIndexOf(',', betweenEvents);
+        builder.push(item, commaIndex == -1 ? null : betweenEvents.substring(0, commaIndex));
+        if (commaIndex == -1) {
+            return itemEnd;
+        }
+        return itemEnd + betweenEvents.codePointCount(0, commaIndex) + 1;
     }
 
     /*
@@ -861,6 +876,14 @@ public class YamlParser implements org.openrewrite.Parser {
                 result.append('#');
                 result.append(lineContent, start, lineContent.length());
                 commentedUuids.add(firstUuid);
+            } else if ((firstUuid = templatesOutputtingEntries(source, i, lineEnd, helmUuids)) != null) {
+                // The templates end a "key:" line and more entries for the key follow, so the templates output
+                // entries too. Commenting them out leaves "key:" holding the entries written in the file
+                int start = lineContent.indexOf(firstUuid);
+                result.append(lineContent, 0, start);
+                result.append('#');
+                result.append(lineContent, start, lineContent.length());
+                commentedUuids.add(firstUuid);
             } else {
                 result.append(lineContent);
                 if (isBlockScalarIndicator(trimmed)) {
@@ -897,6 +920,95 @@ public class YamlParser implements org.openrewrite.Parser {
             i = end;
         }
         return first;
+    }
+
+    /**
+     * Finds Helm templates that output mapping or sequence entries in place of a key's value, as in Bitnami's
+     * <pre>
+     * labels: {{- include "common.labels.standard" . | nindent 4 }}
+     *   app.kubernetes.io/component: broker
+     * </pre>
+     * where the template outputs the standard labels and the line below adds another. With the template as a
+     * placeholder value, the entry below it is invalid YAML. A sequence entry such as
+     * {@code - {{ toYaml $constraint | nindent 8 | trim }}}, with more of the item's entries below it, is the same.
+     *
+     * @return the first placeholder, if the line is a {@code key:} or {@code -} followed only by placeholders, and
+     * the next line holding anything else is indented further than the key or dash and holds a mapping or sequence
+     * entry; otherwise null
+     */
+    private static @Nullable String templatesOutputtingEntries(String source, int lineStart, int lineEnd,
+                                                               Set<String> helmUuids) {
+        String line = source.substring(lineStart, lineEnd);
+        int keyColumn = keyColumn(line);
+        // The entries that follow must be indented further than this
+        int parentColumn = keyColumn;
+        String first = null;
+        for (int colon = line.indexOf(':', keyColumn); colon >= 0; colon = line.indexOf(':', colon + 1)) {
+            if (colon + 1 < line.length() && (line.charAt(colon + 1) == ' ' || line.charAt(colon + 1) == '\t')) {
+                first = onlyHelmUuids(line.substring(colon + 1).trim(), helmUuids);
+                if (first != null) {
+                    break;
+                }
+            }
+        }
+        if (first == null && keyColumn > leadingSpaceCount(line)) {
+            // A sequence entry, "- {{ toYaml . }}", whose templates output the first of the item's entries
+            first = onlyHelmUuids(line.substring(keyColumn).trim(), helmUuids);
+            parentColumn = line.lastIndexOf('-', keyColumn);
+        }
+        if (first == null) {
+            return null;
+        }
+
+        int i = lineEnd;
+        while (i < source.length()) {
+            while (i < source.length() && (source.charAt(i) == '\n' || source.charAt(i) == '\r')) {
+                i++;
+            }
+            int nextEnd = i;
+            while (nextEnd < source.length() && source.charAt(nextEnd) != '\n' && source.charAt(nextEnd) != '\r') {
+                nextEnd++;
+            }
+            String next = source.substring(i, nextEnd);
+            String trimmed = next.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || onlyHelmUuids(trimmed, helmUuids) != null) {
+                i = nextEnd;
+                continue;
+            }
+            return leadingSpaceCount(next) > parentColumn && isEntry(trimmed) ? first : null;
+        }
+        return null;
+    }
+
+    /**
+     * The column of a line's first mapping key or value, after its indent and any sequence entry dashes.
+     */
+    private static int keyColumn(String line) {
+        int i = leadingSpaceCount(line);
+        while (i < line.length() && line.charAt(i) == '-' &&
+               (i + 1 == line.length() || line.charAt(i + 1) == ' ' || line.charAt(i + 1) == '\t')) {
+            i++;
+            while (i < line.length() && (line.charAt(i) == ' ' || line.charAt(i) == '\t')) {
+                i++;
+            }
+        }
+        return i;
+    }
+
+    /**
+     * Whether a trimmed line starts a sequence entry or holds a mapping key, which cannot continue a plain scalar.
+     */
+    private static boolean isEntry(String trimmedLine) {
+        if ("-".equals(trimmedLine) || trimmedLine.startsWith("- ") || trimmedLine.startsWith("-\t")) {
+            return true;
+        }
+        for (int colon = trimmedLine.indexOf(':'); colon >= 0; colon = trimmedLine.indexOf(':', colon + 1)) {
+            if (colon + 1 == trimmedLine.length() || trimmedLine.charAt(colon + 1) == ' ' ||
+                trimmedLine.charAt(colon + 1) == '\t') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1023,7 +1135,8 @@ public class YamlParser implements org.openrewrite.Parser {
     public boolean accept(Path path) {
         String fileName = path.toString();
         return fileName.endsWith(".yml") || fileName.endsWith(".yaml") ||
-               path.endsWith(GITHUB_ACTIONS_LOCKFILE);
+               path.endsWith(GITHUB_ACTIONS_LOCKFILE) ||
+               path.endsWith(KUSTOMIZATION);
     }
 
     @Override
@@ -1521,12 +1634,18 @@ public class YamlParser implements org.openrewrite.Parser {
                     prefix.append(source.charAt(i));
                     i++;
                 }
+            } else if ((c == ' ' || c == '\t') && !currentDocDirectives.isEmpty()) {
+                // Indentation of a comment, or a blank line, between a directive and the document start
+                prefix.append(c);
+                i++;
             } else if (c == '-' && i + 2 < source.length() &&
                     source.charAt(i + 1) == '-' && source.charAt(i + 2) == '-') {
                 // Found document start marker, commit current directives
                 if (!currentDocDirectives.isEmpty()) {
-                    result.add(new ArrayList<>(currentDocDirectives));
-                    currentDocDirectives.clear();
+                    String beforeDocumentStart = prefix.toString();
+                    currentDocDirectives = ListUtils.mapLast(currentDocDirectives, d -> d.withSuffix(d.getSuffix() + beforeDocumentStart));
+                    result.add(currentDocDirectives);
+                    currentDocDirectives = new ArrayList<>();
                 } else {
                     result.add(emptyList());
                 }

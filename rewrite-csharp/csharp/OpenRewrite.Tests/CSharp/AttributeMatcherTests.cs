@@ -203,4 +203,57 @@ public class AttributeMatcherTests
         var matcher = new AttributeMatcher("Obsolete");
         Assert.True(matcher.Matches(CursorInside(stmt)));
     }
+
+    [Theory]
+    [InlineData("[Obsolete] class A { class Target { } }", false)]
+    [InlineData("[Obsolete] class A { void Target() { } }", false)]
+    [InlineData("[Obsolete] class A { int Target { get; } }", false)]
+    [InlineData("[Obsolete] class A { int Target; }", false)]
+    [InlineData("class A { [Obsolete] void M(int Target) { } }", false)]
+    [InlineData("[Obsolete] class A { void M() { Target(); } }", false)]
+    [InlineData("[Obsolete] record R(int Target);", false)]
+    [InlineData("[Obsolete] delegate void D(int Target);", false)]
+    [InlineData("class A { [Obsolete] int this[int Target] => 0; }", false)]
+    [InlineData("[Obsolete] enum E { Target }", false)]
+    [InlineData("class A { [Obsolete] class Target { } }", true)]
+    [InlineData("[Obsolete] delegate void Target();", true)]
+    [InlineData("[Obsolete] enum Target { }", true)]
+    [InlineData("enum E { [Obsolete] Target }", true)]
+    [InlineData("class A { [Obsolete] int Target; }", true)]
+    [InlineData("class A { void M([Obsolete] int Target) { } }", true)]
+    [InlineData("class A { [Obsolete] void M() { Target(); } }", true)]
+    [InlineData("class A { [Obsolete] void M() { var x = Target(); } }", true)]
+    [InlineData("class A { [Obsolete] void M() { for (var x = Target(); ; ) { } } }", true)]
+    public void Matches_Cursor_AttributeOfTheEnclosingDeclarationOnly(string source, bool expected)
+    {
+        var finder = new TargetFinder();
+        finder.Visit(new CSharpParser().Parse(source), 0);
+
+        Assert.Equal(expected, Assert.Single(finder.Results.Distinct()));
+    }
+
+    /// <summary>Asks at the declaration or call named <c>Target</c> whether it is obsolete.</summary>
+    private class TargetFinder : CSharpVisitor<int>
+    {
+        public List<bool> Results { get; } = [];
+
+        public override J? PreVisit(J tree, int p)
+        {
+            var name = tree switch
+            {
+                ClassDeclaration type => type.Name,
+                MethodDeclaration method => method.Name,
+                PropertyDeclaration property => property.Name,
+                VariableDeclarations variables => variables.Variables[0].Element.Name,
+                MethodInvocation call => call.Name,
+                EnumMemberDeclaration member => member.Name,
+                DelegateDeclaration type => type.IdentifierName,
+                EnumDeclaration type => type.Name,
+                _ => null
+            };
+            if (name is Identifier { SimpleName: "Target" })
+                Results.Add(new AttributeMatcher("Obsolete").Matches(Cursor));
+            return base.PreVisit(tree, p);
+        }
+    }
 }

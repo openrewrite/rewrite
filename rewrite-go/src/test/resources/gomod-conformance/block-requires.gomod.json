@@ -10,5 +10,9 @@
   "replaces": [],
   "excludes": [],
   "retracts": [],
-  "resolvedDependencies": []
+  "resolvedDependencies": [
+    {"modulePath": "github.com/x/y", "version": "v1.2.3", "moduleHash": null, "goModHash": null, "replacePath": null, "replaceVersion": null},
+    {"modulePath": "github.com/z/w", "version": "v0.5.0", "moduleHash": null, "goModHash": null, "replacePath": null, "replaceVersion": null},
+    {"modulePath": "github.com/a/b/v2", "version": "v2.0.0", "moduleHash": null, "goModHash": null, "replacePath": null, "replaceVersion": null}
+  ]
 }

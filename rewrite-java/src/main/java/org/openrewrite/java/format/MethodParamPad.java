@@ -19,6 +19,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.style.Checkstyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.MethodParamPadStyle;
@@ -29,6 +30,9 @@ import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 import org.openrewrite.style.StyleHelper;
 
+import java.util.List;
+
+import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 
 public class MethodParamPad extends Recipe {
@@ -47,8 +51,13 @@ public class MethodParamPad extends Recipe {
 
     @SuppressWarnings("NotNullFieldNotInitialized")
     private static class MethodParamPadVisitor extends JavaIsoVisitor<ExecutionContext> {
-        SpacesStyle spacesStyle;
+        List<NamedStyles> spacesStyles;
         MethodParamPadStyle methodParamPadStyle;
+
+        @Override
+        protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
+            return new KeepJavadocReferencesVisitor<>(this);
+        }
 
         @Override
         public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -60,7 +69,7 @@ public class MethodParamPad extends Recipe {
         public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 SourceFile cu = (SourceFile) requireNonNull(tree);
-                spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
+                SpacesStyle spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
                 methodParamPadStyle = StyleHelper.getStyle(MethodParamPadStyle.class, cu.getMarkers().findAll(NamedStyles.class));
                 if (methodParamPadStyle != null) {
                     spacesStyle = spacesStyle.withBeforeParentheses(
@@ -71,6 +80,7 @@ public class MethodParamPad extends Recipe {
                 } else {
                     methodParamPadStyle = Checkstyle.methodParamPadStyle();
                 }
+                spacesStyles = singletonList(StyleHelper.fromStyles(spacesStyle));
 
                 return super.visit(cu, ctx);
             }
@@ -88,7 +98,7 @@ public class MethodParamPad extends Recipe {
                 );
             }
             if (!md.getParameters().isEmpty()) {
-                md = (J.MethodDeclaration) new SpacesVisitor<>(spacesStyle, null, null, md.getParameters().get(0))
+                md = (J.MethodDeclaration) new SpacesVisitor<>(spacesStyles, md.getParameters().get(0))
                         .visitNonNull(md, ctx, getCursor().getParentTreeCursor().fork());
             }
             return md;
@@ -104,7 +114,7 @@ public class MethodParamPad extends Recipe {
                         )
                 );
             }
-            return (J.MethodInvocation) new SpacesVisitor<>(spacesStyle, null, null, mi)
+            return (J.MethodInvocation) new SpacesVisitor<>(spacesStyles, mi)
                     .visitNonNull(mi, ctx, getCursor().getParentTreeCursor().fork());
         }
 
@@ -120,7 +130,7 @@ public class MethodParamPad extends Recipe {
                     );
                 }
             }
-            return (J.NewClass) new SpacesVisitor<>(spacesStyle, null, null, nc)
+            return (J.NewClass) new SpacesVisitor<>(spacesStyles, nc)
                     .visitNonNull(nc, ctx, getCursor().getParentTreeCursor().fork());
         }
     }

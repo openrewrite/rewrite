@@ -502,6 +502,66 @@ class UseStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepQualifiedWhereTheDeclaringTypeCannotBeImported() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("*..* method()")),
+          java(
+            """
+              package a;
+
+              class Base {
+                  public static void method() {}
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Sub extends Base {
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+
+              import a.Sub;
+
+              class Test {
+                  void test() {
+                      Sub.method();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepQualifiedWhereTheDeclaringTypeIsInTheUnnamedPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("Util method()")),
+          java(
+            """
+              class Util {
+                  static void method() {}
+              }
+              """
+          ),
+          java(
+            """
+              class Test {
+                  void test() {
+                      Util.method();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepQualifiedWhereAnAnonymousClassDeclaresTheMethod() {
         rewriteRun(
           spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
@@ -541,6 +601,206 @@ class UseStaticImportTest implements RewriteTest {
 
                   static int units() {
                       return TimeUnit.values().length;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepReceiverThatIsEvaluated() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a.Lib count()")),
+          java(
+            """
+              package a;
+
+              public class Lib {
+                  public static Lib create() {
+                      return new Lib();
+                  }
+
+                  public static int count() {
+                      return 1;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  Lib lib;
+
+                  int m() {
+                      return Lib.create().count() + (lib = new Lib()).count() + new Lib().count();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dropVariableAndQualifiedTypeName() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a.Lib count()")),
+          java("package a; public class Lib { public static int count() { return 1; } }"),
+          java(
+            """
+              class Test {
+                  int m(a.Lib lib) {
+                      return lib.count() + a.Lib.count();
+                  }
+              }
+              """,
+            """
+              import static a.Lib.count;
+
+              class Test {
+                  int m(a.Lib lib) {
+                      return count() + count();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepQualifiedWhereTheImportWouldHideAWildcardImport() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a.Lib count()")),
+          java("package a; public class Lib { public static int count() { return 1; } }"),
+          java("package a; public class Other { public static int count(int i) { return i; } }"),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class Test {
+                  int n = Lib.count();
+                  int o = count(3);
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class NoOtherCall {
+                  int n = Lib.count();
+              }
+              """,
+            """
+              import static a.Lib.count;
+              import static a.Other.*;
+
+              class NoOtherCall {
+                  int n = count();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepQualifiedWhereTheImportWouldHideAFieldOrType() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a.Lib *()")),
+          java(
+            """
+              package a;
+
+              public class Lib {
+                  public static int count = 9;
+                  public static int count() { return 1; }
+                  public static int size() { return 2; }
+                  public static int kind() { return 3; }
+                  public static class kind { public static int k = 4; }
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Other {
+                  public static int count = 7;
+                  public static int size = 8;
+                  public static class kind { public static int k = 5; }
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class Hidden {
+                  int n = Lib.count() + count;
+                  int o = Lib.kind() + kind.k;
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class LibHasNoSuchField {
+                  int n = Lib.size() + size;
+              }
+              """,
+            """
+              import static a.Lib.size;
+              import static a.Other.*;
+
+              class LibHasNoSuchField {
+                  int n = size() + size;
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class FieldOfItsOwn {
+                  int count = 3;
+                  int n = Lib.count() + count + size;
+              }
+              """,
+            """
+              import static a.Lib.count;
+              import static a.Other.*;
+
+              class FieldOfItsOwn {
+                  int count = 3;
+                  int n = count() + count + size;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepYieldQualified() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("java.lang.Thread yield()")),
+          java(
+            """
+              class Test {
+                  void m() {
+                      Thread.yield();
                   }
               }
               """

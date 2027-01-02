@@ -126,7 +126,7 @@ class RenameClassRecipe : OpenRewrite.Core.Recipe
             cd = (ClassDeclaration)base.VisitClassDeclaration(cd, ctx);
             if (cd.Name.SimpleName == _from)
             {
-                return cd.WithName(cd.Name.WithSimpleName(_to));
+                return cd.RenamedTo(_to);
             }
 
             return cd;

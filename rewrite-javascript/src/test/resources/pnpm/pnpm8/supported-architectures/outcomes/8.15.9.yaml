@@ -1,0 +1,19 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+optionalDependencies:
+  a:
+    specifier: 1.0.0
+    version: 1.0.0
+
+packages:
+
+  /a@1.0.0:
+    resolution: {integrity: sha512-q6WzYRaFLwoY7LlU673afrJ3iRpnNE48kNC6YZ1L+9veEfqVF2KM9LVAMo6S1jj3PAxDkp0yFzM6YLQWd1lgIw==}
+    os: [darwin]
+    requiresBuild: true
+    dev: false
+    optional: true

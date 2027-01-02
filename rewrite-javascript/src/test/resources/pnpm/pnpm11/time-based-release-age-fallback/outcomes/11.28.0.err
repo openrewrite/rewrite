@@ -1,0 +1,5 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 14ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_NO_MATURE_MATCHING_VERSION] 1 version does not meet the minimumReleaseAge constraint:
+  b@1.0.0 was published at 2026-12-10T00:00:00.000Z, within the minimumReleaseAge cutoff (2026-11-01T01:00:00.000Z)

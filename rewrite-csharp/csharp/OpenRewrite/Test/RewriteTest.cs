@@ -65,21 +65,38 @@ public abstract class RewriteTest
 
         // An .editorconfig styles the C# sources, as SolutionParser has it do, and is not a source itself
         var editorConfigSpecs = specs.Where(EditorConfigSources.Is).ToList();
-        if (editorConfigSpecs.Any(s => s.After != null))
+        if (editorConfigSpecs.Any(s => s.After != null || s.ExpectsDeletion))
         {
             throw new ArgumentException("An .editorconfig styles the sources of a test, and no recipe changes it.");
         }
         specs = specs.Where(s => !EditorConfigSources.Is(s)).ToArray();
+        if (specs.Any(s => s.Skipped && (s.After != null || s.AfterFromActual != null || s.ExpectsDeletion)))
+        {
+            throw new ArgumentException("A source the test skips is kept from the recipe, which doesn't change it.");
+        }
+        if (specs.Any(s => s.ExpectsDeletion &&
+                           (s.After != null || s.AfterFromActual != null || !s.AfterRecipeHooks.IsEmpty)))
+        {
+            throw new ArgumentException(
+                "A source the test expects the recipe to delete has no content or trees after the recipe.");
+        }
+        if (recipeSpec.Recipe == null && specs.Any(s => s.ExpectsDeletion))
+        {
+            throw new ArgumentException("A source the test expects deleted needs a recipe to delete it.");
+        }
+        if (recipeSpec.ExpectedCyclesThatMakeChanges == 0 && specs.Any(s => s.ExpectsDeletion))
+        {
+            throw new ArgumentException(
+                "A source the test expects deleted needs a cycle that makes changes to delete it.");
+        }
         using var editorConfigs = editorConfigSpecs.Count > 0 ? new EditorConfigSources(editorConfigSpecs) : null;
 
         var parser = new CSharpParser();
-        var printer = new CSharpPrinter<object>();
 
         var setup = recipeSpec.ReferenceAssemblies != null
             ? new CompileSetup(ResolveAssemblies(recipeSpec.ReferenceAssemblies).AddRange(recipeSpec.References),
                 recipeSpec.CompilationOptions, recipeSpec.ParseOptions)
             : null;
-        var projects = new TestProjects(specs);
 
         // 1. Parse all sources and validate round-trip
         var validations = recipeSpec.Validations;
@@ -87,12 +104,10 @@ public abstract class RewriteTest
 
         // Collect all csproj-related specs and parse them together in a shared temp directory
         // so that MSBuild imports (Directory.Build.props/.targets) resolve correctly during restore.
-        var csprojSpecs = specs.Where(s => s.SourcePath != null && IsCsprojPath(s.SourcePath)).ToList();
-        Dictionary<string, SourceFile>? csprojParsed = null;
-        if (csprojSpecs.Count > 0)
-        {
-            csprojParsed = ParseCsprojFilesTogether(csprojSpecs);
-        }
+        var csprojSpecs = specs.Where(s => !s.PlainXml && s.SourcePath != null && IsCsprojPath(s.SourcePath)).ToList();
+        var csprojParsed = ParseCsprojFilesTogether(csprojSpecs, recipeSpec.ProjectRestore, validations);
+        var projects = new TestProjects(specs,
+            spec => csprojParsed.GetValueOrDefault(spec)?.Markers.FindFirst<MSBuildProject>());
 
         var sharedTrees = new Dictionary<SourceSpec, SyntaxTree>();
         var compilations = new Dictionary<SyntaxTree, CSharpCompilation>();
@@ -118,28 +133,39 @@ public abstract class RewriteTest
                 throw new ArgumentException(
                     "ExpectInputCompiles compiles against the ReferenceAssemblies, which are not set.");
             }
-            AssertCompiles(compilations.Values.Distinct(), recipeSpec.InputInspections,
+            AssertCompiles(compilations.Values.Distinct(), recipeSpec.InputInspections, recipeSpec.ExpectedInputErrors,
                 $"The sources of the test don't compile against {recipeSpec.ReferenceAssemblies.TargetFramework}" +
                 ", so types the recipe looks at are missing or wrong");
         }
-
-        SourceFile BeforeRecipe(SourceSpec spec, SourceFile source)
+        else if (validations.InputCompiles && recipeSpec.Recipe != null && setup != null)
         {
-            if (projects.Of(spec) is { } project)
-            {
-                source = SourceSpec.AddMarker(source, project);
-            }
-            return spec.BeforeRecipeHooks.Aggregate(source, (s, adjust) => adjust(s));
+            AssertCompiles(compilations.Values.Distinct(), [], recipeSpec.ExpectedInputErrors,
+                $"The sources of the test don't compile against {recipeSpec.ReferenceAssemblies!.TargetFramework}" +
+                ", so types the recipe looks at are missing or wrong",
+                "A test of code that doesn't compile names its errors with " +
+                "spec.ExpectInputCompiles(expectedErrors: [...]), or opts out with " +
+                "spec.SetValidations(new Validations { InputCompiles = false }).");
         }
+
+        var projectMarkers = projects.MarkersOf(sharedTrees, specs, recipeSpec.ReferenceAssemblies?.TargetFramework);
+
+        SourceFile WithProject(SourceSpec spec, SourceFile source) =>
+            projectMarkers.TryGetValue(spec, out var project) ? SourceSpec.AddMarker(source, project) : source;
 
         foreach (var spec in specs)
         {
             SourceFile source;
             var isCsFile = spec.SourcePath != null &&
                            spec.SourcePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
-            if (spec.SourcePath != null && IsCsprojPath(spec.SourcePath) && csprojParsed != null)
+            if (csprojParsed.TryGetValue(spec, out var projectFile))
             {
-                source = csprojParsed[spec.SourcePath];
+                parsed.Add((spec, WithProject(spec, projectFile)));
+                continue;
+            }
+            if (spec.PlainXml)
+            {
+                source = new XmlParser().Parse(spec.Before, spec.SourcePath!);
+                AssertPrintsAsParsed(spec, source, validations);
             }
             else if (spec.SourcePath != null && !isCsFile)
             {
@@ -176,8 +202,13 @@ public abstract class RewriteTest
                         string.Join("\n", whitespaceViolations));
                 }
 
+                if (validations.ParsedTypes && semanticModel != null)
+                {
+                    TypeAttribution.AssertParsed(cu, semanticModel);
+                }
+
                 // Verify round-trip: printed should match input
-                var printed = printer.Print(source);
+                var printed = PrintTree(source);
                 if (validations.PrintEqualsInput)
                 {
                     AssertContentEquals(spec.Before, printed, source.SourcePath,
@@ -189,7 +220,7 @@ public abstract class RewriteTest
                 if (validations.PrintIdempotence)
                 {
                     var reparsed = parser.Parse(printed);
-                    var reprinted = printer.Print(reparsed);
+                    var reprinted = PrintTree(reparsed);
                     AssertContentEquals(printed, reprinted, source.SourcePath,
                         "The source is not print idempotent. Printing, re-parsing, and re-printing produced different output.");
                 }
@@ -202,13 +233,14 @@ public abstract class RewriteTest
                             (exception != null ? exception.Message : "no ParseExceptionResult marker"));
             }
 
-            parsed.Add((spec, BeforeRecipe(spec, source)));
+            parsed.Add((spec, SourceSpec.ApplyBeforeRecipe(spec, WithProject(spec, source))));
         }
 
         // 2. If recipe configured, run it and verify results
         if (recipeSpec.Recipe != null)
         {
-            var sources = parsed.Select(p => p.Source).ToList();
+            var sources = parsed.Where(p => !p.Spec.Skipped).Select(p => p.Source).ToList();
+            var skipped = parsed.Where(p => p.Spec.Skipped).Select(p => p.Source).ToList();
             // Marker placements the inputs already carry were not added by the recipe
             var inputMarkers = validations.ReportingMarkersOnly ? AddedMarkersCheck.Placements(sources) : null;
             var expectedCycles = recipeSpec.ExpectedCyclesThatMakeChanges ?? 1;
@@ -219,10 +251,20 @@ public abstract class RewriteTest
                     $"Cycles={cycles} has to be at least 1 and at least ExpectedCyclesThatMakeChanges={expectedCycles}");
             }
 
-            var prevThrow = WhitespaceReconciler.ThrowOnMismatchDefault;
-            WhitespaceReconciler.ThrowOnMismatchDefault = validations.FormattingReconciliation;
+            using var reconciliation = WhitespaceReconciler.UseThrowOnMismatch(validations.FormattingReconciliation);
             var checks = new RunChecks(validations);
             var runCtx = checks.Ctx;
+            if (recipeSpec.GivenExecutionContext is { } given)
+            {
+                runCtx.OnError = given.OnError;
+                checks.Seed(ctx =>
+                {
+                    foreach (var (key, value) in given.Messages)
+                    {
+                        ctx.PutMessage(key, value);
+                    }
+                });
+            }
             foreach (var seed in recipeSpec.ExecutionContextSeeds)
             {
                 checks.Seed(seed);
@@ -261,14 +303,29 @@ public abstract class RewriteTest
                     var result = results.FirstOrDefault(r =>
                         r.Before != null && r.Before.Id == source.Id);
 
-                    if (spec.After != null || spec.AfterFromActual != null)
+                    if (spec.ExpectsDeletion)
+                    {
+                        Assert.True(result is { After: null },
+                            result == null
+                                ? $"Recipe was expected to delete {source.SourcePath} but did not change it."
+                                : $"Recipe was expected to delete {source.SourcePath} but changed it instead.");
+                        continue;
+                    }
+                    if (result is { After: null })
+                    {
+                        Assert.Fail($"Recipe deleted {source.SourcePath}, which the test doesn't expect it to delete. " +
+                                    "Mark the source Deleted() when the recipe is to delete it.");
+                    }
+                    var expected = spec.AfterFromActual != null
+                        ? spec.AfterFromActual(result?.After is { } printed ? PrintTree(printed) : spec.Before)
+                        : spec.After;
+                    if (expected != null)
                     {
                         // Expected a change
                         Assert.True(result != null && result.After != null,
                             $"Recipe was expected to make changes but did not modify the source file.");
-                        var afterPrinted = PrintTree(result.After);
-                        AssertContentEquals(spec.AfterFromActual?.Invoke(afterPrinted) ?? spec.After!, afterPrinted,
-                            result.After.SourcePath, "Unexpected result from recipe");
+                        AssertContentEquals(expected, PrintTree(result.After), result.After.SourcePath,
+                            "Unexpected result from recipe");
                     }
                     else
                     {
@@ -280,12 +337,12 @@ public abstract class RewriteTest
                                 $"{recipeSpec.Recipe.Name} returned a new tree for {source.SourcePath} that prints " +
                                 "the same, so the run reports the source file as changed, with an empty diff.");
                         }
-                        Assert.True(result == null || result.After == null || result.Before == result.After,
+                        Assert.True(result == null || result.Before == result.After,
                             "Recipe made unexpected changes to a source file that was not expected to change.");
                     }
-                    AfterRecipe(spec, source, result == null ? source : result.After);
+                    AfterRecipe(spec, source, result?.After ?? source);
                 }
-                AssertOutputCompiles(recipeSpec, run.Finals, setup, projects);
+                AssertOutputCompiles(recipeSpec, [..run.Finals, ..skipped], setup, projects, compilations.Values);
 
                 if (run.Unsettled is var (cycle, changes))
                 {
@@ -294,7 +351,7 @@ public abstract class RewriteTest
                 }
                 var fresh = results.Count > 0 &&
                             (cycles > expectedCycles || validations.ParserShapedTrees || validations.TypesAttributed)
-                    ? ParseAgain(run.Finals, setup, projects)
+                    ? ParseAgain([..run.Finals, ..skipped], FreshParseSetup(recipeSpec, setup), projects)
                     : null;
                 if (cycles > expectedCycles && fresh != null)
                 {
@@ -307,18 +364,31 @@ public abstract class RewriteTest
                 }
                 if (validations.TypesAttributed && fresh != null)
                 {
-                    TreeShapes.AssertTyped(recipeSpec.Recipe, results, fresh);
+                    TypeAttribution.AssertRecipeOutput(recipeSpec.Recipe, results, fresh);
                 }
                 if (validations.UniqueIds)
                 {
                     UniqueIds.AssertUnique(recipeSpec.Recipe, results);
+                }
+                if (validations.SourceFileIdentity)
+                {
+                    global::OpenRewrite.Test.SourceFileIdentity.AssertKept(recipeSpec.Recipe, results);
                 }
                 EmptySources.AssertNoneThrow(recipeSpec.Recipe, results, cycles);
                 UnparsedSources.AssertNoneThrow(recipeSpec.Recipe, results, sources, cycles);
             }
             finally
             {
-                WhitespaceReconciler.ThrowOnMismatchDefault = prevThrow;
+                if (recipeSpec.GivenExecutionContext is { } carried)
+                {
+                    foreach (var (key, value) in runCtx.Messages)
+                    {
+                        if (key != DataTable<object>.DataTableStoreKey)
+                        {
+                            carried.PutMessage(key, value);
+                        }
+                    }
+                }
             }
         }
         else
@@ -331,20 +401,13 @@ public abstract class RewriteTest
             {
                 AfterRecipe(spec, source, source);
             }
-            AssertOutputCompiles(recipeSpec, parsed.Select(p => p.Source).ToList(), setup, projects);
+            AssertOutputCompiles(recipeSpec, parsed.Select(p => p.Source).ToList(), setup, projects,
+                compilations.Values);
         }
     }
 
-    private static void AfterRecipe(SourceSpec spec, SourceFile before, SourceFile? after)
+    private static void AfterRecipe(SourceSpec spec, SourceFile before, SourceFile after)
     {
-        if (spec.AfterRecipeHooks.IsEmpty)
-        {
-            return;
-        }
-        if (after == null)
-        {
-            Assert.Fail($"The recipe deleted {before.SourcePath}, which has AfterRecipe assertions.");
-        }
         foreach (var assertion in spec.AfterRecipeHooks)
         {
             assertion(before, after);
@@ -352,44 +415,95 @@ public abstract class RewriteTest
     }
 
     private static void AssertOutputCompiles(RecipeSpec recipeSpec, List<SourceFile> finals, CompileSetup? setup,
-        TestProjects projects)
+        TestProjects projects, IEnumerable<CSharpCompilation> inputs)
     {
         var units = finals.OfType<CSharp.CompilationUnit>()
             .Select(unit => (Unit: unit, Text: PrintTree(unit, MarkerPrinter.Sanitized)))
             .ToList();
         foreach (var check in recipeSpec.OutputCompilations)
         {
-            var target = check.References ?? recipeSpec.ReferenceAssemblies ?? throw new ArgumentException(
-                "ExpectOutputCompiles compiles against the ReferenceAssemblies when it isn't given references, " +
-                "and they are not set.");
-            var outputSetup = new CompileSetup(
-                check.References == null && setup != null
-                    ? setup.References
-                    : ResolveAssemblies(target).AddRange(recipeSpec.References),
-                check.Options ?? recipeSpec.CompilationOptions,
-                check.ParseOptions ?? recipeSpec.ParseOptions);
+            var outputSetup = OutputSetup(recipeSpec, check, setup);
             var compilations = projects.Compile(
                 units.Select(u => (projects.Of(u.Unit), outputSetup.Parse(u.Text, u.Unit.SourcePath))), outputSetup);
             AssertCompiles(compilations.Values.Distinct(), check.Inspect == null ? [] : [check.Inspect],
-                $"The recipe's output doesn't compile against {target.TargetFramework}");
+                ImmutableHashSet<string>.Empty,
+                $"The recipe's output doesn't compile against {Target(recipeSpec, check).TargetFramework}");
         }
+
+        if (recipeSpec.Validations.CompilableOutput && recipeSpec.OutputCompilations.Count == 0 &&
+            recipeSpec.Recipe != null && setup != null)
+        {
+            var errors = ErrorsOf(projects.Compile(
+                units.Select(u => (projects.Of(u.Unit), setup.Parse(u.Text, u.Unit.SourcePath))), setup).Values);
+            if (errors.Count > 0)
+            {
+                var ofInput = ErrorsOf(inputs).Select(Key).ToHashSet();
+                errors.RemoveAll(e => ofInput.Contains(Key(e)));
+            }
+            FailOn(errors,
+                $"The recipe's output doesn't compile against {recipeSpec.ReferenceAssemblies!.TargetFramework}",
+                "A test whose output needs another framework or package names it with " +
+                "spec.ExpectOutputCompiles(...), and one whose output isn't meant to compile opts out with " +
+                "spec.SetValidations(new Validations { CompilableOutput = false }).");
+        }
+
+        // Without the position, which an edit above the error moves
+        static (string?, string, string) Key(Diagnostic e) => (e.Location.SourceTree?.FilePath, e.Id, e.GetMessage());
     }
 
-    private static void AssertCompiles(IEnumerable<CSharpCompilation> compilations,
-        IReadOnlyList<Action<CSharpCompilation>> inspections, string headline)
-    {
-        var all = compilations.ToList();
-        var errors = all.SelectMany(c => c.GetDiagnostics())
+    private static List<Diagnostic> ErrorsOf(IEnumerable<CSharpCompilation> compilations) =>
+        compilations.Distinct().SelectMany(c => c.GetDiagnostics())
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();
-        if (errors.Count > 0)
+
+    private static void FailOn(List<Diagnostic> errors, string headline, string? optOut)
+    {
+        if (errors.Count == 0)
         {
-            var failing = errors.Select(e => e.Location.SourceTree).OfType<SyntaxTree>().Distinct();
-            Assert.Fail(string.Join("\n", [
-                $"{headline}:",
-                ..errors.Select(e => $"  {e}"),
-                ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}")
-            ]));
+            return;
+        }
+        var failing = errors.Select(e => e.Location.SourceTree).OfType<SyntaxTree>().Distinct();
+        Assert.Fail(string.Join("\n", [
+            $"{headline}:",
+            ..errors.Select(e => $"  {e}"),
+            ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}"),
+            ..optOut == null ? Array.Empty<string>() : [optOut]
+        ]));
+    }
+
+    /// <summary>
+    /// How the output is compiled when it is parsed again, as the first <see cref="RecipeSpec.ExpectOutputCompiles"/>
+    /// compiles it, or else as the input was.
+    /// </summary>
+    private static CompileSetup? FreshParseSetup(RecipeSpec recipeSpec, CompileSetup? setup) =>
+        recipeSpec.OutputCompilations is [var first, ..] ? OutputSetup(recipeSpec, first, setup) : setup;
+
+    private static CompileSetup OutputSetup(RecipeSpec recipeSpec, OutputCompilation check, CompileSetup? setup) =>
+        new((check.References == null && setup != null
+                    ? setup.References
+                    : ResolveAssemblies(Target(recipeSpec, check)).AddRange(recipeSpec.References))
+                .AddRange(check.AddReferences),
+            check.Options ?? recipeSpec.CompilationOptions,
+            check.ParseOptions ?? recipeSpec.ParseOptions) { GlobalUsings = check.GlobalUsings };
+
+    private static ReferenceAssemblies Target(RecipeSpec recipeSpec, OutputCompilation check) =>
+        check.References ?? recipeSpec.ReferenceAssemblies ?? throw new ArgumentException(
+            "ExpectOutputCompiles compiles against the ReferenceAssemblies when it isn't given references, " +
+            "and they are not set.");
+
+    private static void AssertCompiles(IEnumerable<CSharpCompilation> compilations,
+        IReadOnlyList<Action<CSharpCompilation>> inspections, IReadOnlySet<string> expectedErrors, string headline,
+        string? optOut = null)
+    {
+        var all = compilations.ToList();
+        var reported = ErrorsOf(all);
+        var errors = reported.Where(e => !expectedErrors.Contains(e.Id)).ToList();
+        var missing = expectedErrors.Where(id => reported.All(e => e.Id != id)).Order().ToList();
+        FailOn(errors, headline, optOut);
+        if (missing.Count > 0)
+        {
+            Assert.Fail("The sources of the test were expected to fail to compile with " +
+                        $"{string.Join(", ", missing)}, which the compiler didn't report.");
         }
         foreach (var compilation in all)
         {
@@ -529,7 +643,8 @@ public abstract class RewriteTest
 
     /// <param name="SyntaxTree">Roslyn's parse of the printed text.</param>
     /// <param name="Unit">The LST of the printed text, or null when the parser doesn't print it back.</param>
-    internal sealed record FreshParse(SyntaxTree SyntaxTree, CompilationUnit? Unit);
+    /// <param name="Model">What the compiler says about the printed text, or null when the test doesn't compile its sources.</param>
+    internal sealed record FreshParse(SyntaxTree SyntaxTree, CompilationUnit? Unit, SemanticModel? Model);
 
     /// <summary>The printed text of each compilation unit the cycles left, parsed as the next run reads it.</summary>
     private static Dictionary<SourceFile, FreshParse> ParseAgain(List<SourceFile> finals, CompileSetup? setup,
@@ -553,10 +668,10 @@ public abstract class RewriteTest
         foreach (var (unit, text, tree) in units)
         {
             CompilationUnit? reparsed = null;
+            var model = compilations?[tree].GetSemanticModel(tree);
             try
             {
-                reparsed = parser.Parse(text, sourcePath: unit.SourcePath,
-                    semanticModel: compilations?[tree].GetSemanticModel(tree));
+                reparsed = parser.Parse(text, sourcePath: unit.SourcePath, semanticModel: model);
                 if (PrintTree(reparsed, MarkerPrinter.Sanitized) != text)
                 {
                     reparsed = null;
@@ -566,7 +681,7 @@ public abstract class RewriteTest
             {
                 // A file that does not parse again keeps the LST the recipe produced
             }
-            fresh[unit] = new FreshParse(tree, reparsed);
+            fresh[unit] = new FreshParse(tree, reparsed, model);
         }
         return fresh;
     }
@@ -595,19 +710,31 @@ public abstract class RewriteTest
 
     private static string PluralCycles(int count) => count == 1 ? "1 cycle" : $"{count} cycles";
 
-    protected static SourceSpec CSharp(string before, string? after = null)
+    /// <summary>
+    /// A C# source, at <paramref name="sourcePath"/> when the recipe looks at where it is, such as one that takes a
+    /// path as an option, or else at <c>source.cs</c>.
+    /// </summary>
+    protected static SourceSpec CSharp(string before, string? after = null, string? sourcePath = null)
     {
-        return new SourceSpec(before, after);
+        return new SourceSpec(before, after, CSharpSourcePath(sourcePath));
     }
 
     /// <summary>
-    /// A C# source the recipe changes, whose expected text <paramref name="after"/> makes of what the recipe printed,
-    /// such as to assert on parts of a large output and return it, or to compute it from the parts that vary.
+    /// A C# source whose expected text <paramref name="after"/> makes of what the recipe printed, such as to assert on
+    /// parts of a large output and return it, or to compute it from the parts that vary. It gets the source as it was
+    /// when the recipe leaves it alone, and returns null when the recipe is to leave it alone, such as where the data
+    /// of a theory decides whether the recipe changes anything.
     /// </summary>
-    protected static SourceSpec CSharp(string before, Func<string, string> after)
+    protected static SourceSpec CSharp(string before, Func<string, string?> after, string? sourcePath = null)
     {
-        return new SourceSpec(before) { AfterFromActual = after };
+        return new SourceSpec(before, null, CSharpSourcePath(sourcePath)) { AfterFromActual = after };
     }
+
+    private static string? CSharpSourcePath(string? sourcePath) =>
+        sourcePath == null || sourcePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            ? sourcePath
+            : throw new ArgumentException($"A C# source is parsed here at a path that ends in .cs, not {sourcePath}.",
+                nameof(sourcePath));
 
     /// <summary>
     /// A C# source read from a file, such as a fixture the test project copies to its output directory, by its path
@@ -695,7 +822,9 @@ public abstract class RewriteTest
             }
         }
         using var reader = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true);
-        return reader.ReadToEnd();
+        var text = reader.ReadToEnd();
+        var bom = reader.CurrentEncoding.GetPreamble();
+        return bom.Length > 0 && bytes.AsSpan().StartsWith(bom) ? '\uFEFF' + text : text;
     }
 
     private static string FixturePath(string name)
@@ -722,6 +851,39 @@ public abstract class RewriteTest
     }
 
     /// <summary>
+    /// A project file the recipe changes, whose expected text <paramref name="afterFromActual"/> makes of what the
+    /// recipe printed, as <see cref="CSharp(string, Func{string, string?}, string?)"/> does for a C# source. It isn't named
+    /// <c>after</c>, so that <c>CsProj(before, after: null)</c> still means a project file the recipe leaves alone.
+    /// </summary>
+    protected static SourceSpec CsProj([LanguageInjection("xml")]string before, Func<string, string?> afterFromActual,
+        string sourcePath = "project.csproj")
+    {
+        return new SourceSpec(before, null, sourcePath, XmlDocumentType) { AfterFromActual = afterFromActual };
+    }
+
+    /// <summary>
+    /// An XML file as an XML parser parses it here, with no <see cref="MSBuildProject"/> and not written anywhere for a
+    /// restore, at any source path, such as a <c>nuget.config</c> or project file a recipe has to see as plain XML, or
+    /// one at a path that no build would read.
+    /// </summary>
+    protected static SourceSpec Xml([LanguageInjection("xml")]string before, [LanguageInjection("xml")]string? after = null,
+        string sourcePath = "file.xml")
+    {
+        return new SourceSpec(before, after, sourcePath, XmlDocumentType) { PlainXml = true };
+    }
+
+    /// <summary>
+    /// An XML file the recipe changes, parsed as <see cref="Xml(string, string?, string)"/> does, whose expected text
+    /// <paramref name="afterFromActual"/> makes of what the recipe printed, as
+    /// <see cref="CSharp(string, Func{string, string?}, string?)"/> does for a C# source.
+    /// </summary>
+    protected static SourceSpec Xml([LanguageInjection("xml")]string before, Func<string, string?> afterFromActual,
+        string sourcePath = "file.xml")
+    {
+        return new SourceSpec(before, null, sourcePath, XmlDocumentType) { PlainXml = true, AfterFromActual = afterFromActual };
+    }
+
+    /// <summary>
     /// Parses C# source with a semantic model, returning the CompilationUnit.
     /// </summary>
     protected static CSharp.CompilationUnit Parse(string source)
@@ -729,7 +891,7 @@ public abstract class RewriteTest
         var syntaxTree = CSharpSyntaxTree.ParseText(source, path: "source.cs");
         var compilation = CSharpCompilation.Create("TestCompilation")
             .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
-            .AddReferences(ResolveAssemblies(Assemblies.Net90))
+            .AddReferences(ResolveAssemblies(Assemblies.Net110))
             .AddSyntaxTrees(syntaxTree);
         var semanticModel = compilation.GetSemanticModel(syntaxTree);
         return new CSharpParser().Parse(source, semanticModel: semanticModel);
@@ -768,7 +930,7 @@ public abstract class RewriteTest
         {
             PrintParseError(parseError, capture);
         }
-        else if (tree is Xml.Document)
+        else if (tree is global::OpenRewrite.Xml.Document)
         {
             new XmlPrinter<object>().Visit(tree, capture);
         }
@@ -776,7 +938,10 @@ public abstract class RewriteTest
         {
             new CSharpPrinter<object>().Visit(tree, capture);
         }
-        return capture.ToString();
+        var printed = capture.ToString();
+        return tree is CompilationUnit { CharsetBomMarked: true } && !printed.StartsWith('\uFEFF')
+            ? '\uFEFF' + printed
+            : printed;
     }
 
     private static void PrintParseError(ParseError parseError, PrintOutputCapture<object> capture)
@@ -816,15 +981,37 @@ public abstract class RewriteTest
         return CsprojParserInstance.Accept(path);
     }
 
-    private static Dictionary<string, SourceFile> ParseCsprojFilesTogether(List<SourceSpec> specs)
+    /// <summary>
+    /// The project files and the files their build reads, parsed together, checked to print as parsed, and adjusted as
+    /// their specs say before the projects of the C# sources are read from them.
+    /// </summary>
+    private static Dictionary<SourceSpec, SourceFile> ParseCsprojFilesTogether(List<SourceSpec> specs, bool restore,
+        Validations validations)
     {
-        var files = specs.Select(s => (s.Before, s.SourcePath!)).ToList();
-        var docs = CsprojParserInstance.ParseAll(files);
-
-        var result = new Dictionary<string, SourceFile>();
+        var result = new Dictionary<SourceSpec, SourceFile>(ReferenceEqualityComparer.Instance);
+        if (specs.Count == 0)
+        {
+            return result;
+        }
+        var restored = specs.Where(s => restore && s.RestoresProject).Select(s => s.SourcePath!).ToHashSet();
+        var docs = CsprojParserInstance.ParseAll(specs.Select(s => (s.Before, s.SourcePath!)).ToList(),
+            restored.Contains);
         for (var i = 0; i < specs.Count; i++)
-            result[specs[i].SourcePath!] = docs[i];
+        {
+            AssertPrintsAsParsed(specs[i], docs[i], validations);
+            result[specs[i]] = SourceSpec.ApplyBeforeRecipe(specs[i], docs[i]);
+        }
         return result;
+    }
+
+    private static void AssertPrintsAsParsed(SourceSpec spec, SourceFile source, Validations validations)
+    {
+        if (validations.PrintEqualsInput)
+        {
+            AssertContentEquals(spec.Before, PrintTree(source), source.SourcePath,
+                "The printed source didn't match the original source code. " +
+                "This means there is a bug in the parser implementation itself.");
+        }
     }
 
     private static void AssertContentEquals(string expected, string actual, string sourcePath,
@@ -849,7 +1036,10 @@ public record SourceSpec(
     string? SourcePath = null,
     string? SourceFileType = null)
 {
-    internal Func<string, string>? AfterFromActual { get; init; }
+    internal Func<string, string?>? AfterFromActual { get; init; }
+    internal bool PlainXml { get; init; }
+    internal bool Skipped { get; private init; }
+    internal bool ExpectsDeletion { get; private init; }
     internal ImmutableList<Func<SourceFile, SourceFile>> BeforeRecipeHooks { get; private init; } = [];
     internal ImmutableList<Action<SourceFile, SourceFile>> AfterRecipeHooks { get; private init; } = [];
     internal ImmutableArray<string>? ProjectTargetFrameworks { get; private init; }
@@ -870,9 +1060,32 @@ public record SourceSpec(
             BeforeRecipeHooks = BeforeRecipeHooks.Add(source => adjust(As<T>(source, nameof(BeforeRecipe))))
         };
 
-    /// <summary>Adds markers to the parsed source before the recipe runs on it.</summary>
+    /// <summary>
+    /// Puts markers on the parsed source before the recipe runs on it, each in place of a marker of its type that the
+    /// source has, such as the <see cref="MSBuildProject"/> of a project file, which then isn't restored.
+    /// </summary>
     public SourceSpec AddMarkers(params Marker[] markers) =>
-        BeforeRecipe<SourceFile>(source => markers.Aggregate(source, AddMarker));
+        BeforeRecipe<SourceFile>(source => markers.Aggregate(source, SetMarker)) with
+        {
+            RestoresProject = RestoresProject && !markers.Any(m => m is MSBuildProject)
+        };
+
+    /// <summary>
+    /// Takes the markers of type <typeparamref name="T"/> off the parsed source before the recipe runs on it, such as
+    /// the <see cref="MSBuildProject"/> of a project file or a <c>Directory.Build.props</c>, to have the recipe see the
+    /// file as an XML parser parses it. A project file without its <see cref="MSBuildProject"/> isn't restored.
+    /// </summary>
+    public SourceSpec RemoveMarkers<T>() where T : Marker =>
+        BeforeRecipe<SourceFile>(source => WithMarkers(source, source.Markers.Remove<T>())) with
+        {
+            RestoresProject = RestoresProject && !typeof(T).IsAssignableFrom(typeof(MSBuildProject))
+        };
+
+    /// <summary>
+    /// Whether a project file among the sources gets its <see cref="MSBuildProject"/> from a NuGet restore, rather
+    /// than the test giving it one.
+    /// </summary>
+    internal bool RestoresProject { get; private init; } = true;
 
     /// <summary>
     /// Has the source's project target the given frameworks, as its <see cref="DotNetProject"/> marker says. A source
@@ -894,6 +1107,18 @@ public record SourceSpec(
     /// </summary>
     public SourceSpec InProject(string projectName, params string[] projectReferences) =>
         this with { ProjectName = projectName, ProjectReferences = [..projectReferences] };
+
+    /// <summary>
+    /// Parses the source and compiles it with the others, and keeps it from the recipe, such as code that the sources
+    /// the recipe runs on use. The output compiles with it, and the recipe doesn't change it.
+    /// </summary>
+    public SourceSpec Skip() => this with { Skipped = true };
+
+    /// <summary>
+    /// Expects the recipe to delete the source, which it still runs on, such as a <c>packages.config</c> that a
+    /// recipe migrates to <c>PackageReference</c> items, and which has no <see cref="After"/> content then.
+    /// </summary>
+    public SourceSpec Deleted() => this with { ExpectsDeletion = true };
 
     /// <summary>
     /// Assertions on the source after the recipe ran, which get the source as the last expected cycle left it, or as
@@ -920,9 +1145,18 @@ public record SourceSpec(
                 assertion(As<T>(before, nameof(AfterRecipe)), As<T>(after, nameof(AfterRecipe))))
         };
 
-    internal static SourceFile AddMarker(SourceFile source, Marker marker)
+    /// <summary>The source as the spec's <see cref="BeforeRecipe{T}"/> adjustments leave it.</summary>
+    internal static SourceFile ApplyBeforeRecipe(SourceSpec spec, SourceFile source) =>
+        spec.BeforeRecipeHooks.Aggregate(source, (s, adjust) => adjust(s));
+
+    internal static SourceFile AddMarker(SourceFile source, Marker marker) =>
+        WithMarkers(source, source.Markers.Add(marker));
+
+    private static SourceFile SetMarker(SourceFile source, Marker marker) =>
+        WithMarkers(source, source.Markers.SetByType(marker));
+
+    private static SourceFile WithMarkers(SourceFile source, Markers markers)
     {
-        var markers = source.Markers.Add(marker);
         if (source is J j)
         {
             return (SourceFile)J.SetMarkers(j, markers);
@@ -943,7 +1177,7 @@ public record SourceSpec(
 public class RecipeSpec
 {
     public Recipe? Recipe { get; private set; }
-    public ReferenceAssemblies? ReferenceAssemblies { get; private set; } = Assemblies.Net90;
+    public ReferenceAssemblies? ReferenceAssemblies { get; private set; } = Assemblies.Net110;
     public Validations Validations { get; private set; } = Validations.All;
 
     private readonly List<Action<ExecutionContext>> _afterRecipe = [];
@@ -988,6 +1222,18 @@ public class RecipeSpec
         return this;
     }
 
+    internal ExecutionContext? GivenExecutionContext { get; private set; }
+
+    /// <summary>
+    /// Has the recipe run with what <paramref name="ctx"/> holds, and leaves on it what the recipe put on the context
+    /// it ran with, such as to give a follow-up run the context an earlier run left.
+    /// </summary>
+    public RecipeSpec SetExecutionContext(ExecutionContext ctx)
+    {
+        GivenExecutionContext = ctx;
+        return this;
+    }
+
     private readonly List<Action<ExecutionContext>> _executionContextSeeds = [];
 
     internal IReadOnlyList<Action<ExecutionContext>> ExecutionContextSeeds => _executionContextSeeds;
@@ -1000,6 +1246,20 @@ public class RecipeSpec
     public RecipeSpec ConfigureExecutionContext(Action<ExecutionContext> configure)
     {
         _executionContextSeeds.Add(configure);
+        return this;
+    }
+
+    /// <summary>
+    /// Whether the project files among the sources get their <see cref="MSBuildProject"/> from a NuGet restore of the
+    /// test's files, by default true. Without it they get the marker of their SDK only, as props and targets files do,
+    /// with no target frameworks or packages, so a test that only needs to know which files are build files doesn't
+    /// wait for the restore or depend on what a package feed serves.
+    /// </summary>
+    public bool ProjectRestore { get; private set; } = true;
+
+    public RecipeSpec SetProjectRestore(bool projectRestore)
+    {
+        ProjectRestore = projectRestore;
         return this;
     }
 
@@ -1031,6 +1291,16 @@ public class RecipeSpec
             var rows = (store?.GetRows(name, group) ?? []).Cast<TRow>().ToList();
             assertion(rows);
         });
+        return this;
+    }
+
+    /// <summary>
+    /// Assertions on the execution context the recipe ran with, such as that it marked a project's restore metadata
+    /// stale with <see cref="MSBuildProjectHelper.MarkAttestationStale"/>.
+    /// </summary>
+    public RecipeSpec ExpectExecutionContext(Action<ExecutionContext> assertion)
+    {
+        _afterRecipe.Add(assertion);
         return this;
     }
 
@@ -1126,15 +1396,22 @@ public class RecipeSpec
     /// <paramref name="references"/> when the output targets other frameworks than the input, and against
     /// <see cref="ReferenceAssemblies"/> otherwise, and with <paramref name="options"/> and
     /// <paramref name="parseOptions"/> when they differ from <see cref="CompilationOptions"/> and
-    /// <see cref="ParseOptions"/>, such as to treat warnings as errors or build a console app.
+    /// <see cref="ParseOptions"/>, such as to treat warnings as errors or build a console app, and also against
+    /// <paramref name="addReferences"/>, as <see cref="AddReferences"/> has the input and the output compile, such as
+    /// the package a recipe migrates to, and with <paramref name="globalUsings"/>, such as <c>static System.Math</c>,
+    /// when that package adds usings to every project that references it.
     /// <paramref name="inspect"/> gets the compilation of each project, such as to emit and run the output. Call it
-    /// once for each way the output has to compile.
+    /// once for each way the output has to compile. The first call also says how the output is parsed again for the
+    /// checks that the recipe leaves it alone and builds the trees the parser builds, since the next run reads the
+    /// migrated code as the project the recipe migrated builds it.
     /// </summary>
     public RecipeSpec ExpectOutputCompiles(ReferenceAssemblies? references = null,
         Action<CSharpCompilation>? inspect = null, CSharpCompilationOptions? options = null,
-        CSharpParseOptions? parseOptions = null)
+        CSharpParseOptions? parseOptions = null, IEnumerable<MetadataReference>? addReferences = null,
+        IEnumerable<string>? globalUsings = null)
     {
-        _outputCompilations.Add(new OutputCompilation(references, inspect, options, parseOptions));
+        _outputCompilations.Add(new OutputCompilation(references, inspect, options, parseOptions,
+            [..addReferences ?? []], [..globalUsings ?? []]));
         return this;
     }
 
@@ -1148,17 +1425,25 @@ public class RecipeSpec
     /// <summary>
     /// Expect the C# sources to compile without errors before the recipe runs, so that the types the recipe sees are
     /// the ones the compiler resolved. <paramref name="inspect"/> gets the compilation of each project, such as to run
-    /// the input and compare what it does with what the output does.
+    /// the input and compare what it does with what the output does. <paramref name="expectedErrors"/> are the ids of
+    /// the errors the sources have to have, such as <c>CS0618</c> for the obsolete API a recipe migrates away from
+    /// under <c>TreatWarningsAsErrors</c>, and the only ones they may have.
     /// </summary>
-    public RecipeSpec ExpectInputCompiles(Action<CSharpCompilation>? inspect = null)
+    public RecipeSpec ExpectInputCompiles(Action<CSharpCompilation>? inspect = null,
+        IEnumerable<string>? expectedErrors = null)
     {
         InputCompiles = true;
         if (inspect != null)
         {
             _inputInspections.Add(inspect);
         }
+        _expectedInputErrors.UnionWith(expectedErrors ?? []);
         return this;
     }
+
+    private readonly HashSet<string> _expectedInputErrors = [];
+
+    internal IReadOnlySet<string> ExpectedInputErrors => _expectedInputErrors;
 
     public RecipeSpec SetReferenceAssemblies(ReferenceAssemblies? referenceAssemblies)
     {
@@ -1177,11 +1462,14 @@ public class RecipeSpec
 /// <param name="Inspect">What the test checks of the compilation.</param>
 /// <param name="Options">The options to compile with, or null for the ones the input compiled with.</param>
 /// <param name="ParseOptions">The options to parse with, or null for the ones the input was parsed with.</param>
+/// <param name="AddReferences">The references to compile against in addition to the others.</param>
 internal sealed record OutputCompilation(
     ReferenceAssemblies? References,
     Action<CSharpCompilation>? Inspect,
     CSharpCompilationOptions? Options,
-    CSharpParseOptions? ParseOptions);
+    CSharpParseOptions? ParseOptions,
+    ImmutableArray<MetadataReference> AddReferences,
+    ImmutableArray<string> GlobalUsings);
 
 /// <summary>The recipes of <see cref="RecipeSpec.SetRecipes"/>, run one after the other.</summary>
 internal sealed class RecipeSteps(IReadOnlyList<Recipe> steps) : Recipe
@@ -1201,6 +1489,9 @@ public static class Assemblies
     public static ReferenceAssemblies Net90 => Microsoft.CodeAnalysis.Testing.ReferenceAssemblies.Net.Net90;
     public static ReferenceAssemblies Net100 => Microsoft.CodeAnalysis.Testing.ReferenceAssemblies.Net.Net100;
 
+    public static ReferenceAssemblies Net110 { get; } = new("net11.0",
+        new PackageIdentity("Microsoft.NETCore.App.Ref", "11.0.0"), Path.Combine("ref", "net11.0"));
+
     /// <summary>
     /// .NET Framework 4.8 reference assemblies (via the
     /// <c>Microsoft.NETFramework.ReferenceAssemblies.net48</c> package). Use for tests that
@@ -1214,6 +1505,9 @@ public static class Assemblies
 
     public static ReferenceAssemblies AspNet100 =>
         Net100.AddPackage("Microsoft.AspNetCore.App.Ref");
+
+    public static ReferenceAssemblies AspNet110 =>
+        Net110.AddPackage("Microsoft.AspNetCore.App.Ref");
 
     public static ReferenceAssemblies AddPackage(this ReferenceAssemblies referenceAssemblies, string package)
     {

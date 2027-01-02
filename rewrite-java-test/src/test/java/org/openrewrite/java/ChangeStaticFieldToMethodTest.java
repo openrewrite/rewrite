@@ -119,6 +119,44 @@ class ChangeStaticFieldToMethodTest implements RewriteTest {
     }
 
     @Test
+    void migratesFieldStaticallyImportedThroughSubtype() {
+        rewriteRun(
+          // the recipe knows the method it calls only by name, not by type
+          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+            .recipe(new ChangeStaticFieldToMethod("example.Settings", "KEY", null, null, "key"))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package example;
+                public interface Settings {
+                    String KEY = "key";
+                    static String key() { return KEY; }
+                }
+                """,
+              """
+                package example;
+                public class Environment implements Settings {}
+                """
+            )),
+          java(
+            """
+              import static example.Environment.KEY;
+
+              class A {
+                  String key = KEY;
+              }
+              """,
+            """
+              import example.Settings;
+
+              class A {
+                  String key = Settings.key();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void migratesFullyQualifiedField() {
         rewriteRun(
           java(acmeLists),
@@ -247,6 +285,54 @@ class ChangeStaticFieldToMethodTest implements RewriteTest {
               class A {
                   static String lineSeparator() {
                       return System.lineSeparator();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsWritesOfTheField() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeStaticFieldToMethod("com.acme.Settings", "level", null, null, "level"))
+            // the recipe doesn't know what the new method returns
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build()),
+          java(
+            """
+              package com.acme;
+
+              public class Settings {
+                  public static int level = 1;
+
+                  public static int level() {
+                      return level;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import com.acme.Settings;
+
+              class A {
+                  int test() {
+                      Settings.level = Settings.level + 1;
+                      Settings.level += Settings.level;
+                      Settings.level++;
+                      return Settings.level;
+                  }
+              }
+              """,
+            """
+              import com.acme.Settings;
+
+              class A {
+                  int test() {
+                      Settings.level = Settings.level() + 1;
+                      Settings.level += Settings.level();
+                      Settings.level++;
+                      return Settings.level();
                   }
               }
               """

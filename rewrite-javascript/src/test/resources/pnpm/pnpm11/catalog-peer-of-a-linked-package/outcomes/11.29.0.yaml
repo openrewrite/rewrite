@@ -1,0 +1,44 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+catalogs:
+  default:
+    p:
+      specifier: ^1.0.0
+      version: ^1.0.0
+
+importers:
+
+  .: {}
+
+  app:
+    dependencies:
+      lib:
+        specifier: workspace:*
+        version: file:lib(p@p)
+      p:
+        specifier: workspace:*
+        version: link:../p
+    dependenciesMeta:
+      lib:
+        injected: true
+
+  lib: {}
+
+  p: {}
+
+packages:
+
+  lib@file:lib:
+    resolution: {directory: lib, type: directory}
+    peerDependencies:
+      p: 'catalog:'
+
+snapshots:
+
+  lib@file:lib(p@p):
+    dependencies:
+      p: link:p

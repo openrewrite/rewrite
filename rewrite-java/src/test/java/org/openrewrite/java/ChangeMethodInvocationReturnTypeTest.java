@@ -997,4 +997,10 @@ class ChangeMethodInvocationReturnTypeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeMethodInvocationReturnType("java.lang.Integer parseInt(String)", "long").getInstanceName())
+          .isEqualTo("Change method invocation return type `java.lang.Integer parseInt(String)` to `long`");
+    }
 }

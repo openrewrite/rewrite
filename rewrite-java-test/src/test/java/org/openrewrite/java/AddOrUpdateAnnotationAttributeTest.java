@@ -19,6 +19,8 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
 import org.openrewrite.java.tree.J;
@@ -60,6 +62,51 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               public class A {
               }
               """
+          )
+        );
+    }
+
+    @CsvSource(delimiter = '|', textBlock = """
+      strings | b,c                        | @Foo                       | @Foo(strings = {"b", "c"})
+      strings | b,c                        | @Foo(name = "x")           | @Foo(strings = {"b", "c"}, name = "x")
+      strings | {"b", "c"}                 | @Foo(name = "x")           | @Foo(strings = {"b", "c"}, name = "x")
+      numbers | 1,2                        | @Foo                       | @Foo(numbers = {1, 2})
+      numbers | 1,2                        | @Foo(name = "x")           | @Foo(numbers = {1, 2}, name = "x")
+      numbers | 1,2                        | @Foo(numbers = 7)          | @Foo(numbers = {1, 2})
+      classes | String.class,Integer.class | @Foo                       | @Foo(classes = {String.class, Integer.class})
+      classes | String.class,Integer.class | @Foo(name = "x")           | @Foo(classes = {String.class, Integer.class}, name = "x")
+      classes | String.class,Integer.class | @Foo(classes = Long.class) | @Foo(classes = {String.class, Integer.class})
+      """)
+    @ParameterizedTest
+    void writeArray(String attribute, String value, String before, String after) {
+        rewriteRun(
+          spec -> spec.recipe(new AddOrUpdateAnnotationAttribute("org.example.Foo", attribute, value, null, null, null)),
+          java(
+            """
+              package org.example;
+              public @interface Foo {
+                  String name() default "";
+                  String[] strings() default {};
+                  int[] numbers() default {};
+                  Class<?>[] classes() default {};
+              }
+              """
+          ),
+          java(
+            """
+              import org.example.Foo;
+
+              %s
+              class A {
+              }
+              """.formatted(before),
+            """
+              import org.example.Foo;
+
+              %s
+              class A {
+              }
+              """.formatted(after)
           )
         );
     }
@@ -117,7 +164,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               """,
             """
               import org.example.Foo;
-              
+
               import java.math.BigDecimal;
 
               @Foo(BigDecimal.class)
@@ -273,14 +320,14 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           java(
             """
               import org.example.Foo;
-              
+
               @Foo(value = "newTest1", name = "newTest2")
               public class A {
               }
               """,
             """
               import org.example.Foo;
-              
+
               @Foo("newTest1")
               public class A {
               }
@@ -555,7 +602,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           java(
             """
               import org.junit.Test;
-              
+
               class SomeTest {
                   @Test(other = 0)
                   void foo() {
@@ -564,7 +611,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               """,
             """
               import org.junit.Test;
-              
+
               class SomeTest {
                   @Test(value = 1, other = 0)
                   void foo() {
@@ -1613,7 +1660,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               java(
                 """
                   package org.example;
-                  
+
                   public class Const {
                       public class A {
                           public class B {
@@ -1635,14 +1682,14 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Const;
-    
+
                   @Foo(Const.A.B.HI)
                   public class A {
                   }
                   """,
                 """
                   import org.example.Foo;
-    
+
                   @Foo("hi")
                   public class A {
                   }
@@ -1659,7 +1706,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               java(
                 """
                   package org.example;
-                  
+
                   public class Const {
                       public class A {
                           public class B {
@@ -1681,7 +1728,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Const;
-    
+
                   @Foo(Const.A.B.HI)
                   public class A {
                   }
@@ -1689,7 +1736,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Const;
-    
+
                   @Foo("hello")
                   public class A {
                   }
@@ -1792,7 +1839,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Values;
-                  
+
                   @Foo(Values.TWO)
                   public class A {
                   }
@@ -1800,7 +1847,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
                 """
                   import org.example.Foo;
                   import org.example.Values;
-                  
+
                   @Foo(name = "hello", value = Values.TWO)
                   public class A {
                   }
@@ -1832,14 +1879,14 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
               java(
                 """
                   import org.example.Foo;
-                  
+
                   @Foo({"welcome", "hi", "goodbye"})
                   public class A {
                   }
                   """,
                 """
                   import org.example.Foo;
-                  
+
                   @Foo({"welcome", "hello", "goodbye"})
                   public class A {
                   }
@@ -2445,13 +2492,13 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           java(
             """
               import org.example.Foo;
-              
+
               @Foo(bars = "abc")
               public class A {}
               """,
             """
               import org.example.Foo;
-              
+
               @Foo(bars = {"abc", "xyz"})
               public class A {}
               """
@@ -3280,7 +3327,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
             """
               import org.example.Foo;
               import org.example.data.SomeData;
-              
+
               @Foo(classes = {Integer.class, SomeData.class})
               public class A {}
               """
@@ -3325,7 +3372,7 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
             """
               import org.example.Foo;
               import org.example.data.SomeData;
-              
+
               @Foo(classes = SomeData.class, name = "name")
               public class A {}
               """
@@ -3588,6 +3635,40 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
 
               @Foo(type = int.class)
               public class A {}
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepSpacesAndSymbolsInArrayElements() {
+        rewriteRun(
+          spec -> spec.recipe(new AddOrUpdateAnnotationAttribute("org.example.Foo", "strings", "home=${user.home}, a + b", null, null, true)),
+          java(
+            """
+              package org.example;
+              public @interface Foo {
+                  String name() default "";
+                  String[] strings() default {};
+                  int[] numbers() default {};
+                  Class<?>[] classes() default {};
+              }
+              """
+          ),
+          java(
+            """
+              import org.example.Foo;
+
+              @Foo(strings = {"x"})
+              class A {
+              }
+              """,
+            """
+              import org.example.Foo;
+
+              @Foo(strings = {"x", "home=${user.home}", "a + b"})
+              class A {
+              }
               """
           )
         );

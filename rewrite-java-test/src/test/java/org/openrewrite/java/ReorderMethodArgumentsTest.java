@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ReorderMethodArgumentsTest implements RewriteTest {
@@ -258,6 +259,44 @@ class ReorderMethodArgumentsTest implements RewriteTest {
     }
 
     @Test
+    void keepArgumentsThatTheNamesLeaveOut() {
+        rewriteRun(
+          spec -> spec.recipe(new ReorderMethodArguments("a.A foo(String,Integer,..)",
+              new String[]{"n", "s"}, new String[]{"s", "n"}, null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                 public void foo(String s, Integer n) {}
+                 public void foo(Integer n, String s) {}
+                 public void foo(String s, Integer n, String other) {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.*;
+              public class B {
+                 public void test() {
+                     new A().foo("s", 1);
+                     new A().foo("s", 1, "other");
+                 }
+              }
+              """,
+            """
+              import a.*;
+              public class B {
+                 public void test() {
+                     new A().foo(1, "s");
+                     new A().foo("s", 1, "other");
+                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void reorderArgumentsWhereTheLastArgumentIsVarargAndNotPresentInInvocation() {
         rewriteRun(
           spec -> spec.recipe(new ReorderMethodArguments("a.A foo(..)",
@@ -276,6 +315,40 @@ class ReorderMethodArgumentsTest implements RewriteTest {
               public class B {
                  public void test() {
                      new A().foo("mystring");
+                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void reorderArgumentsOfOneTypeOnlyOnce() {
+        rewriteRun(
+          spec -> spec.recipe(new ReorderMethodArguments("a.A foo(String,String)",
+              new String[]{"n", "s"}, new String[]{"s", "n"}, null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                 public void foo(String s, String n) {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.*;
+              public class B {
+                 public void test() {
+                     new A().foo("s", "n");
+                 }
+              }
+              """,
+            """
+              import a.*;
+              public class B {
+                 public void test() {
+                     new A().foo("n", "s");
                  }
               }
               """
@@ -327,4 +400,10 @@ class ReorderMethodArgumentsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void instanceName() {
+        assertThat(new ReorderMethodArguments(
+          "a.A foo(String, Integer, Integer)", new String[]{"n", "m", "s"}, null, null, null).getInstanceName())
+          .isEqualTo("Reorder method arguments of `a.A foo(String, Integer, Integer)`");
+    }
 }

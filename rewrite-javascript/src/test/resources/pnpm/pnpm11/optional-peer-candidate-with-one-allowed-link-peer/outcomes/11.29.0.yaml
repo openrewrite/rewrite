@@ -1,0 +1,59 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+packageExtensionsChecksum: sha256-lhUxvuI3lizXcmQn6SOnR6RVNyjHNkPrk6b38Th0i+4=
+
+importers:
+
+  .: {}
+
+  x:
+    dependencies:
+      ev:
+        specifier: 1.0.0
+        version: 1.0.0(n@1.0.0)(n@1.0.0)
+      k:
+        specifier: npm:n@1.0.0
+        version: n@1.0.0
+      m:
+        specifier: npm:n@1.0.0
+        version: n@1.0.0
+
+  y:
+    dependencies:
+      cb:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  cb@1.0.0:
+    resolution: {integrity: sha512-FNTRi9mqRSAbLPDlHMucx8rtl4nUD2ac/3S/XQD3WvWTb8hS8rVuf473OqwWZPSCpxxZ3EKzxzF2iJTFv0x72w==}
+    peerDependencies:
+      ev: ^1.0.0
+    peerDependenciesMeta:
+      ev:
+        optional: true
+
+  ev@1.0.0:
+    resolution: {integrity: sha512-QEOQScevVc/Qpek/D+JSMesQaatjG950XycLh+74TuuNUERU5V8TdYnw0dxmTnkNM95sfiC0cJ+Md1gIvioRkg==}
+    peerDependencies:
+      k: '*'
+      m: '*'
+
+  n@1.0.0:
+    resolution: {integrity: sha512-oRY/me7kQjck2ofFr0hP8sF56rLVOUQ5WDJlZeq2OUEaQVYbvlT8XvEtX+eKkAnGTSzaZDOgyhhsLUqaB3uEcA==}
+
+snapshots:
+
+  cb@1.0.0: {}
+
+  ev@1.0.0(n@1.0.0)(n@1.0.0):
+    dependencies:
+      k: n@1.0.0
+      m: n@1.0.0
+
+  n@1.0.0: {}

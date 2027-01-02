@@ -85,7 +85,7 @@ class CompilationUnitTest implements RewriteTest {
           scala(
             """
             package com.example
-            
+
             val x = 42
             """
           )
@@ -98,7 +98,7 @@ class CompilationUnitTest implements RewriteTest {
           scala(
             """
             package com.example.scala
-            
+
             val message = "Hello"
             """
           )
@@ -132,10 +132,10 @@ class CompilationUnitTest implements RewriteTest {
           scala(
             """
             package com.example
-            
+
             import scala.collection.mutable
             import java.util.List
-            
+
             val x = 42
             """
           )
@@ -162,7 +162,7 @@ class CompilationUnitTest implements RewriteTest {
             """
             // This is a comment
             val x = 42
-            
+
             /* Multi-line
                comment */
             val y = 84
@@ -473,6 +473,57 @@ class CompilationUnitTest implements RewriteTest {
               b =>
                 a + b
             """
+          )
+        );
+    }
+
+    @Test
+    void chainedPackageClauses() {
+        rewriteRun(
+          scala(
+            """
+            package org.example
+
+            // the inner package
+            package  a.`type`
+            package c
+
+            import scala.collection.mutable
+
+            class A { def twice(x: Int): Int = x * 2 }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getPackageDeclaration().getPackageName()).isEqualTo("org.example.a.type.c");
+                assertThat(cu.getImports()).hasSize(1);
+                assertThat(cu.getClasses()).singleElement().satisfies(c ->
+                  assertThat(c.getType().getFullyQualifiedName()).isEqualTo("org.example.a.type.c.A"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void chainedPackageClausesOnOneLine() {
+        rewriteRun(
+          scala(
+            """
+            package a; package b; class A
+            """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getPackageDeclaration().getPackageName()).isEqualTo("a.b"))
+          )
+        );
+    }
+
+    @Test
+    void indentedPackageAfterPackageClause() {
+        rewriteRun(
+          scala(
+            """
+            package a
+            package b:
+              class A
+            """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getClasses()).hasSize(1))
           )
         );
     }

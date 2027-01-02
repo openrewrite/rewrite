@@ -71,6 +71,81 @@ public class AddUsingTests : RewriteTest
             """, after);
     }
 
+    [Theory]
+    // the only usings are global
+    [InlineData(
+        "global using System.Threading;\nglobal using Xunit;\n\n",
+        "global using System.Threading;\nglobal using Xunit;\nusing System.IO;\n\n")]
+    // the using sorts before those that follow the global ones, and takes the place of the first of them
+    [InlineData(
+        "global using System.Threading;\n\n// more\nusing System.Text;\nusing Xunit;\n\n",
+        "global using System.Threading;\n\n// more\nusing System.IO;\nusing System.Text;\nusing Xunit;\n\n")]
+    // global usings that are out of order don't keep the others from being sorted
+    [InlineData(
+        "global using Xunit;\nglobal using System.Threading;\nusing System;\nusing System.Text;\n\n",
+        "global using Xunit;\nglobal using System.Threading;\nusing System;\nusing System.IO;\nusing System.Text;\n\n")]
+    [InlineData(
+        "global using Xunit;\nusing static System.Math;\n\n",
+        "global using Xunit;\nusing System.IO;\nusing static System.Math;\n\n")]
+    public void AddsBelowGlobalUsings(string usings, string expected)
+    {
+        const string declaration = "class C { TextWriter w; }";
+
+        Assert.Equal(expected + declaration, ApplyAddUsing(usings + declaration, "System.IO.TextWriter"));
+    }
+
+    [Fact]
+    public void GenericTypeNamedWithItsArity()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System;
+
+            public class C
+            {
+                private List<int> field;
+            }
+            """,
+            "System.Collections.Generic.List`1");
+
+        Assert.Equal(
+            """
+            using System;
+            using System.Collections.Generic;
+
+            public class C
+            {
+                private List<int> field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void NamesakeOfAnotherArityDoesNotHideAType()
+    {
+        var cu = Parse(
+            """
+            using Other;
+
+            namespace Other
+            {
+                public class Box { }
+                public class Pair<T> { }
+            }
+
+            public class C
+            {
+                private Box plain;
+                private Pair<int> generic;
+            }
+            """);
+
+        Assert.False(AddUsing.IsShadowedInFile(cu, "Box", "N.Box`1"));
+        Assert.True(AddUsing.IsShadowedInFile(cu, "Box", "N.Box"));
+        Assert.False(AddUsing.IsShadowedInFile(cu, "Pair", "N.Pair"));
+        Assert.True(AddUsing.IsShadowedInFile(cu, "Pair", "N.Pair`1"));
+    }
+
     [Fact]
     public void SortedFileStaysSorted()
     {
@@ -119,6 +194,98 @@ public class AddUsingTests : RewriteTest
             using System.Xml;
             using System;
             using System.Threading.Tasks;
+
+            public class C
+            {
+                private Task field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void UnsortedFileAppendsBeforeAliasAndStaticUsings()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System.Xml;
+            using System;
+            using static System.Math;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.Equal(
+            """
+            using System.Xml;
+            using System;
+            using System.Threading.Tasks;
+            using static System.Math;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void SortedFileInsertsBeforeTrailingAliases()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System;
+            using App.Models;
+            using Address = App.Models.Address;
+
+            public class C
+            {
+                private RandomNumberGenerator field;
+            }
+            """,
+            "System.Security.Cryptography.RandomNumberGenerator");
+
+        Assert.Equal(
+            """
+            using System;
+            using System.Security.Cryptography;
+            using App.Models;
+            using Address = App.Models.Address;
+
+            public class C
+            {
+                private RandomNumberGenerator field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void NamespaceUsingGoesAboveAFileOfOnlyAliases()
+    {
+        var after = ApplyAddUsing(
+            """
+            // header
+
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.Equal(
+            """
+            // header
+
+            using System.Threading.Tasks;
+            using Text = System.Text.StringBuilder;
 
             public class C
             {
@@ -586,11 +753,321 @@ public class AddUsingTests : RewriteTest
     }
 
     [Fact]
-    public void AlreadyPresentUsingIsReferenceEqualNoOp()
+    public void FileWithConditionalDirectivesGetsTheUsingAfterALeadingDirective()
+    {
+        var after = ApplyAddUsing(
+            """
+            #nullable enable
+
+            // A comment
+            public static class Some
+            {
+                public static object Fail() => new object();
+            #if FEATURE_X
+                public static int X => 1;
+            #endif
+            }
+            """,
+            "System.Threading.Tasks.Task",
+            onlyIfReferenced: false);
+
+        Assert.Equal(
+            """
+            #nullable enable
+            using System.Threading.Tasks;
+
+            // A comment
+            public static class Some
+            {
+                public static object Fail() => new object();
+            #if FEATURE_X
+                public static int X => 1;
+            #endif
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void FileOpeningWithAConditionalBlockGetsTheUsingAboveIt()
+    {
+        var after = ApplyAddUsing(
+            """
+            #if FEATURE_X
+            using System.Diagnostics;
+            #endif
+
+            public class C
+            {
+            }
+            """,
+            "System.Threading.Tasks.Task",
+            onlyIfReferenced: false);
+
+        Assert.Equal(
+            """
+            using System.Threading.Tasks;
+            #if FEATURE_X
+            using System.Diagnostics;
+            #endif
+
+            public class C
+            {
+            }
+            """, after);
+
+        var wholeFile = ApplyAddUsing(
+            """
+            #if !FEATURE_X
+            public class C
+            {
+            }
+            #endif
+            """,
+            "System.Threading.Tasks.Task",
+            onlyIfReferenced: false);
+
+        Assert.Equal(
+            """
+            using System.Threading.Tasks;
+            #if !FEATURE_X
+            public class C
+            {
+            }
+            #endif
+            """, wholeFile);
+    }
+
+    [Fact]
+    public void DocCommentAboveAnOpeningDirectiveStaysWithTheDeclaration()
+    {
+        var after = ApplyAddUsing(
+            """
+            /// <summary>Doc.</summary>
+            #if FEATURE_X
+            [System.Obsolete]
+            #endif
+            public class C
+            {
+            }
+            """,
+            "System.Threading.Tasks.Task",
+            onlyIfReferenced: false);
+
+        Assert.Equal(
+            """
+            using System.Threading.Tasks;
+            /// <summary>Doc.</summary>
+            #if FEATURE_X
+            [System.Obsolete]
+            #endif
+            public class C
+            {
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void UsingStaysAboveAConditionalBlockAmongTheUsings()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System;
+
+            // Diagnostics only where FEATURE_X is defined
+            #if FEATURE_X
+            using System.Diagnostics;
+            #endif
+            using Xunit;
+
+            public class C
+            {
+            }
+            """,
+            "System.Threading.Tasks.Task",
+            onlyIfReferenced: false);
+
+        Assert.Equal(
+            """
+            using System;
+            using System.Threading.Tasks;
+
+            // Diagnostics only where FEATURE_X is defined
+            #if FEATURE_X
+            using System.Diagnostics;
+            #endif
+            using Xunit;
+
+            public class C
+            {
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void ConditionalDirectiveBeforeWhatMustPrecedeUsingsLeavesTheFileAlone()
+    {
+        var cu = Parse(
+            """
+            extern alias A;
+            #if FEATURE_X
+            extern alias B;
+            #endif
+
+            public class C
+            {
+            }
+            """);
+
+        Assert.Same(cu, new AddUsing<int>("System.Threading.Tasks.Task", onlyIfReferenced: false).Visit(cu, 0));
+
+        var globalUsing = Parse(
+            """
+            global using System;
+            #if FEATURE_X
+            global using System.Diagnostics;
+            #endif
+
+            public class C
+            {
+            }
+            """);
+
+        Assert.Same(globalUsing,
+            new AddUsing<int>("System.Threading.Tasks.Task", onlyIfReferenced: false).Visit(globalUsing, 0));
+
+        var define = Parse(
+            """
+            #if FEATURE_X
+            #define TRACE_ON
+            #endif
+            using System;
+
+            public class C
+            {
+            }
+            """);
+
+        Assert.Same(define, new AddUsing<int>("System.Threading.Tasks.Task", onlyIfReferenced: false).Visit(define, 0));
+    }
+
+    [Fact]
+    public void UsingPresentInEveryConfigurationThatDeclaresSomethingIsANoOp()
     {
         var cu = Parse(
             """
             using System.Threading.Tasks;
+
+            public class C
+            {
+            #if FEATURE_X
+                private Task field;
+            #endif
+            }
+            """);
+
+        Assert.Same(cu, new AddUsing<int>("System.Threading.Tasks.Task", onlyIfReferenced: false).Visit(cu, 0));
+
+        var wholeFile = Parse(
+            """
+            #if !FEATURE_X
+            using System.Threading.Tasks;
+
+            public class C
+            {
+            }
+            #endif
+            """);
+
+        Assert.Same(wholeFile, new AddUsing<int>("System.Threading.Tasks.Task", onlyIfReferenced: false).Visit(wholeFile, 0));
+    }
+
+    [Fact]
+    public void UsingPresentInOnlySomeConfigurationsIsAddedForAll()
+    {
+        var after = ApplyAddUsing(
+            """
+            #if FEATURE_X
+            using System.Threading.Tasks;
+            #endif
+
+            public class C
+            {
+            }
+            """,
+            "System.Threading.Tasks.Task",
+            onlyIfReferenced: false);
+
+        Assert.Equal(
+            """
+            using System.Threading.Tasks;
+            #if FEATURE_X
+            using System.Threading.Tasks;
+            #endif
+
+            public class C
+            {
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void ReferenceAndUsingInTheSameConditionalBlockIsANoOp()
+    {
+        var cu = Parse(
+            """
+            #if FEATURE_X
+            using System.Threading.Tasks;
+            #endif
+
+            public class C
+            {
+            #if FEATURE_X
+                private Task field;
+            #endif
+            }
+            """);
+
+        Assert.Same(cu, new AddUsing<int>("System.Threading.Tasks.Task").Visit(cu, 0));
+    }
+
+    [Fact]
+    public void UsingInASiblingNamespaceOfAConditionalFileIsNotVisible()
+    {
+        var after = ApplyAddUsing(
+            """
+            namespace A
+            {
+                using System.Threading.Tasks;
+
+                class A
+                {
+                }
+            }
+
+            namespace B
+            {
+                class B
+                {
+                    private Task field;
+            #if FEATURE_X
+                    private int x;
+            #endif
+                }
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.StartsWith("using System.Threading.Tasks;\n\nnamespace A\n", after);
+    }
+
+    [Theory]
+    [InlineData("using System.Threading.Tasks;")]
+    [InlineData("using global::System.Threading.Tasks;")]
+    public void AlreadyPresentUsingIsReferenceEqualNoOp(string directive)
+    {
+        var cu = Parse(
+            $$"""
+            {{directive}}
 
             public class C
             {

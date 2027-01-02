@@ -2350,29 +2350,15 @@ func (ctx *parseContext) mapBasicLit(lit *ast.BasicLit) *java.Literal {
 	}
 	ctx.skip(len(source))
 
-	l := &java.Literal{ID: uuid.New(), Prefix: prefix, Value: decodeBasicLitValue(lit), Source: source}
-
-	l.Type = ctx.literalTypeOf(lit)
-
-	// A Go int constant is 64-bit, but Java's int is 32-bit. When the value
-	// overflows Integer, fall back to long so the JVM LST deserializer does not
-	// reconstruct it via Integer.valueOf, which throws and drops the file.
-	if lit.Kind == token.INT {
-		if prim, ok := l.Type.(*java.JavaTypePrimitive); ok && prim.Keyword == "int" {
-			if v, ok := l.Value.(int64); ok && v > math.MaxInt32 {
-				l.Type = &java.JavaTypePrimitive{Keyword: "long"}
-			}
-		}
-	}
-
-	return l
+	value, typ := fitLiteral(decodeBasicLitValue(lit), ctx.literalBasicOf(lit))
+	return &java.Literal{ID: uuid.New(), Prefix: prefix, Value: value, Source: source, Type: typ}
 }
 
-// literalTypeOf resolves a literal's type through a named type's underlying
+// literalBasicOf resolves a literal's type through a named type's underlying
 // basic, since an untyped constant compared against a value of a named type
 // (`type Code int`; `2052 <= i` where `i Code`) is converted to that named type
-// by go/types. Nil when Go's type has no Java primitive to name it.
-func (ctx *parseContext) literalTypeOf(lit *ast.BasicLit) java.JavaType {
+// by go/types. Nil when the literal's type is not a basic one.
+func (ctx *parseContext) literalBasicOf(lit *ast.BasicLit) *types.Basic {
 	tv, ok := ctx.typeInfo.Types[lit]
 	if !ok {
 		return nil
@@ -2381,14 +2367,103 @@ func (ctx *parseContext) literalTypeOf(lit *ast.BasicLit) java.JavaType {
 	if named, ok := types.Unalias(t).(*types.Named); ok {
 		t = named.Underlying()
 	}
-	basic, ok := t.(*types.Basic)
-	if !ok {
-		return nil
+	basic, _ := t.(*types.Basic)
+	return basic
+}
+
+// fitLiteral derives a literal's value and primitive together, so that the
+// primitive's Java box class holds the value. A consumer may re-box the value
+// from the keyword, and Byte.valueOf("191") throws. An integer type takes the
+// narrowest keyword at or above its own that holds the value.
+func fitLiteral(value any, basic *types.Basic) (any, java.JavaType) {
+	if basic == nil {
+		return value, nil
 	}
-	if prim := literalPrimitive(basic); prim != nil {
-		return prim
+	prim := literalPrimitive(basic)
+	if prim == nil {
+		return value, nil
 	}
-	return nil
+	switch prim.Keyword {
+	case "byte", "short", "int", "long", "char":
+		n, ok := integerValue(value, basic.Info()&types.IsUnsigned != 0)
+		if !ok {
+			return value, nil
+		}
+		return n, &java.JavaTypePrimitive{Keyword: widenToHold(prim.Keyword, n)}
+	case "float", "double":
+		f := floatValue(value)
+		if v, ok := f.(float64); ok && prim.Keyword == "float" {
+			// A float32 constant holds only float32 precision, so `3.14159265358979`
+			// is sent as the shortest text of its float32, which Java reads back as a Float.
+			f, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'g', -1, 32), 64)
+		}
+		return f, prim
+	}
+	return value, prim
+}
+
+// integerValue is an integer constant's value as an int64. A float constant
+// under an integer type (`time.Sleep(1e9)`) is integral, since go/types accepts
+// it only then. An unsigned value above MaxInt64 keeps its bits, as Java's own
+// `0xFFFFFFFFFFFFFFFFL` is -1.
+func integerValue(value any, unsigned bool) (int64, bool) {
+	switch v := value.(type) {
+	case int64:
+		return v, true
+	case float64:
+		if v == math.Trunc(v) && v >= math.MinInt64 && v < math.MaxInt64 {
+			return int64(v), true
+		}
+		if unsigned && v == math.Trunc(v) && v >= 0 && v < math.MaxUint64 {
+			return int64(uint64(v)), true
+		}
+	case *big.Int:
+		if v.IsInt64() {
+			return v.Int64(), true
+		}
+		if unsigned && v.IsUint64() {
+			return int64(v.Uint64()), true
+		}
+	}
+	return 0, false
+}
+
+func floatValue(value any) any {
+	switch v := value.(type) {
+	case int64:
+		return float64(v)
+	case *big.Int:
+		f, _ := new(big.Float).SetInt(v).Float64()
+		return f
+	}
+	return value
+}
+
+// widenToHold is the first keyword from `keyword` on that holds n. A char is
+// a UTF-16 unit, so a rune beyond the Basic Multilingual Plane is an int.
+func widenToHold(keyword string, n int64) string {
+	if keyword == "char" {
+		if n >= 0 && n <= math.MaxUint16 {
+			return "char"
+		}
+		keyword = "int"
+	}
+	widths := []struct {
+		keyword  string
+		min, max int64
+	}{
+		{"byte", math.MinInt8, math.MaxInt8},
+		{"short", math.MinInt16, math.MaxInt16},
+		{"int", math.MinInt32, math.MaxInt32},
+	}
+	reached := false
+	for _, w := range widths {
+		reached = reached || w.keyword == keyword
+		if reached && n >= w.min && n <= w.max {
+			return w.keyword
+		}
+	}
+	return "long"
 }
 
 func decodeBasicLitValue(lit *ast.BasicLit) any {

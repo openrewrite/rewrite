@@ -15,30 +15,37 @@
  */
 package org.openrewrite.maven;
 
+import okhttp3.OkHttpClient;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.QueueDispatcher;
+import okhttp3.tls.HandshakeCertificates;
+import okhttp3.tls.HeldCertificate;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.*;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
-import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.http.OkHttpSender;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.maven.tree.MavenResolutionResult;
-import org.openrewrite.maven.tree.Scope;
+import org.openrewrite.maven.tree.*;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -121,13 +128,9 @@ class MavenDependencyFailuresTest implements RewriteTest {
     }
 
     @Test
-    void unresolvableTransitiveDependencyDueToInvalidPom(@TempDir Path localRepository) throws Exception {
-        // it's hard to simulate a transitive dependency failure since Maven Central validates
-        // transitive dependency resolvability on publishing.
-        //
-        // this test creates a pom in a local repository that is resolvable at parse time because
-        // it has no dependencies, but becomes unresolvable when the model is refreshed because it
-        // is overwritten on disk with dependencies that don't exist.
+    void transitiveDependencyWithoutPomStaysInTheGraph(@TempDir Path localRepository) throws Exception {
+        // Like Maven, a dependency whose POM no repository has stays in the graph without transitive dependencies,
+        // and the pom that brings it in still parses
         Path localPom = localRepository.resolve("com/bad/bad-artifact/1/bad-artifact-1.pom");
         assertThat(localPom.getParent().toFile().mkdirs()).isTrue();
         Files.writeString(localPom,
@@ -137,6 +140,18 @@ class MavenDependencyFailuresTest implements RewriteTest {
                <groupId>com.bad</groupId>
                <artifactId>bad-artifact</artifactId>
                <version>1</version>
+               <dependencies>
+                 <dependency>
+                   <groupId>doesnotexist</groupId>
+                   <artifactId>doesnotexist</artifactId>
+                   <version>1</version>
+                 </dependency>
+                 <dependency>
+                   <groupId>doesnotexist</groupId>
+                   <artifactId>another</artifactId>
+                   <version>1</version>
+                 </dependency>
+               </dependencies>
              </project>
             """
         );
@@ -145,90 +160,71 @@ class MavenDependencyFailuresTest implements RewriteTest {
 
         MavenRepository mavenLocal = MavenRepository.builder().id("local").uri(localRepository.toUri().toString())
           .snapshots(false).knownToExist(true).build();
-        MavenExecutionContextView recipeCtx = MavenCentralMirrorExtension.withMavenCentralMirror(
-          MavenExecutionContextView.view(new InMemoryExecutionContext())
-            .setLocalRepository(mavenLocal)
-            .setPomCache(new InMemoryMavenPomCache()));
-        // Maven Central, or the mirror that stands in for it, as the downloader names it: at https unless only http
-        // answers, as for a mirror on the build's own loopback address
-        MavenRepository central = requireNonNull(new MavenPomDownloader(recipeCtx)
-          .normalizeRepository(MavenRepository.MAVEN_CENTRAL, recipeCtx, null));
+        HeldCertificate certificate = new HeldCertificate.Builder()
+          .addSubjectAlternativeName(InetAddress.getByName("localhost").getCanonicalHostName())
+          .build();
+        try (MockWebServer centralMirror = new MockWebServer()) {
+            centralMirror.useHttps(new HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(), false);
+            QueueDispatcher notFound = new QueueDispatcher();
+            notFound.setFailFast(new MockResponse().setResponseCode(404));
+            centralMirror.setDispatcher(notFound);
+            HandshakeCertificates trustMirror = new HandshakeCertificates.Builder()
+              .addTrustedCertificate(certificate.certificate())
+              .build();
+            OkHttpSender httpSender = new OkHttpSender(new OkHttpClient.Builder()
+              .sslSocketFactory(trustMirror.sslSocketFactory(), trustMirror.trustManager())
+              .build());
+            List<MavenRepositoryMirror> mirrors = List.of(new MavenRepositoryMirror(
+              "central-mirror", centralMirror.url("/").toString(), "central", null, null, null));
 
-        rewriteRun(
-          spec -> spec
-            .recipe(updateModel())
-            .executionContext(MavenCentralMirrorExtension.withMavenCentralMirror(
-              MavenExecutionContextView.view(new InMemoryExecutionContext())
+            rewriteRun(
+              spec -> spec.executionContext(MavenExecutionContextView.view(
+                  new HttpSenderExecutionContextView(new InMemoryExecutionContext()).setHttpSender(httpSender))
                 .setLocalRepository(mavenLocal)
-            ))
-            .recipeExecutionContext(recipeCtx),
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.bad</groupId>
-                    <artifactId>bad-artifact</artifactId>
+                .setMirrors(mirrors)
+                .setPomCache(new InMemoryMavenPomCache())),
+              pomXml(
+                """
+                  <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>my-app</artifactId>
                     <version>1</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <!--~~(doesnotexist:doesnotexist:1 failed. Unable to download POM: doesnotexist:doesnotexist:1. Tried repositories:
-              %1$s: HTTP 404)~~>--><!--~~(doesnotexist:another:1 failed. Unable to download POM: doesnotexist:another:1. Tried repositories:
-              %1$s: HTTP 404)~~>--><dependency>
-                    <groupId>com.bad</groupId>
-                    <artifactId>bad-artifact</artifactId>
-                    <version>1</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """.formatted(central.getUri()),
-            spec -> spec.beforeRecipe(maven ->
-                // make the local pom bad before running the recipe
-                Files.writeString(localPom,
-                  //language=xml
-                  """
-                     <project>
-                       <groupId>com.bad</groupId>
-                       <artifactId>bad-artifact</artifactId>
-                       <version>1</version>
-                       <dependencies>
-                         <dependency>
-                           <groupId>doesnotexist</groupId>
-                           <artifactId>doesnotexist</artifactId>
-                           <version>1</version>
-                         </dependency>
-                         <dependency>
-                           <groupId>doesnotexist</groupId>
-                           <artifactId>another</artifactId>
-                           <version>1</version>
-                         </dependency>
-                       </dependencies>
-                     </project>
-                    """
-                ))
-          )
-        );
+                    <dependencies>
+                      <dependency>
+                        <groupId>com.bad</groupId>
+                        <artifactId>bad-artifact</artifactId>
+                        <version>1</version>
+                      </dependency>
+                    </dependencies>
+                  </project>
+                  """,
+                spec -> spec.afterRecipe(doc -> {
+                    assertThat(doc.getMarkers().findFirst(ParseExceptionResult.class)).isEmpty();
+                    ResolvedDependency bad = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                      .findDependencies("com.bad", "bad-artifact", Scope.Compile).getFirst();
+                    assertThat(bad.getDependencies())
+                      .extracting(ResolvedDependency::getArtifactId)
+                      .containsExactlyInAnyOrder("doesnotexist", "another");
+                    assertThat(bad.getDependencies()).allSatisfy(d -> assertThat(d.getDependencies()).isEmpty());
+                })
+              )
+            );
+        }
     }
 
     @Test
     void unresolvableDependency() {
+        // Like Maven, a dependency whose POM no repository has stays in the graph without transitive dependencies.
+        // The resolution listener hears about the missing POM.
+        List<GroupArtifactVersion> downloadErrors = new ArrayList<>();
         rewriteRun(
-          spec -> spec.executionContext(new InMemoryExecutionContext())
-            .typeValidationOptions(TypeValidation.builder()
-              // Skip test framework validation that a MavenResolutionResult is present since this tests exercises error handling
-              .dependencyModel(false)
-              .build()),
+          spec -> spec.executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
+            .setResolutionListener(new ResolutionEventListener() {
+                @Override
+                public void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
+                    downloadErrors.add(gav);
+                }
+            })),
           pomXml(
             """
               <project>
@@ -241,6 +237,31 @@ class MavenDependencyFailuresTest implements RewriteTest {
                     <artifactId>guava</artifactId>
                     <version>doesnotexist</version>
                   </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(after -> {
+                assertThat(after.getMarkers().findFirst(ParseExceptionResult.class)).isEmpty();
+                assertThat(after.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                  .findDependencies("com.google.guava", "guava", Scope.Compile))
+                  .singleElement()
+                  .satisfies(guava -> assertThat(guava.getDependencies()).isEmpty());
+            })
+          )
+        );
+        assertThat(downloadErrors).contains(new GroupArtifactVersion("com.google.guava", "guava", "doesnotexist"));
+    }
+
+    @Test
+    void unresolvablePlaceholderCoordinatesRejectedAtModelBuild() {
+        assertThatThrownBy(() -> rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencies>
                   <dependency>
                     <groupId>com.google.another</groupId>
                     <artifactId>${doesnotexist}</artifactId>
@@ -252,14 +273,11 @@ class MavenDependencyFailuresTest implements RewriteTest {
                   </dependency>
                 </dependencies>
               </project>
-              """,
-            spec -> spec
-              .afterRecipe(after -> {
-                Optional<ParseExceptionResult> maybeParseException = after.getMarkers().findFirst(ParseExceptionResult.class);
-                assertThat(maybeParseException).hasValueSatisfying(per -> assertThat(per.getMessage()).contains("Unable to download POM: com.google.guava:guava:doesnotexist. Tried repositories"));
-            })
+              """
           )
-        );
+        )).isInstanceOf(MavenParsingException.class)
+          .hasMessageContaining("'dependencies.dependency.version' for com.google.another:${doesnotexist}:jar is missing")
+          .hasMessageContaining("does not match a valid id pattern");
     }
 
     @Test
@@ -378,6 +396,7 @@ class MavenDependencyFailuresTest implements RewriteTest {
                 // tgz dependencies that can't be downloaded should NOT cause a parse failure
                 Optional<ParseExceptionResult> maybeParseException = after.getMarkers().findFirst(ParseExceptionResult.class);
                 assertThat(maybeParseException).isEmpty();
+                assertThat(after.getMarkers().findFirst(MavenResolutionResult.class)).isPresent();
             })
           )
         );

@@ -20,13 +20,18 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesType;
-import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.Markers;
+
+import java.util.regex.Pattern;
+
+import static java.util.Objects.requireNonNull;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ReplaceConstant extends Recipe {
+    private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("^(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
+
     @Option(displayName = "Owning type of the constant",
             description = "The target type in which the constant to be replaced is defined.",
             example = "com.google.common.base.Charsets")
@@ -44,72 +49,135 @@ public class ReplaceConstant extends Recipe {
 
     String displayName = "Replace constant with literal value";
 
+    @Override
+    public String getInstanceName() {
+        if (owningType == null || constantName == null || literalValue == null) {
+            return getDisplayName();
+        }
+        return String.format("Replace `%s.%s` with `%s`", withoutPackage(owningType), constantName, literalValue);
+    }
+
+    private static String withoutPackage(String fullyQualifiedName) {
+        return PACKAGE_QUALIFIER.matcher(fullyQualifiedName).replaceFirst("").replace('$', '.');
+    }
+
     String description = "Replace a named constant with a literal value when you wish to remove the old constant. A `String` literal must include escaped quotes.";
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         JavaVisitor<ExecutionContext> replacementVisitor = new JavaVisitor<ExecutionContext>() {
-            J.@Nullable Literal literal;
+            @Nullable
+            Expression literal;
 
             @Override
             public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
+                if (isConstant(fieldAccess.getName().getFieldType()) && isEvaluated(fieldAccess.getTarget())) {
+                    return fieldAccess.withTarget(visitAndCast(fieldAccess.getTarget(), ctx));
+                }
                 if (isConstant(fieldAccess.getName().getFieldType())) {
                     maybeRemoveImport(owningType);
-                    return buildLiteral().withPrefix(fieldAccess.getPrefix());
+                    return replacement(fieldAccess, fieldAccess.getName().getFieldType());
                 }
                 return super.visitFieldAccess(fieldAccess, ctx);
             }
 
             @Override
             public J visitIdentifier(J.Identifier ident, ExecutionContext ctx) {
-                if (isConstant(ident.getFieldType()) && !isVariableDeclaration()) {
-                    maybeRemoveImport(owningType);
-                    return buildLiteral().withPrefix(ident.getPrefix());
+                JavaType.Variable fieldType = ident.getFieldType();
+                if (isConstant(fieldType) && !isDeclaredName(ident)) {
+                    // The subtype it is statically imported through, where that is how the file reaches it
+                    maybeRemoveImport(TypeUtils.asFullyQualified(fieldType.getOwner()));
+                    return replacement(ident, fieldType);
                 }
                 return super.visitIdentifier(ident, ctx);
             }
 
             private boolean isConstant(JavaType.@Nullable Variable varType) {
-                return varType != null && TypeUtils.isOfClassType(varType.getOwner(), owningType) &&
-                        varType.getName().equals(constantName);
+                return TypeUtils.isFieldDeclaredBy(varType, owningType, constantName);
             }
 
-            private boolean isVariableDeclaration() {
-                J.VariableDeclarations declaration = getCursor().firstEnclosing(J.VariableDeclarations.class);
-                if (declaration == null) {
-                    return false;
-                }
-                JavaType.Variable variableType = declaration.getVariables().get(0).getVariableType();
-                if (variableType == null) {
-                    return true;
-                }
-
-                JavaType.FullyQualified ownerFqn = TypeUtils.asFullyQualified(variableType.getOwner());
-                if (ownerFqn == null) {
-                    return true;
-                }
-
-                return constantName.equals(declaration.getVariables().get(0).getSimpleName()) &&
-                        owningType.equals(ownerFqn.getFullyQualifiedName());
+            /**
+             * Java evaluates what is before the dot, unless it is only a name, and a literal would drop what that does.
+             */
+            private boolean isEvaluated(J target) {
+                return !(target instanceof J.Identifier ||
+                         target instanceof J.FieldAccess && ((J.FieldAccess) target).getName().getFieldType() == null);
             }
 
-            private J.Literal buildLiteral() {
+            private boolean isDeclaredName(J.Identifier ident) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.VariableDeclarations.NamedVariable &&
+                       ((J.VariableDeclarations.NamedVariable) parent).getName() == ident;
+            }
+
+            private J replacement(Expression reference, JavaType.Variable constant) {
+                Space prefix = reference.getPrefix();
                 if (literal == null) {
-                    JavaParser parser = JavaParser.fromJavaVersion().build();
-                    J.CompilationUnit result = parser.parse("class $ { Object o = " + literalValue + "; }")
-                            .findFirst()
-                            .map(J.CompilationUnit.class::cast)
-                            .orElseThrow(() -> new IllegalStateException("Expected to have one parsed compilation unit."));
-
-                    J j = ((J.VariableDeclarations) result.getClasses().get(0).getBody().getStatements().get(0)).getVariables().get(0).getInitializer();
-                    if (!(j instanceof J.Literal)) {
-                        throw new IllegalArgumentException("Unknown literal type for literal value: " + literalValue);
-                    }
-
-                    J.Literal parsedLiteral = (J.Literal) j;
-                    literal = parsedLiteral.withId(Tree.randomId());
+                    literal = buildLiteral(constant.getType());
                 }
-                return literal;
+                if (!(literal instanceof J.Literal) && isKotlin()) {
+                    // Kotlin has no cast of a primitive value
+                    return reference;
+                }
+                Expression replacement = literal;
+                // `a-MAX` would become `a--5`
+                if (prefix.isEmpty() && replacement instanceof J.Literal && isNegative((J.Literal) replacement) && followsMinus()) {
+                    replacement = new J.Parentheses<>(Tree.randomId(), Space.EMPTY, Markers.EMPTY, JRightPadded.build(replacement.withPrefix(Space.EMPTY)));
+                }
+                return replacement.withPrefix(prefix);
+            }
+
+            private boolean isKotlin() {
+                return "org.openrewrite.kotlin.tree.K$CompilationUnit".equals(
+                        getCursor().firstEnclosingOrThrow(JavaSourceFile.class).getClass().getName());
+            }
+
+            private boolean isNegative(J.Literal literal) {
+                return literal.getValueSource() != null && literal.getValueSource().startsWith("-");
+            }
+
+            private boolean followsMinus() {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.Unary && ((J.Unary) parent).getOperator() == J.Unary.Type.Negative ||
+                       parent instanceof J.Binary && ((J.Binary) parent).getOperator() == J.Binary.Type.Subtraction &&
+                       ((J.Binary) parent).getRight() == getCursor().getValue();
+            }
+
+            /**
+             * The literal as an expression of the constant's type. An `int` in place of a `long` could overflow or pick
+             * another overload.
+             */
+            private Expression buildLiteral(@Nullable JavaType constantType) {
+                Expression parsed = parse(literalValue);
+                if (!(parsed instanceof J.Literal)) {
+                    throw new IllegalArgumentException("Unknown literal type for literal value: " + literalValue);
+                }
+                if (constantType == parsed.getType() || !isNumeric(constantType) || !isNumeric(parsed.getType())) {
+                    return parsed;
+                }
+                // In `0xFFFFFFFF`, the suffix would change the value
+                return constantType == JavaType.Primitive.Long && parsed.getType() == JavaType.Primitive.Int &&
+                       literalValue.matches("-?[1-9][\\d_]*|0") ?
+                        parse(literalValue + "L") :
+                        parse("(" + ((JavaType.Primitive) constantType).getKeyword() + ") " + literalValue);
+            }
+
+            private boolean isNumeric(@Nullable JavaType type) {
+                return type == JavaType.Primitive.Byte || type == JavaType.Primitive.Char ||
+                       type == JavaType.Primitive.Short || type == JavaType.Primitive.Int ||
+                       type == JavaType.Primitive.Long || type == JavaType.Primitive.Float ||
+                       type == JavaType.Primitive.Double;
+            }
+
+            private Expression parse(String expression) {
+                J.CompilationUnit result = JavaParser.fromJavaVersion().build()
+                        .parse("class $ { Object o = " + expression + "; }")
+                        .findFirst()
+                        .map(J.CompilationUnit.class::cast)
+                        .orElseThrow(() -> new IllegalStateException("Expected to have one parsed compilation unit."));
+                Expression initializer = ((J.VariableDeclarations) result.getClasses().get(0).getBody().getStatements().get(0))
+                        .getVariables().get(0).getInitializer();
+                return requireNonNull(initializer).withId(Tree.randomId());
             }
         };
         return Preconditions.check(

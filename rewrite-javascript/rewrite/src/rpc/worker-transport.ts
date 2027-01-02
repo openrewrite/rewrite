@@ -31,32 +31,63 @@ const OUT_LEN = 3;
 const EMPTY = 0;
 const FULL = 1;
 const ABORTED = 2;
+// The inbound page does not fit, and the main thread waits for the worker to hand it a larger buffer
+const TOO_SMALL = 3;
 
 const MAX_PAGE_BYTES = 1 << 30;
 
 // Growable shared buffers are ES2024, newer than the lib this project compiles against
-type GrowableSharedArrayBuffer = SharedArrayBuffer & { grow(length: number): void };
+type GrowableSharedArrayBuffer = SharedArrayBuffer & { readonly growable?: boolean, grow(length: number): void };
 const GrowableSharedArrayBuffer = SharedArrayBuffer as unknown as
     new (length: number, options: { maxByteLength: number }) => GrowableSharedArrayBuffer;
 
+// Node.js 20 is the first release whose shared buffers grow in place
+const CAN_GROW = typeof (SharedArrayBuffer.prototype as Partial<GrowableSharedArrayBuffer>).grow === "function";
+
 export interface PageBuffers {
     control: SharedArrayBuffer;
-    inbound: GrowableSharedArrayBuffer;
-    outbound: GrowableSharedArrayBuffer;
+    inbound: SharedArrayBuffer;
+    outbound: SharedArrayBuffer;
 }
 
 export function newPageBuffers(): PageBuffers {
     return {
         control: new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT),
-        inbound: new GrowableSharedArrayBuffer(1 << 20, {maxByteLength: MAX_PAGE_BYTES}),
-        outbound: new GrowableSharedArrayBuffer(1 << 20, {maxByteLength: MAX_PAGE_BYTES}),
+        inbound: newPageBuffer(),
+        outbound: newPageBuffer(),
     };
 }
 
-function ensureCapacity(buffer: GrowableSharedArrayBuffer, length: number): void {
-    if (buffer.byteLength < length) {
-        buffer.grow(Math.min(MAX_PAGE_BYTES, Math.max(length, buffer.byteLength * 2)));
+function newPageBuffer(): SharedArrayBuffer {
+    return CAN_GROW ?
+        new GrowableSharedArrayBuffer(1 << 20, {maxByteLength: MAX_PAGE_BYTES}) :
+        new SharedArrayBuffer(1 << 20);
+}
+
+function checkPageLength(length: number): void {
+    if (length > MAX_PAGE_BYTES) {
+        throw new Error(`A page of ${length} bytes exceeds the limit of ${MAX_PAGE_BYTES} bytes`);
     }
+}
+
+function capacityFor(buffer: SharedArrayBuffer, length: number): number {
+    return Math.min(MAX_PAGE_BYTES, Math.max(length, buffer.byteLength * 2));
+}
+
+/**
+ * Grows `buffer` in place to hold `length` bytes and returns false when it cannot grow.
+ */
+function growToFit(buffer: SharedArrayBuffer, length: number): boolean {
+    checkPageLength(length);
+    if (buffer.byteLength >= length) {
+        return true;
+    }
+    const growable = buffer as GrowableSharedArrayBuffer;
+    if (!growable.growable) {
+        return false;
+    }
+    growable.grow(capacityFor(buffer, length));
+    return true;
 }
 
 export class PageAbortedError extends Error {
@@ -69,7 +100,8 @@ type ToMain =
     { t: "frame", bytes: Uint8Array } |
     { t: "pull", id: string, sourceFileType?: string } |
     Answer |
-    { t: "served" };
+    { t: "served" } |
+    { t: "buffer", member: "inbound" | "outbound", buffer: SharedArrayBuffer };
 
 type ToWorker = { t: "serve", params: { id: string, sourceFileType?: string } };
 
@@ -163,7 +195,16 @@ export class WorkerPageChannel {
     }
 
     private awaitPage(): RpcObjectData[] {
-        Atomics.wait(this.control, IN_STATE, EMPTY);
+        for (; ;) {
+            Atomics.wait(this.control, IN_STATE, EMPTY);
+            if (Atomics.load(this.control, IN_STATE) !== TOO_SMALL) {
+                break;
+            }
+            const buffer = new SharedArrayBuffer(capacityFor(this.buffers.inbound, this.control[IN_LEN]));
+            this.buffers.inbound = buffer;
+            Atomics.store(this.control, IN_STATE, EMPTY);
+            this.port.postMessage({t: "buffer", member: "inbound", buffer} satisfies ToMain);
+        }
         const text = Buffer.from(this.buffers.inbound, 0, this.control[IN_LEN]).toString("utf8");
         Atomics.store(this.control, IN_STATE, EMPTY);
         this.pullInFlight = false;
@@ -187,8 +228,10 @@ export class WorkerPageChannel {
             }
             let ended = false;
             serve(m.params, page => {
-                ended = endsTransfer(page);
-                this.handOver("result", page, ended);
+                const last = endsTransfer(page);
+                this.handOver("result", page, last);
+                // A last page that could not be handed over leaves the remote waiting for the error
+                ended = last;
             })
                 .catch(e => {
                     // No request follows the last page, so an error after it has nothing to answer
@@ -219,7 +262,12 @@ export class WorkerPageChannel {
             text = encodeFragmented(value, "utf8");
         }
         const length = typeof text === "string" ? Buffer.byteLength(text, "utf8") : text.byteLength;
-        ensureCapacity(this.buffers.outbound, length);
+        if (!growToFit(this.buffers.outbound, length)) {
+            // Posted ahead of the answer, so the main thread reads the answer from this buffer
+            const buffer = new SharedArrayBuffer(capacityFor(this.buffers.outbound, length));
+            this.buffers.outbound = buffer;
+            this.port.postMessage({t: "buffer", member: "outbound", buffer} satisfies ToMain);
+        }
         const view = Buffer.from(this.buffers.outbound, 0, length);
         if (typeof text === "string") {
             view.write(text, 0, "utf8");
@@ -270,6 +318,8 @@ export class StdioRelay {
     private readonly pulls = new Set<string>();
     private nextPull = 0;
     private serving?: Serving;
+    // a page waiting for the larger inbound buffer the worker allocates for it
+    private tooLarge?: Buffer;
     private readonly queuedServes: { id: string, params: { id: string, sourceFileType?: string } }[] = [];
 
     private pending: Buffer[] = [];
@@ -362,10 +412,29 @@ export class StdioRelay {
     }
 
     private deliverPage(body: Buffer): void {
-        if (Atomics.load(this.control, IN_STATE) !== EMPTY) {
+        if (this.tooLarge || Atomics.load(this.control, IN_STATE) !== EMPTY) {
             throw new Error("A page arrived before the worker took the previous one");
         }
-        ensureCapacity(this.buffers.inbound, body.byteLength);
+        let fits: boolean;
+        try {
+            fits = growToFit(this.buffers.inbound, body.byteLength);
+        } catch (e: any) {
+            // the worker's pull fails with this rather than the main thread
+            this.deliverPage(Buffer.from(JSON.stringify({error: {message: String(e?.message ?? e)}}), "utf8"));
+            return;
+        }
+        if (!fits) {
+            // The worker blocks while it waits for this page, so it allocates the larger buffer
+            this.tooLarge = body;
+            this.control[IN_LEN] = body.byteLength;
+            Atomics.store(this.control, IN_STATE, TOO_SMALL);
+            Atomics.notify(this.control, IN_STATE);
+            return;
+        }
+        this.fill(body);
+    }
+
+    private fill(body: Buffer): void {
         body.copy(Buffer.from(this.buffers.inbound, 0, body.byteLength));
         this.control[IN_LEN] = body.byteLength;
         Atomics.store(this.control, IN_STATE, FULL);
@@ -428,6 +497,14 @@ export class StdioRelay {
             case "answer":
                 this.serving!.ready = m;
                 this.respond();
+                break;
+            case "buffer":
+                this.buffers[m.member] = m.buffer;
+                if (m.member === "inbound" && this.tooLarge) {
+                    const body = this.tooLarge;
+                    this.tooLarge = undefined;
+                    this.fill(body);
+                }
                 break;
             case "served": {
                 this.serving = undefined;

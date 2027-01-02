@@ -21,7 +21,7 @@ import org.openrewrite.Tree
 import org.openrewrite.java.internal.JavaTypeFactory
 import org.openrewrite.java.tree.*
 import org.openrewrite.marker.Markers
-import org.openrewrite.scala.marker.{IndentedSyntax, PackageSemicolon}
+import org.openrewrite.scala.marker.{ChainedPackage, IndentedSyntax, PackageSemicolon}
 import org.openrewrite.scala.tree.S
 
 import java.util
@@ -94,9 +94,12 @@ class ScalaASTConverter {
         // Extract package declaration and create J.Package using the visitor
         // This ensures the cursor is properly updated
         val packageName = extractPackageName(pkgDef)
+        var innermost: Trees.PackageDef[?] = pkgDef
         if (packageName.nonEmpty && packageName != "<empty>") {
           // Create package with proper prefix tracking
-          packageDecl = createPackageDeclaration(pkgDef, visitor)
+          val (declaration, lastClause) = createPackageDeclaration(pkgDef, visitor)
+          packageDecl = declaration
+          innermost = lastClause
         }
 
         // For `.sbt` content the bridge wrapped statements in
@@ -113,7 +116,7 @@ class ScalaASTConverter {
                 if mod.name.toString == ScalaParseResultConstants.ObjectScriptWrapperName =>
                 mod.impl.body.filter(s => !s.isEmpty && s.span.exists)
             }.getOrElse(pkgDef.stats)
-          } else pkgDef.stats
+          } else innermost.stats
 
         statements.addAll(convertBody(rawStats, visitor))
         if (packageDecl != null) {
@@ -133,7 +136,7 @@ class ScalaASTConverter {
    * Converts the body statements of a package (or the compilation unit) into a flat
    * list, visiting in source order so the visitor's cursor advances monotonically.
    * Braced packages nested among the statements become [[S.PackageDeclaration]] so
-   * they keep their own scope; non-braced nested packages are not yet modeled.
+   * they keep their own scope; indented packages next to other statements are not yet modeled.
    */
   private def convertBody(rawStats: Seq[Trees.Tree[?]], visitor: ScalaTreeVisitor): util.ArrayList[JRightPadded[Statement]] = {
     val out = new util.ArrayList[JRightPadded[Statement]]()
@@ -147,7 +150,7 @@ class ScalaASTConverter {
       val stat = sortedStats(idx)
       val converted: Statement = stat match {
         case pkg: Trees.PackageDef[?] if isBracedPackage(pkg, visitor) => buildBracedPackage(pkg, visitor)
-        case _: Trees.PackageDef[?] => null // Non-braced nested package — not yet modeled, skip.
+        case _: Trees.PackageDef[?] => null // Indented package next to other statements: not yet modeled, skip.
         case _ =>
           visitor.visitTree(stat) match {
             case _: J.Empty => null
@@ -240,12 +243,75 @@ class ScalaASTConverter {
   }
 
   /**
-   * Creates a J.Package from a Scala PackageDef.
+   * Creates a J.Package from a Scala PackageDef and the clauses chained to it, as in `package a` followed by
+   * `package b`. Scala allows such clauses only ahead of everything else, and each holds the rest of the file, so
+   * they make up one package name. Returns the last clause too, which holds the file's statements.
    */
-  private def createPackageDeclaration(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): J.Package = {
+  private def createPackageDeclaration(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): (J.Package, Trees.PackageDef[?]) = {
     // Extract the prefix (whitespace before 'package' keyword)
     val prefix = visitor.extractPrefix(pkgDef.span)
 
+    var clause: Trees.PackageDef[?] = pkgDef
+    var packageExpr: Expression = TypeTree.build(packageNameFromSource(clause, visitor), '`')
+    var end = consumePackageClauseEnd(clause, visitor)
+    var chained = chainedClause(clause, end, visitor)
+    while (chained.isDefined) {
+      clause = chained.get
+      val beforeKeyword = visitor.extractPrefix(clause.span)
+      val beforeName = ScalaSpace.format(visitor.getSourceText, visitor.getCursor + "package".length,
+        clause.pid.span.start - visitor.getOffsetAdjustment)
+      val markers = new util.ArrayList[org.openrewrite.marker.Marker]()
+      markers.add(ChainedPackage(Tree.randomId()))
+      if (end == ';') {
+        markers.add(PackageSemicolon(Tree.randomId()))
+      }
+      packageExpr = chainName(packageExpr, TypeTree.build(packageNameFromSource(clause, visitor), '`'),
+        beforeKeyword, beforeName, Markers.build(markers))
+      end = consumePackageClauseEnd(clause, visitor)
+      chained = chainedClause(clause, end, visitor)
+    }
+
+    val markers = end match {
+      case ':' => Markers.build(Collections.singletonList(new IndentedSyntax(Tree.randomId())))
+      case ';' => Markers.build(Collections.singletonList(PackageSemicolon(Tree.randomId())))
+      case _ => Markers.EMPTY
+    }
+
+    val declaration = new J.Package(
+      Tree.randomId(),
+      prefix,
+      markers,
+      packageExpr.withPrefix(Space.build(" ", Collections.emptyList())),
+      Collections.emptyList()
+    )
+    (declaration, clause)
+  }
+
+  /**
+   * The clause that directly follows `clause` and holds the rest of the file. A braced package is a statement, and an
+   * indented clause ends the chain because the packages in it are indented too.
+   */
+  private def chainedClause(clause: Trees.PackageDef[?], end: Char, visitor: ScalaTreeVisitor): Option[Trees.PackageDef[?]] =
+    clause.stats match {
+      case List(inner: Trees.PackageDef[?]) if end != ':' && !isBracedPackage(inner, visitor) => Some(inner)
+      case _ => None
+    }
+
+  /** Puts `outer` in front of the first segment of `name`. */
+  private def chainName(outer: Expression, name: Expression, beforeKeyword: Space, beforeName: Space, markers: Markers): Expression =
+    name match {
+      case access: J.FieldAccess =>
+        access.withTarget(chainName(outer, access.getTarget, beforeKeyword, beforeName, markers))
+      case first: J.Identifier =>
+        new J.FieldAccess(Tree.randomId(), Space.EMPTY, markers, outer,
+          new JLeftPadded(beforeKeyword, first.withPrefix(beforeName), Markers.EMPTY), null)
+    }
+
+  /**
+   * Moves the cursor past the name of a package clause and the `:` or `;` after it, and returns that character, or 0
+   * when there is none.
+   */
+  private def consumePackageClauseEnd(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): Char = {
     // Find the end of the package declaration in the source
     // This includes "package" keyword + package name
     val packageEndPos = pkgDef.pid.span.end
@@ -271,26 +337,7 @@ class ScalaASTConverter {
     // This is crucial to prevent the package text from being included
     // in the prefix of subsequent statements
     visitor.updateCursor(cursorAfter)
-
-    // Create package expression
-    val packageExpr: Expression = TypeTree.build(packageNameFromSource(pkgDef, visitor), '`')
-
-    val markerList = new util.ArrayList[org.openrewrite.marker.Marker]()
-    if (hasIndentedColon) {
-      markerList.add(new IndentedSyntax(Tree.randomId()))
-    }
-    if (hasSemicolon) {
-      markerList.add(PackageSemicolon(Tree.randomId()))
-    }
-    val markers = if (markerList.isEmpty) Markers.EMPTY else Markers.build(markerList)
-
-    new J.Package(
-      Tree.randomId(),
-      prefix,
-      markers,
-      packageExpr.withPrefix(Space.build(" ", Collections.emptyList())),
-      Collections.emptyList()
-    )
+    if (hasIndentedColon || hasSemicolon) nextChar else 0.toChar
   }
 
   /**

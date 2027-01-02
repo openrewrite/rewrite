@@ -17,7 +17,10 @@ package org.openrewrite.ruby.internal;
 
 import org.jspecify.annotations.Nullable;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 
 /**
  * The one source text, held both as the bytes Prism parsed and as the string the LST is printed
@@ -27,6 +30,7 @@ public class PrismSource {
     private final byte[] bytes;
     private final String text;
     private final Charset charset;
+    private final int bomLength;
 
     /**
      * {@code null} when every byte maps to exactly one char, which is the common case and lets
@@ -34,11 +38,20 @@ public class PrismSource {
      */
     private final int @Nullable [] byteToChar;
 
-    public PrismSource(String text, Charset charset) {
-        this.text = text;
+    /**
+     * Decodes the original bytes with the selected charset, retaining them for Prism offsets.
+     * The compilation unit restores a UTF-8 BOM when printing.
+     */
+    public PrismSource(byte[] bytes, Charset charset, boolean bom) throws CharacterCodingException {
+        this.bytes = bytes;
         this.charset = charset;
-        this.bytes = text.getBytes(charset);
-        this.byteToChar = bytes.length == text.length() ? null : buildMapping(text, charset, bytes.length);
+        this.bomLength = bom ? 3 : 0;
+        this.text = charset.newDecoder().decode(ByteBuffer.wrap(bytes, bomLength, bytes.length - bomLength)).toString();
+        byte[] encoded = text.getBytes(charset);
+        if (!Arrays.equals(bytes, bomLength, bytes.length, encoded, 0, encoded.length)) {
+            throw new IllegalArgumentException("Ruby source cannot be re-encoded losslessly as " + charset.name());
+        }
+        this.byteToChar = encoded.length == text.length() ? null : buildMapping(text, charset, encoded.length);
     }
 
     private static int[] buildMapping(String text, Charset charset, int byteLength) {
@@ -62,21 +75,6 @@ public class PrismSource {
         return bytes;
     }
 
-    /**
-     * Prism refuses to close a heredoc whose terminator is the last line of a file with no trailing
-     * newline, so it is always handed a newline-terminated copy. Appending at the very end leaves
-     * every offset into the original text unchanged.
-     */
-    public byte[] getParseBytes() {
-        if (bytes.length > 0 && bytes[bytes.length - 1] == '\n') {
-            return bytes;
-        }
-        byte[] terminated = new byte[bytes.length + 1];
-        System.arraycopy(bytes, 0, terminated, 0, bytes.length);
-        terminated[bytes.length] = '\n';
-        return terminated;
-    }
-
     public String getText() {
         return text;
     }
@@ -90,6 +88,7 @@ public class PrismSource {
      * @return The corresponding index into {@link #getText()}.
      */
     public int charOffset(int byteOffset) {
+        byteOffset = Math.max(0, byteOffset - bomLength);
         if (byteToChar == null) {
             return byteOffset;
         }

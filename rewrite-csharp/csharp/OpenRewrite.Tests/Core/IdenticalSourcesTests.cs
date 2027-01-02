@@ -78,7 +78,7 @@ public class IdenticalSourcesTests : RewriteTest
             public override J VisitClassDeclaration(ClassDeclaration classDecl, ExecutionContext ctx)
             {
                 return classDecl.Name.SimpleName == "A"
-                    ? classDecl.WithName(classDecl.Name.WithSimpleName("A" + count.SourceFiles))
+                    ? classDecl.RenamedTo("A" + count.SourceFiles)
                     : classDecl;
             }
         }

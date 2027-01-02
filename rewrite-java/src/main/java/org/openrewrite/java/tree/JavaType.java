@@ -74,6 +74,7 @@ public interface JavaType {
         return ShallowClass.build(typeName);
     }
 
+    // Still called by the AWS SDK's own `software.amazon.awssdk:v2-migration` recipes, which are compiled against it.
     @Deprecated
     default boolean isAssignableFrom(Pattern pattern) {
         if (this instanceof FullyQualified) {
@@ -346,12 +347,18 @@ public interface JavaType {
         public abstract @Nullable FullyQualified getSupertype();
 
         /**
-         * @return The class name without package qualification. If an inner class, outer/inner classes are separated by '.'.
+         * @return The class name without package qualification, as source writes it. If an inner class, outer/inner
+         * classes are separated by '.'. A .NET generic type's arity is left out, so the class name of
+         * {@code System.Collections.Generic.List`1} is {@code List}.
          */
         public String getClassName() {
-            return TypeUtils.toFullyQualifiedName(getRawClassName());
+            return TypeUtils.toFullyQualifiedName(TypeUtils.withoutArity(getRawClassName()));
         }
 
+        /**
+         * @return The class name without package qualification, with '$' between outer and inner classes and a .NET
+         * generic type's arity, as in {@code List`1}.
+         */
         public String getRawClassName() {
             String fqn = getFullyQualifiedName();
             return fqn.substring(fqn.lastIndexOf('.') + 1);
@@ -824,10 +831,13 @@ public interface JavaType {
             JavaType @Nullable [] referenceValues;
 
             public static ArrayElementValue from(JavaType element, Object[] values) {
-                if (values.length > 0 && values[0] instanceof JavaType) {
-                    return new ArrayElementValue(element, null, (JavaType[]) values);
+                if (values.length > 0 && Arrays.stream(values).allMatch(JavaType.class::isInstance)) {
+                    return new ArrayElementValue(element, null, Arrays.copyOf(values, values.length, JavaType[].class));
                 } else {
-                    return new ArrayElementValue(element, values, null);
+                    // A type among constants is an element that can't be resolved. It is stored as null, since a
+                    // type can't be deserialized from `constantValues`.
+                    Object[] constantValues = Arrays.stream(values).map(v -> v instanceof JavaType ? null : v).toArray();
+                    return new ArrayElementValue(element, constantValues, null);
                 }
             }
 

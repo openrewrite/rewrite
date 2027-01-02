@@ -166,6 +166,59 @@ class AddManagedDependencyTest implements RewriteTest {
     }
 
     @Test
+    void importedBomDoesNotOverrideExistingImports() {
+        rewriteRun(
+          spec -> spec.recipe(new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "2.20.0", "import",
+            "pom", null, null, null, null, null, null)),
+          pomXml(
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.springframework.boot</groupId>
+                            <artifactId>spring-boot-dependencies</artifactId>
+                            <version>2.7.18</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """,
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.springframework.boot</groupId>
+                            <artifactId>spring-boot-dependencies</artifactId>
+                            <version>2.7.18</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.apache.logging.log4j</groupId>
+                            <artifactId>log4j-bom</artifactId>
+                            <version>2.20.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """
+          )
+        );
+    }
+
+    @Test
     void addedToRootPom() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "2.17.2", "import",
@@ -176,6 +229,7 @@ class AddManagedDependencyTest implements RewriteTest {
               <groupId>com.mycompany.app</groupId>
               <artifactId>project</artifactId>
               <version>1</version>
+              <packaging>pom</packaging>
               <modules>
                 <module>core</module>
                 <module>service</module>
@@ -187,6 +241,7 @@ class AddManagedDependencyTest implements RewriteTest {
               <groupId>com.mycompany.app</groupId>
               <artifactId>project</artifactId>
               <version>1</version>
+              <packaging>pom</packaging>
               <modules>
                 <module>core</module>
                 <module>service</module>
@@ -267,9 +322,9 @@ class AddManagedDependencyTest implements RewriteTest {
                 <version>1</version>
                 <dependencies>
                   <dependency>
-                    <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-java</artifactId>
-                    <version>7.0.0</version>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <version>2.8.0</version>
                   </dependency>
                 </dependencies>
               </project>
@@ -284,15 +339,15 @@ class AddManagedDependencyTest implements RewriteTest {
                     <dependency>
                       <groupId>com.fasterxml.jackson.core</groupId>
                       <artifactId>jackson-databind</artifactId>
-                      <version>2.12.7.2</version>
+                      <version>2.8.11.6</version>
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
                 <dependencies>
                   <dependency>
-                    <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-java</artifactId>
-                    <version>7.0.0</version>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <version>2.8.0</version>
                   </dependency>
                 </dependencies>
               </project>

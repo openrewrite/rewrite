@@ -16,6 +16,8 @@
 package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
@@ -50,6 +52,19 @@ class AnnotationTest implements RewriteTest {
                 def oldMethod(): Unit = {}
                 """
             )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "@Deprecated() class A",
+      "@Deprecated ( /* none */ )\nobject A",
+      "class A { @Deprecated() @throws[Exception]() def f(@java.lang.Deprecated() x: Int) = x }",
+      "class A(@Deprecated() val x: Int)"
+    })
+    void emptyParentheses(String source) {
+        rewriteRun(
+          scala(source)
         );
     }
 

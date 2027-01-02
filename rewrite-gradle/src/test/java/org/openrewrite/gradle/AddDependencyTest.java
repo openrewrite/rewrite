@@ -34,6 +34,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.groovy.Assertions.srcMainGroovy;
@@ -45,6 +46,7 @@ import static org.openrewrite.toml.Assertions.toml;
 class AddDependencyTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .parser(JavaParser.fromJavaVersion().classpath(
             "junit-jupiter-api",
@@ -668,6 +670,296 @@ class AddDependencyTest implements RewriteTest {
     }
 
     @Test
+    void appendAfterLastDependencyWithTrailingComment() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "ch.qos.logback:logback-classic:1.2.11" // pinned for CVE
+                    // more to come
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "ch.qos.logback:logback-classic:1.2.11" // pinned for CVE
+                    implementation "com.google.guava:guava:29.0-jre"
+                    // more to come
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void insertAfterDependencyWithTrailingComment() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { // sorted
+                    implementation "ch.qos.logback:logback-classic:1.2.11" // pinned for CVE
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { // sorted
+                    implementation "ch.qos.logback:logback-classic:1.2.11" // pinned for CVE
+                    implementation "com.google.guava:guava:29.0-jre"
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void addAfterDependencyWithTrailingCommentKotlin() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcTestJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradleKts(
+              """
+                plugins {
+                    `java-library`
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation("ch.qos.logback:logback-classic:1.2.11") // pinned for CVE
+                    implementation("commons-lang:commons-lang:1.0") /* legacy */
+                }
+                """,
+              """
+                plugins {
+                    `java-library`
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation("ch.qos.logback:logback-classic:1.2.11") // pinned for CVE
+                    implementation("commons-lang:commons-lang:1.0") /* legacy */
+
+                    testImplementation("com.google.guava:guava:29.0-jre")
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void insertFirstDependencyBelowCommentOnDependenciesLine() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { // sorted
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { // sorted
+                    implementation "com.google.guava:guava:29.0-jre"
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void addToEmptyDependenciesWithComment() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { // none yet
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { // none yet
+                    implementation "com.google.guava:guava:29.0-jre"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void appendToSingleLineDependenciesWithBlockComment() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { implementation "ch.qos.logback:logback-classic:1.2.11" /* pinned */ }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies { implementation "ch.qos.logback:logback-classic:1.2.11" /* pinned */
+                    implementation "com.google.guava:guava:29.0-jre" }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void insertAfterDependencyWithTrailingCommentCrlf() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "ch.qos.logback:logback-classic:1.2.11" // pinned for CVE
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+                """.replace("\n", "\r\n"),
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "ch.qos.logback:logback-classic:1.2.11" // pinned for CVE
+                    implementation "com.google.guava:guava:29.0-jre"
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+                """.replace("\n", "\r\n")
+            )
+          )
+        );
+    }
+
+    @Test
     void addDependenciesKeepFormatting() {
         rewriteRun(
           spec -> spec.recipe(addDependency("org.slf4j:slf4j-api:2.0.7", "com.google.common.math.IntMath")),
@@ -1130,6 +1422,90 @@ class AddDependencyTest implements RewriteTest {
     }
 
     @Test
+    void addDependencyToMainWhenSiblingOnlyFeedsTestClasspaths() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    testImplementation "com.google.guava:guava:29.0-jre"
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "com.google.guava:guava:29.0-jre"
+
+                    testImplementation "com.google.guava:guava:29.0-jre"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void addDependencyToMainWhenSiblingOnlyFeedsCompileClasspath() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    compileOnly "com.google.guava:guava:29.0-jre"
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    compileOnly "com.google.guava:guava:29.0-jre"
+
+                    implementation "com.google.guava:guava:29.0-jre"
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
     void transitiveDependencyIsDeclaredUnlessAcceptTransitive() {
         @Language("groovy")
         String before = """
@@ -1412,8 +1788,9 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
-    @Test
-    void addDependencyUpgradesVersionVariable() {
+    @ParameterizedTest
+    @ValueSource(strings = {"${guavaVersion}", "${project.guavaVersion}"})
+    void addDependencyUpgradesVersionVariable(String versionRef) {
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
           mavenProject("project",
@@ -1435,9 +1812,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """,
+                """.formatted(versionRef),
               """
                 plugins {
                     id 'java-library'
@@ -1452,9 +1829,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """
+                """.formatted(versionRef)
             )
           )
         );
@@ -2110,9 +2487,55 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
+    @Test
+    void addDependencyWithVariableBesideSingleQuotes() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:${guavaVersion}", "com.google.common.math.IntMath", "implementation")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                def guavaVersion = "29.0-jre"
+
+                dependencies {
+                    implementation 'commons-lang:commons-lang:1.0'
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                def guavaVersion = "29.0-jre"
+
+                dependencies {
+                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation 'commons-lang:commons-lang:1.0'
+                }
+                """
+            )
+          )
+        );
+    }
+
+    // Gradle 8.2 and later reject a dependency declared on `default`, so the recipe leaves the build alone and warns
     @Issue("https://github.com/openrewrite/rewrite/issues/3559")
     @Test
-    void defaultConfigurationEscaped() {
+    void doesNotDeclareOnDefaultConfiguration() {
         String onlyIfUsing = "com.google.common.math.IntMath";
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", onlyIfUsing, "default")),
@@ -2131,16 +2554,12 @@ class AddDependencyTest implements RewriteTest {
                 }
                 """,
               """
-                plugins {
+                /*~~(Dependencies can not be declared against the `default` configuration.)~~>*/plugins {
                     id 'java'
                 }
 
                 repositories {
                     mavenCentral()
-                }
-
-                dependencies {
-                    'default' "com.google.guava:guava:29.0-jre"
                 }
                 """
             )
@@ -2223,7 +2642,7 @@ class AddDependencyTest implements RewriteTest {
                     mavenCentral()
                 }
                 dependencies {
-                    implementation "org.apache.logging.log4j:log4j-core:2.22.1"
+                    implementation 'org.apache.logging.log4j:log4j-core:2.22.1'
                     implementation 'org.openrewrite:rewrite-core:8.35.0'
                 }
                 """,
@@ -2343,6 +2762,55 @@ class AddDependencyTest implements RewriteTest {
 
                     dependencies {
                         implementation "org.apache.logging.log4j:log4j-core:2.22.1"
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                                dependencies {
+                                    implementation "com.google.guava:guava:29.0-jre"
+                                }
+                            }
+                        }
+                    }
+                    """
+                )));
+        }
+
+        @Test
+        void versionSelectorIsResolvedInJvmTestSuite() {
+            rewriteRun(
+              spec -> spec.recipe(new AddDependency("com.google.guava", "guava", "29.x", "-jre", null, null, null, null, null, null)),
+              mavenProject("project",
+                srcMainJava(
+                  java(usingGuavaIntMath, sourceSpecs -> sourceSet(sourceSpecs, "integrationTest"))),
+                buildGradle(
+                  //language=groovy
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                            }
+                        }
+                    }
+                    """,
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
                     }
 
                     testing {
@@ -2523,6 +2991,59 @@ class AddDependencyTest implements RewriteTest {
         }
     }
 
+    @Test
+    void conditionalDependenciesBlock() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id "java-library"
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+
+                if (project.hasProperty('x')) {
+                    dependencies {
+                        implementation "commons-io:commons-io:2.6"
+                    }
+                }
+                """,
+              """
+                plugins {
+                    id "java-library"
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "com.google.guava:guava:29.0-jre"
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+
+                if (project.hasProperty('x')) {
+                    dependencies {
+                        implementation "commons-io:commons-io:2.6"
+                    }
+                }
+                """
+            )
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"com.google.common.math.*", "com.google.common.math.IntMath"})
     void kotlinDslOnlyIfUsingTestScope(String onlyIfUsing) {
@@ -2605,14 +3126,14 @@ class AddDependencyTest implements RewriteTest {
     @Test
     void doNotAddDependencyToFunctionsInKotlinGradle() {
         rewriteRun(
-          spec -> spec.recipe(addDependency("org.apache.httpcomponents.client5:httpclient5:5.4.x")),
+          spec -> spec.recipe(addDependency("com.github.ben-manes.caffeine:caffeine:2.9.x")),
           mavenProject("project",
             buildGradleKts(
               """
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2623,11 +3144,11 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -2636,7 +3157,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2647,13 +3168,13 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 dependencies {
-                    implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
-                
+                    implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+
                     testImplementation("org.apache.httpcomponents:httpclient:4.5.14")
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -2666,14 +3187,14 @@ class AddDependencyTest implements RewriteTest {
     @Test
     void addDependencyDependenciesButNotToFunctionsInKotlinGradle() {
         rewriteRun(
-          spec -> spec.recipe(addDependency("org.apache.httpcomponents.client5:httpclient5:5.4.x")),
+          spec -> spec.recipe(addDependency("com.github.ben-manes.caffeine:caffeine:2.9.x")),
           mavenProject("project",
             buildGradleKts(
               """
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2684,7 +3205,7 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
@@ -2693,7 +3214,7 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     application
                 }
-                
+
                 repositories {
                     mavenCentral()
                     maven {
@@ -2704,13 +3225,13 @@ class AddDependencyTest implements RewriteTest {
                         }
                     }
                 }
-                
+
                 fun githubPackages(): Pair<String, String> {
                     return Pair("a", "b")
                 }
-                
+
                 dependencies {
-                    implementation("org.apache.httpcomponents.client5:httpclient5:5.4.4")
+                    implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
                 }
                 """
             )
@@ -2729,11 +3250,11 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
                 """,
               //language=groovy
@@ -2741,13 +3262,13 @@ class AddDependencyTest implements RewriteTest {
                 plugins {
                     id "java-library"
                 }
-    
+
                 repositories {
                     mavenCentral()
                 }
-    
+
                 apply from: "dependencies.gradle"
-    
+
                 dependencies {
                     implementation "com.google.guava:guava:29.0-jre"
                 }

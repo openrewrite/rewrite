@@ -25,8 +25,6 @@ import org.openrewrite.java.tree.*;
 import java.util.*;
 import java.util.function.Predicate;
 
-import static java.util.Collections.emptyList;
-import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
 
 /**
@@ -62,16 +60,13 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
         }
 
         J j = removeMethods(m, 0, isLambdaBody(), new Stack<>());
-        if (j != null) {
-            j = j.withPrefix(m.getPrefix());
-            // There should always be
-            if (!m.getArguments().isEmpty() && m.getArguments().stream().allMatch(this::isToBeRemoved)) {
-                return toBeRemoved(j);
-            }
+        if (j == null && needsBody()) {
+            j = J.Block.createEmptyBlock();
+        } else if (j != null && !(j instanceof Statement) && holdsStatement()) {
+            return m;
         }
-
         //noinspection DataFlowIssue allow returning null to remove the element
-        return j;
+        return j == null ? null : j.withPrefix(m.getPrefix());
     }
 
     private @Nullable J removeMethods(@Nullable Expression expression, int depth, boolean isLambdaBody, Stack<Space> selectAfter) {
@@ -90,7 +85,8 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
 
         if (matchers.entrySet().stream().anyMatch(entry -> matches(m, entry.getKey(), entry.getValue()))) {
             boolean hasSameReturnType = m.getSelect() != null && TypeUtils.isAssignableTo(m.getMethodType().getReturnType(), m.getSelect().getType());
-            boolean removable = ((isStatement || isStatic) && depth == 0) || hasSameReturnType;
+            boolean isVoidLambdaBody = isLambdaBody && m.getMethodType().getReturnType() == JavaType.Primitive.Void;
+            boolean removable = ((isStatement || isStatic || isVoidLambdaBody) && depth == 0) || hasSameReturnType;
             if (!removable) {
                 return expression;
             }
@@ -108,8 +104,8 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
                 } else {
                     if (isStatement) {
                         return null;
-                    } else if (isLambdaBody) {
-                        return toBeRemoved(J.Block.createEmptyBlock());
+                    } else if (isLambdaBody && !isLambdaWithValue()) {
+                        return J.Block.createEmptyBlock();
                     } else {
                         return m.getSelect();
                     }
@@ -140,7 +136,132 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
                                                 p instanceof J.Return ||
                                                 p instanceof JContainer ||
                                                 p == Cursor.ROOT_VALUE
-        ).getValue() instanceof J.Block;
+        ).getValue() instanceof J.Block && isStatementPosition();
+    }
+
+    /**
+     * Whether the call stands where a statement does, so that nothing uses its value. A condition is
+     * also below a block, but can't be removed from it.
+     */
+    private boolean isStatementPosition() {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        if (parent instanceof J.ForLoop.Control) {
+            return ((J.ForLoop.Control) parent).getCondition() != getCursor().getValue();
+        }
+        if (parent instanceof J.Case) {
+            return ((J.Case) parent).getGuard() != getCursor().getValue() && !isSwitchExpressionRule();
+        }
+        if (parent instanceof J.Block) {
+            JavaType.Method method = getCursor().<J.MethodInvocation>getValue().getMethodType();
+            return method == null || method.getReturnType() == JavaType.Primitive.Void || !isValueOfBlock(getCursor());
+        }
+        return needsBody();
+    }
+
+    /**
+     * Whether a statement is the value of a Kotlin lambda, or of a Kotlin `if`, `when` or `try` that is itself used as a value.
+     */
+    private static boolean isValueOfBlock(Cursor statement) {
+        Cursor parent = statement.getParentTreeCursor();
+        if (!(parent.getValue() instanceof J.Block)) {
+            return !(parent.getValue() instanceof JavaSourceFile || parent.getValue() instanceof Loop ||
+                     parent.getValue() instanceof J.Label || parent.getValue() instanceof J.Case);
+        }
+        List<Statement> statements = parent.<J.Block>getValue().getStatements();
+        if (statements.isEmpty() || !statements.get(statements.size() - 1).isScope(statement.getValue())) {
+            return false;
+        }
+        Cursor owner = parent.getParentTreeCursor();
+        if (owner.getValue() instanceof J.Lambda) {
+            return !(statement.firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit) &&
+                   !returnsUnit(targetType(owner));
+        }
+        if (owner.getValue() instanceof J.If.Else || owner.getValue() instanceof J.Try.Catch) {
+            owner = owner.getParentTreeCursor();
+        } else if (owner.getValue() instanceof J.Try && owner.<J.Try>getValue().getFinally() == parent.getValue()) {
+            return false;
+        }
+        while (owner.getValue() instanceof J.If && owner.getParentTreeCursor().getValue() instanceof J.If.Else) {
+            owner = owner.getParentTreeCursor().getParentTreeCursor();
+        }
+        if (owner.getValue() instanceof J.If || owner.getValue() instanceof J.Try) {
+            return isValueOfBlock(owner);
+        }
+        // A branch of Kotlin's `when`, which holds its branches in a block
+        return !owner.getValue().getClass().getName().startsWith(J.class.getName()) &&
+               isValueOfBlock(owner.getParentTreeCursor().getParentTreeCursor());
+    }
+
+    /**
+     * The type of the parameter or variable that a Kotlin lambda is for. The lambda itself has no type.
+     */
+    private static @Nullable JavaType targetType(Cursor lambda) {
+        Object parent = lambda.getParentTreeCursor().getValue();
+        if (parent instanceof J.VariableDeclarations.NamedVariable) {
+            return ((J.VariableDeclarations.NamedVariable) parent).getType();
+        }
+        if (parent instanceof MethodCall && ((MethodCall) parent).getMethodType() != null) {
+            List<Expression> arguments = ((MethodCall) parent).getArguments();
+            List<JavaType> parameters = ((MethodCall) parent).getMethodType().getParameterTypes();
+            if (!parameters.isEmpty() && arguments.get(arguments.size() - 1).isScope(lambda.getValue())) {
+                return parameters.get(parameters.size() - 1);
+            }
+        }
+        return null;
+    }
+
+    private static boolean returnsUnit(@Nullable JavaType function) {
+        if (function instanceof JavaType.Parameterized &&
+            ((JavaType.Parameterized) function).getFullyQualifiedName().startsWith("kotlin.")) {
+            List<JavaType> types = ((JavaType.Parameterized) function).getTypeParameters();
+            JavaType returned = types.get(types.size() - 1);
+            return returned == JavaType.Primitive.Void || TypeUtils.isOfClassType(returned, "kotlin.Unit");
+        }
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(function);
+        return type != null && !type.getMethods().isEmpty() && !returnsValue(type);
+    }
+
+    /**
+     * Whether the parent holds its children as statements, so that an expression can't take the call's place.
+     */
+    private boolean holdsStatement() {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        return parent instanceof J.Block || parent instanceof J.If || parent instanceof J.If.Else ||
+               parent instanceof J.Label || parent instanceof Loop;
+    }
+
+    /**
+     * Whether the call is the whole body of a tree. Without a body, that tree would take the next statement as its own.
+     */
+    private boolean needsBody() {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        return parent instanceof J.If || parent instanceof J.If.Else || parent instanceof J.Label ||
+               parent instanceof J.Lambda || parent instanceof Loop ||
+               parent instanceof J.Case && ((J.Case) parent).getType() == J.Case.Type.Rule;
+    }
+
+    private boolean isSwitchExpressionRule() {
+        Cursor parent = getCursor().getParentTreeCursor();
+        return ((J.Case) parent.getValue()).getType() == J.Case.Type.Rule &&
+               parent.getParentTreeCursor().getParentTreeCursor().getValue() instanceof J.SwitchExpression;
+    }
+
+    private boolean isLambdaWithValue() {
+        return returnsValue(TypeUtils.asFullyQualified(
+                getCursor().getParentTreeCursor().<J.Lambda>getValue().getType()));
+    }
+
+    private static boolean returnsValue(JavaType.@Nullable FullyQualified functionalInterface) {
+        if (functionalInterface == null) {
+            return false;
+        }
+        for (JavaType.Method method : functionalInterface.getMethods()) {
+            // A default method has both flags
+            if (method.hasFlags(Flag.Abstract) && !method.hasFlags(Flag.Default)) {
+                return method.getReturnType() != JavaType.Primitive.Void;
+            }
+        }
+        return functionalInterface.getInterfaces().stream().anyMatch(RemoveMethodInvocationsVisitor::returnsValue);
     }
 
     private boolean isStatementInParentBlock(Statement method) {
@@ -212,48 +333,12 @@ public class RemoveMethodInvocationsVisitor extends JavaVisitor<ExecutionContext
     }
 
     @Override
-    public J.Lambda visitLambda(J.Lambda lambda, ExecutionContext ctx) {
-        lambda = (J.Lambda) super.visitLambda(lambda, ctx);
-        J body = lambda.getBody();
-        if (body instanceof J.MethodInvocation && isToBeRemoved(body)) {
-            Expression select = ((J.MethodInvocation) body).getSelect();
-            List<J> parameters = lambda.getParameters().getParameters();
-            if (select instanceof J.Identifier && !parameters.isEmpty() && parameters.get(0) instanceof J.VariableDeclarations) {
-                J.VariableDeclarations declarations = (J.VariableDeclarations) parameters.get(0);
-                if (((J.Identifier) select).getSimpleName().equals(declarations.getVariables().get(0).getSimpleName())) {
-                    return toBeRemoved(lambda);
-                }
-            } else if (select instanceof J.MethodInvocation) {
-                return lambda.withBody(select.withPrefix(body.getPrefix()));
-            }
-        } else if (body instanceof J.Block && isToBeRemoved(body)) {
-            return toBeRemoved(lambda);
-        }
-        return lambda;
-    }
-
-    @Override
     public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
         int statementsCount = block.getStatements().size();
 
         block = (J.Block) super.visitBlock(block, ctx);
-        List<Statement> statements = block.getStatements();
-        if (!statements.isEmpty() && statements.stream().allMatch(this::isToBeRemoved)) {
-            return toBeRemoved(block.withStatements(emptyList()));
-        }
-
-        if (statementsCount > 0 && statements.isEmpty()) {
-            return toBeRemoved(block.withStatements(emptyList()));
-        }
-
-        if (statements.stream().anyMatch(this::isToBeRemoved)) {
-            //noinspection DataFlowIssue
-            return block.withStatements(statements.stream()
-                .filter(s -> !isToBeRemoved(s) || s instanceof J.MethodInvocation && ((J.MethodInvocation) s).getSelect() instanceof J.MethodInvocation)
-                .map(s -> s instanceof J.MethodInvocation && isToBeRemoved(s) ? ((J.MethodInvocation) s).getSelect().withPrefix(s.getPrefix()) : s)
-                .collect(toList()));
-        }
-        return block;
+        block = block.withStatements(ListUtils.filter(block.getStatements(), s -> !isToBeRemoved(s)));
+        return statementsCount > 0 && block.getStatements().isEmpty() ? toBeRemoved(block) : block;
     }
 
     /**

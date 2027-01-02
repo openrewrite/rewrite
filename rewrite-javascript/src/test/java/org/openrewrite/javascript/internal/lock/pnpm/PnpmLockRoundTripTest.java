@@ -167,7 +167,8 @@ class PnpmLockRoundTripTest {
             return;
         }
         assertThat(read.getLockfile()).isNotNull();
-        assertThat(LockfileWriter.writeWantedLockfile(read.getLockfile(), lock.getText())).isEqualTo(lock.getText());
+        assertThat(LockfileWriter.writeWantedLockfile(read.getLockfile(), lock.getText(),
+          PnpmRelease.PORTED)).isEqualTo(lock.getText());
     }
 
     private static boolean verifierRejects(String log) {

@@ -71,16 +71,17 @@ public sealed class NullSafe : Marker, IRpcCodec<NullSafe>, IEquatable<NullSafe>
     // NullCoalescing and dropping `?.`/`??` from printed C# so migration patches fail.
     public static NullSafe Instance { get; } = new(new Guid("1e5a0001-0000-4000-8000-000000000001"));
 
+    // The prefix goes as C# sends any space, so a /// comment in it travels as the tree it parses to.
     public void RpcSend(NullSafe after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => Rpc.JavaSender.SpaceRef(m.DotPrefix), s => new Rpc.JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => Rpc.JavaSender.SpaceRef(m.DotPrefix), s => new CSharp.Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public NullSafe RpcReceive(NullSafe before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithDotPrefix(q.Receive(before.DotPrefix, s => new Rpc.JavaReceiver().VisitSpace(s, q)));
+            .WithDotPrefix(q.Receive(before.DotPrefix, s => new CSharp.Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(NullSafe? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as NullSafe);
@@ -865,6 +866,39 @@ public sealed class Empty(
 }
 
 /// <summary>
+/// Source code that does not parse, kept as its original text.
+/// </summary>
+public sealed class Erroneous(
+    Guid id,
+    Space prefix,
+    Markers markers,
+    string text
+) : J, Statement, Expression, IEquatable<Erroneous>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Markers Markers { get; } = markers;
+    public string Text { get; } = text;
+
+    public Erroneous WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Markers, Text);
+    public Erroneous WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, Text);
+    public Erroneous WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, Text);
+    public Erroneous WithText(string text) =>
+        text == Text ? this : new(Id, Prefix, Markers, text);
+
+    public JavaType? Type => null;
+
+    Tree Tree.WithId(Guid id) => WithId(id);
+
+    public bool Equals(Erroneous? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as Erroneous);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
 /// A class, struct, interface, or record declaration.
 /// </summary>
 public sealed class ClassDeclaration(
@@ -1111,8 +1145,9 @@ public sealed class MethodDeclaration(
         ReferenceEquals(body, Body) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name, Parameters, DimensionsAfterName, Throws, body, DefaultValue, MethodType);
     public MethodDeclaration WithDefaultValue(JLeftPadded<Expression>? defaultValue) =>
         ReferenceEquals(defaultValue, DefaultValue) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name, Parameters, DimensionsAfterName, Throws, Body, defaultValue, MethodType);
+    /// <summary>Replace the method type, and give the name the same type.</summary>
     public MethodDeclaration WithMethodType(JavaType.Method? methodType) =>
-        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name, Parameters, DimensionsAfterName, Throws, Body, DefaultValue, methodType);
+        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeParameters, ReturnTypeExpression, Name.WithType(methodType), Parameters, DimensionsAfterName, Throws, Body, DefaultValue, methodType);
 
     Tree Tree.WithId(Guid id) => WithId(id);
 
@@ -1570,8 +1605,9 @@ public sealed class MethodInvocation(
         ReferenceEquals(typeParameters, TypeParameters) ? this : new(Id, Prefix, Markers, Select, Name, typeParameters, Arguments, MethodType);
     public MethodInvocation WithArguments(JContainer<Expression> arguments) =>
         ReferenceEquals(arguments, Arguments) ? this : new(Id, Prefix, Markers, Select, Name, TypeParameters, arguments, MethodType);
+    /// <summary>Replace the method type, and give the name the same type.</summary>
     public MethodInvocation WithMethodType(JavaType.Method? methodType) =>
-        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, Select, Name, TypeParameters, Arguments, methodType);
+        ReferenceEquals(methodType, MethodType) ? this : new(Id, Prefix, Markers, Select, Name.WithType(methodType), TypeParameters, Arguments, methodType);
 
     public JavaType? Type => MethodType?.ReturnType;
 

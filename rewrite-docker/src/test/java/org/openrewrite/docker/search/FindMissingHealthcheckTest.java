@@ -39,7 +39,7 @@ class FindMissingHealthcheckTest implements RewriteTest {
               CMD ["./app"]
               """,
             """
-              ~~(Missing HEALTHCHECK instruction)~~>FROM alpine:3.18
+              ~~(This stage has no `HEALTHCHECK`. Without one, Docker can't tell whether the container still works.)~~>FROM alpine:3.18
               CMD ["./app"]
               """
           )
@@ -105,7 +105,7 @@ class FindMissingHealthcheckTest implements RewriteTest {
               HEALTHCHECK CMD go test
               RUN go build -o app .
 
-              ~~(Missing HEALTHCHECK instruction)~~>FROM alpine:3.18
+              ~~(This stage has no `HEALTHCHECK`. Without one, Docker can't tell whether the container still works.)~~>FROM alpine:3.18
               COPY --from=builder /app /app
               """
           )

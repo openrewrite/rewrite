@@ -147,6 +147,15 @@ public class TypesInUse {
     }
 
     /**
+     * The same types in use for a compilation unit whose tree is this one's, such as one whose only change is
+     * its markers. Keeps the sets the walk of the tree found, and builds the indexes over them again on demand.
+     */
+    public TypesInUse withCu(JavaSourceFile cu) {
+        return cu == this.cu ? this : new TypesInUse(cu, typesInUse, declaredMethods, usedMethods, variables,
+                docReferencePackages, docReferenceTypes, declaredTypes);
+    }
+
+    /**
      * Whether the compilation unit may declare a class, interface, enum or other type named
      * {@code fullyQualifiedType}, treating {@code $} and {@code .} as equivalent in inner-class FQNs. A
      * {@code false} answer is definite, so callers can skip walking the tree for the declaration. Always
@@ -632,8 +641,16 @@ public class TypesInUse {
             MethodEntry[] entries = new MethodEntry[methods.size()];
             int i = 0;
             for (JavaType.Method m : methods) {
-                String fqn = m.getDeclaringType().getFullyQualifiedName();
+                JavaType.FullyQualified declaringType = m.getDeclaringType();
+                // Foreign-language methods can have no Java declaring type to index.
+                if (declaringType == null) {
+                    continue;
+                }
+                String fqn = declaringType.getFullyQualifiedName();
                 entries[i++] = new MethodEntry(fqn.indexOf('$') < 0 ? fqn : fqn.replace('$', '.'), m);
+            }
+            if (i != entries.length) {
+                entries = Arrays.copyOf(entries, i);
             }
             Arrays.sort(entries, Comparator.comparing(e -> e.key));
             return entries;

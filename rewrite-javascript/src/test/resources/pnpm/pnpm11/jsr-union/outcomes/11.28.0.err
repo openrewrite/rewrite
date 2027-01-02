@@ -1,0 +1,6 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 18ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_MISSING_JSR_PACKAGE_SCOPE] Package names from JSR must have a scope
+
+This error happened while installing a direct dependency of /project

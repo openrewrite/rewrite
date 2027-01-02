@@ -85,6 +85,22 @@ class CreateJsonFileTest implements RewriteTest {
         );
     }
 
+    @Test
+    void createsJsonLinesFile() {
+        rewriteRun(
+          spec -> spec.recipe(new CreateJsonFile("events.jsonl", "{\"a\": 1}\n{\"a\": 2}\n", null, null)),
+          json(doesNotExist(), "{\"a\": 1}\n{\"a\": 2}\n", spec -> spec.path("events.jsonl"))
+        );
+    }
+
+    @Test
+    void overwritesJsonLinesFile() {
+        rewriteRun(
+          spec -> spec.recipe(new CreateJsonFile("events.jsonl", "{\"a\": 1}\n{\"a\": 2}", null, true)),
+          json("{\"b\": 1}", "{\"a\": 1}\n{\"a\": 2}", spec -> spec.path("events.jsonl"))
+        );
+    }
+
     @NullSource
     @ParameterizedTest
     @ValueSource(booleans = {false})

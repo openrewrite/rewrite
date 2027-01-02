@@ -43,7 +43,7 @@ public class AddNullMethodArgument extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "com.yourorg.A foo(int, int)")
     String methodPattern;
 
@@ -112,14 +112,11 @@ public class AddNullMethodArgument extends Recipe {
 
         private MethodCall visitMethodCall(MethodCall methodCall) {
             MethodCall m = methodCall;
-            List<Expression> originalArgs = m.getArguments();
-            if (methodMatcher.matches(m) && (long) originalArgs.size() >= argumentIndex) {
-                List<Expression> args = new ArrayList<>(originalArgs);
-
-                if (args.size() == 1 && args.get(0) instanceof J.Empty) {
-                    args.remove(0);
-                }
-
+            List<Expression> args = new ArrayList<>(m.getArguments());
+            if (args.size() == 1 && args.get(0) instanceof J.Empty) {
+                args.remove(0);
+            }
+            if (methodMatcher.matches(m) && args.size() >= argumentIndex) {
                 Expression nullLiteral = new J.Literal(randomId(), args.isEmpty() ? Space.EMPTY : Space.SINGLE_SPACE, Markers.EMPTY, null, "null", null, JavaType.Primitive.Null);
                 if (explicitCast == Boolean.TRUE) {
                     nullLiteral = new J.TypeCast(randomId(), Space.SINGLE_SPACE, Markers.EMPTY,

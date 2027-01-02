@@ -270,6 +270,114 @@ public class SemicolonSpacingTests : RewriteTest
     }
 
     [Fact]
+    public void PropertyAccessorSpaceBeforeSemicolon()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                class C {
+                    int _value;
+                    int P {
+                        get => _value
+                            ;
+                        set => _value = value
+                            ;
+                    }
+                    int Q {
+                        get => _value /* get */ ;
+                        init => _value = value
+                            ;
+                    }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void IndexerAccessorSpaceBeforeSemicolon()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                class C {
+                    int[] _values = new int[2];
+                    int this[int i] {
+                        get => _values[i]
+                            ;
+                        set => _values[i] = value
+                            ;
+                    }
+                    int this[long i] {
+                        get => _values[i] ;
+                        init => _values[i] = value
+                            // init
+                            ;
+                    }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void EventAccessorSpaceBeforeSemicolon()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                using System;
+
+                class C {
+                    Action _handler;
+                    event Action E {
+                        add => _handler += value
+                            ;
+                        remove => _handler -= value
+                            ;
+                    }
+                    event Action F { add => _handler += value ; remove => _handler -= value /* remove */ ; }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void AccessorDirectiveBeforeSemicolon()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                namespace Repro;
+
+                public class Ambient
+                {
+                    private static Ambient? _current;
+                    private static Ambient? _fallback;
+
+                    public Ambient? Test => _current;
+
+                    public static Ambient? Current
+                    {
+                        get => _current?.Test
+                #if NET
+                            ?? Fallback()
+                #endif
+                            ;
+                        internal set => _current = value;
+                    }
+
+                #if NET
+                    private static Ambient? Fallback() => _fallback;
+                #endif
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
     public void EmptyStatementSpaceBeforeSemicolon()
     {
         RewriteRun(

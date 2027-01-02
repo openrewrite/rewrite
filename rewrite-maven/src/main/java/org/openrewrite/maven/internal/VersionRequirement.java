@@ -16,7 +16,6 @@
 package org.openrewrite.maven.internal;
 
 import lombok.Data;
-import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.antlr.v4.runtime.*;
@@ -26,9 +25,6 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.grammar.VersionRangeLexer;
 import org.openrewrite.maven.internal.grammar.VersionRangeParser;
 import org.openrewrite.maven.internal.grammar.VersionRangeParserBaseVisitor;
-import org.openrewrite.maven.tree.GroupArtifact;
-import org.openrewrite.maven.tree.MavenMetadata;
-import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Version;
 
 import java.util.Iterator;
@@ -40,9 +36,6 @@ import static java.util.stream.Collectors.toList;
 @RequiredArgsConstructor
 public class VersionRequirement {
 
-    @Nullable
-    private final VersionRequirement nearer;
-
     private final VersionSpec versionSpec;
 
     @Nullable
@@ -50,38 +43,15 @@ public class VersionRequirement {
 
     @Override
     public String toString() {
-        StringBuilder builder = new StringBuilder();
-        if (nearer != null) {
-            builder.append(nearer).append(", ");
-        }
-        builder.append(versionSpec);
-        return builder.toString();
+        return versionSpec.toString();
     }
 
-    public static VersionRequirement fromVersion(String requested, int depth) {
-        return new VersionRequirement(null, VersionSpec.build(requested, depth == 0));
-    }
-
-    public VersionRequirement addRequirement(String requested) {
-        if (versionSpec instanceof DirectRequirement) {
-            return this;
-        }
-
-        VersionSpec newRequirement = VersionSpec.build(requested, false);
-
-        VersionRequirement next = this;
-        while (next != null) {
-            if (next.versionSpec.equals(newRequirement)) {
-                return this;
-            }
-            next = next.nearer;
-        }
-
-        return new VersionRequirement(this, newRequirement);
+    public static VersionRequirement fromVersion(String requested) {
+        return new VersionRequirement(VersionSpec.build(requested));
     }
 
     interface VersionSpec {
-        static VersionSpec build(String requested, boolean direct) {
+        static VersionSpec build(String requested) {
             if ("LATEST".equals(requested)) {
                 return DynamicVersion.LATEST;
             } else if ("RELEASE".equals(requested)) {
@@ -131,22 +101,7 @@ public class VersionRequirement {
                     }
                 }.visit(parser.versionRequirement());
             }
-            return direct ?
-                    new DirectRequirement(requested) :
-                    new SoftRequirement(requested);
-        }
-    }
-
-    @Value
-    @EqualsAndHashCode(callSuper = true)
-    private static class DirectRequirement extends SoftRequirement {
-        private DirectRequirement(String version) {
-            super(version);
-        }
-
-        @Override
-        public String toString() {
-            return "Version='" + version + "'";
+            return new SoftRequirement(requested);
         }
     }
 
@@ -235,27 +190,10 @@ public class VersionRequirement {
     }
 
     private @Nullable String cacheResolved(DownloadOperation<Iterable<String>> availableVersions) throws MavenDownloadingException {
-        String nearestSoftRequirement = null;
-        VersionRequirement next = this;
-        VersionRequirement nearestHardRequirement = null;
-
-        while (next != null) {
-            VersionSpec spec = next.versionSpec;
-            if (spec instanceof DirectRequirement) {
-                // dependencies defined in the project POM always win
-                return ((DirectRequirement) spec).getVersion();
-            } else if (spec instanceof SoftRequirement) {
-                nearestSoftRequirement = ((SoftRequirement) spec).version;
-            } else {
-                nearestHardRequirement = next;
-            }
-            next = next.nearer;
+        if (versionSpec instanceof SoftRequirement) {
+            return ((SoftRequirement) versionSpec).version;
         }
-
-        if (nearestHardRequirement == null) {
-            return nearestSoftRequirement;
-        }
-        VersionSpec hardRequirement = nearestHardRequirement.versionSpec;
+        VersionSpec hardRequirement = versionSpec;
         Version latest = null;
         for (String availableVersion : availableVersions.call()) {
             Version version;
@@ -280,13 +218,6 @@ public class VersionRequirement {
         }
 
         return latest.toString();
-    }
-
-    public @Nullable String resolve(GroupArtifact groupArtifact, MavenPomDownloader downloader, List<MavenRepository> repositories) throws MavenDownloadingException {
-        return resolve(() -> {
-            MavenMetadata metadata = downloader.downloadMetadata(groupArtifact, null, repositories);
-            return metadata.getVersioning().getVersions();
-        });
     }
 
     private static class PrintingErrorListener extends BaseErrorListener {

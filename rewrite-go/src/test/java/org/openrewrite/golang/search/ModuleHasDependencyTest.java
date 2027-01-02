@@ -47,12 +47,12 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           text(
             "module example.com/web",
-            "~~(Module has dependency: github.com/gin-gonic/*@1.9.x)~~>module example.com/web",
+            "~~(This module depends on `github.com/gin-gonic/*@1.9.x`.)~~>module example.com/web",
             spec -> spec.path("web/go.mod").markers(web, resolution(emptyList(), new Require("github.com/gin-gonic/gin", "v1.9.1", false)))
           ),
           text(
             "package main",
-            "~~(Module has dependency: github.com/gin-gonic/*@1.9.x)~~>package main",
+            "~~(This module depends on `github.com/gin-gonic/*@1.9.x`.)~~>package main",
             spec -> spec.path("web/main.go").markers(web)
           ),
           text(
@@ -79,12 +79,12 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("github.com/go-playground/validator/*", "10.x", null)),
           text(
             "module example.com/web",
-            "~~(Module has dependency: github.com/go-playground/validator/*@10.x)~~>module example.com/web",
+            "~~(This module depends on `github.com/go-playground/validator/*@10.x`.)~~>module example.com/web",
             spec -> spec.path("go.mod").markers(web, resolution)
           ),
           text(
             "package main",
-            "~~(Module has dependency: github.com/go-playground/validator/*@10.x)~~>package main",
+            "~~(This module depends on `github.com/go-playground/validator/*@10.x`.)~~>package main",
             spec -> spec.path("main.go").markers(web)
           )
         );
@@ -104,7 +104,7 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("github.com/docker/docker", "20.x", null)),
           text(
             "module example.com/web",
-            "~~(Module has dependency: github.com/docker/docker@20.x)~~>module example.com/web",
+            "~~(This module depends on `github.com/docker/docker@20.x`.)~~>module example.com/web",
             spec -> spec.path("go.mod").markers(web, resolution(emptyList(),
               new Require("github.com/docker/docker", "v20.10.24+incompatible", false)))
           )

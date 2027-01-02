@@ -81,7 +81,8 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 classDecl.getMarkers().findFirst(Semicolon.class).isPresent()) {
                 p.append(';');
             }
-        } else if (statement instanceof Cs.EnumDeclaration) {
+        } else if (statement instanceof Cs.EnumDeclaration || statement instanceof Cs.ExtensionBlockDeclaration) {
+            // `enum E { };` and `extension(int i) { };` have a semicolon after the body
             if (statement.getMarkers().findFirst(Semicolon.class).isPresent()) {
                 p.append(';');
             }
@@ -898,6 +899,16 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, PrintOutputCapture<P> p) {
+        beforeSyntax(positionalPattern, p);
+        visit(positionalPattern.getPattern(), p);
+        visit(positionalPattern.getProperties(), p);
+        visit(positionalPattern.getDesignation(), p);
+        afterSyntax(positionalPattern, p);
+        return positionalPattern;
+    }
+
+    @Override
     public J visitDeconstructionPattern(J.DeconstructionPattern deconstructionPattern, PrintOutputCapture<P> p) {
         beforeSyntax(deconstructionPattern, p);
 
@@ -970,11 +981,15 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
         JLeftPadded<Expression> expressionBody = accessorDeclaration.getPadding().getExpressionBody();
         if (expressionBody != null) {
             // an auto-implemented accessor has an empty body whose prefix is the space before `;`
-            if (!(expressionBody.getElement() instanceof J.Empty)) {
+            if (expressionBody.getElement() instanceof J.Empty) {
+                visit(expressionBody.getElement(), p);
+            } else {
                 visitSpace(expressionBody.getBefore(), p);
                 p.append("=>");
+                visit(expressionBody.getElement(), p);
+                accessorDeclaration.getMarkers().findFirst(SemicolonPrefix.class)
+                        .ifPresent(semicolonPrefix -> visitSpace(semicolonPrefix.getPrefix(), p));
             }
-            visit(expressionBody.getElement(), p);
             p.append(';');
         } else if (accessorDeclaration.getBody() != null) {
             visitBlock(accessorDeclaration.getBody(), p);
@@ -1077,6 +1092,8 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             p.append("class");
         } else if (struct != null) {
             p.append("struct");
+        } else if (classDecl.getMarkers().findFirst(Union.class).isPresent()) {
+            p.append("union");
         } else {
             switch (classDecl.getKind()) {
                 case Interface:
@@ -1109,6 +1126,9 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 visitImplicitTypeParameter(typeParameter, p);
             }
         }
+
+        // a union's case types, the only permits a C# type has
+        visitContainer("(", classDecl.getPadding().getPermits(), ",", ")", p);
 
         for (Statement statement : classDecl.getBody().getStatements()) {
             if (isPrimaryConstructor(statement)) {
@@ -1245,13 +1265,21 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             return;
         }
         if (!printExpressionBody(method, body, p)) {
-            if (body.getMarkers().findFirst(Semicolon.class).isPresent()) {
-                beforeSyntax(body, p);
-                p.append(';');
-                afterSyntax(body, p);
-            } else {
-                visitBlock(body, p);
-            }
+            printBodyOrSemicolon(body, p);
+        }
+    }
+
+    /**
+     * A member's block, or the semicolon of an abstract or extern member, whose body is an empty block
+     * with a {@link Semicolon} and the space before the semicolon as its prefix.
+     */
+    private void printBodyOrSemicolon(J.Block body, PrintOutputCapture<P> p) {
+        if (body.getMarkers().findFirst(Semicolon.class).isPresent()) {
+            beforeSyntax(body, p);
+            p.append(';');
+            afterSyntax(body, p);
+        } else {
+            visitBlock(body, p);
         }
     }
 
@@ -1484,6 +1512,14 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
         beforeSyntax(empty, p);
         afterSyntax(empty, p);
         return empty;
+    }
+
+    @Override
+    public J visitErroneous(J.Erroneous erroneous, PrintOutputCapture<P> p) {
+        beforeSyntax(erroneous, p);
+        p.append(erroneous.getText());
+        afterSyntax(erroneous, p);
+        return erroneous;
     }
 
     @Override
@@ -1986,6 +2022,9 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             case Operator:
                 p.append("operator");
                 break;
+            case Extension:
+                p.append("extension");
+                break;
         }
         afterSyntax(keyword, p);
         return keyword;
@@ -2071,7 +2110,12 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     @Override
     public J visitConstructorConstraint(Cs.ConstructorConstraint constructorConstraint, PrintOutputCapture<P> p) {
         beforeSyntax(constructorConstraint, p);
-        p.append("new()");
+        ConstraintParentheses parentheses = constructorConstraint.getMarkers().findFirst(ConstraintParentheses.class).orElse(null);
+        p.append("new");
+        visitSpace(parentheses == null ? Space.EMPTY : parentheses.getPrefix(), p);
+        p.append('(');
+        visitSpace(parentheses == null ? Space.EMPTY : parentheses.getInside(), p);
+        p.append(')');
         afterSyntax(constructorConstraint, p);
         return constructorConstraint;
     }
@@ -2674,6 +2718,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 p.append(" default");
                 break;
             case Numeric:
+            case Span:
                 visit(lineDirective.getLine(), p);
                 break;
         }
@@ -2837,6 +2882,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     public J visitSlicePattern(Cs.SlicePattern slicePattern, PrintOutputCapture<P> p) {
         beforeSyntax(slicePattern, p);
         p.append("..");
+        visit(slicePattern.getPattern(), p);
         afterSyntax(slicePattern, p);
         return slicePattern;
     }
@@ -3015,6 +3061,23 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, PrintOutputCapture<P> p) {
+        beforeSyntax(extensionBlockDeclaration, p);
+        visit(extensionBlockDeclaration.getAttributeLists(), p);
+        visitModifiers(extensionBlockDeclaration.getModifiers(), p);
+        visit(extensionBlockDeclaration.getExtensionKeyword(), p);
+
+        JContainer<J.TypeParameter> typeParameters = extensionBlockDeclaration.getPadding().getTypeParameters();
+        visitContainer("<", typeParameters, ",", ">", p);
+        printParameterList("(", extensionBlockDeclaration.getPadding().getParameters(), ")", p);
+        printTypeParameterConstraintsInSourceOrder(typeParameters == null ? null : typeParameters.getPadding().getElements(), p);
+        visit(extensionBlockDeclaration.getBody(), p);
+
+        afterSyntax(extensionBlockDeclaration, p);
+        return extensionBlockDeclaration;
+    }
+
+    @Override
     public J visitEventDeclaration(Cs.EventDeclaration eventDeclaration, PrintOutputCapture<P> p) {
         beforeSyntax(eventDeclaration, p);
         visit(eventDeclaration.getAttributeLists(), p);
@@ -3142,12 +3205,45 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             case False:
                 p.append("false");
                 break;
+            case PlusEquals:
+                p.append("+=");
+                break;
+            case MinusEquals:
+                p.append("-=");
+                break;
+            case StarEquals:
+                p.append("*=");
+                break;
+            case DivisionEquals:
+                p.append("/=");
+                break;
+            case PercentEquals:
+                p.append("%=");
+                break;
+            case AmpersandEquals:
+                p.append("&=");
+                break;
+            case BarEquals:
+                p.append("|=");
+                break;
+            case CaretEquals:
+                p.append("^=");
+                break;
+            case LeftShiftEquals:
+                p.append("<<=");
+                break;
+            case RightShiftEquals:
+                p.append(">>=");
+                break;
+            case UnsignedRightShiftEquals:
+                p.append(">>>=");
+                break;
         }
 
         printParameterList("(", operatorDeclaration.getPadding().getParameters(), ")", p);
 
         if (!printExpressionBody(operatorDeclaration, operatorDeclaration.getBody(), p)) {
-            visitBlock(operatorDeclaration.getBody(), p);
+            printBodyOrSemicolon(operatorDeclaration.getBody(), p);
         }
 
         afterSyntax(operatorDeclaration, p);
@@ -3176,7 +3272,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             p.append("=>");
             visit(expressionBody.getElement(), p);
         } else if (conversionOperatorDeclaration.getBody() != null) {
-            visitBlock(conversionOperatorDeclaration.getBody(), p);
+            printBodyOrSemicolon(conversionOperatorDeclaration.getBody(), p);
         }
 
         afterSyntax(conversionOperatorDeclaration, p);

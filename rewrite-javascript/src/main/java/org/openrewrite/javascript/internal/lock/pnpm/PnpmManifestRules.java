@@ -195,6 +195,11 @@ public final class PnpmManifestRules implements ManifestRules {
         return WorkspaceManifest.readWorkspaceManifest(text);
     }
 
+    @Override
+    public boolean mayPruneWorkspaceSettings(String text) {
+        return PruneResolvedLists.mayPrune(text);
+    }
+
     // Main.release, corepack's findProjectSpec asked from the root; a manifest pnpm cannot read is no CannotKnow
     @Override
     public String release(String rootManifest, @Nullable Map<String, @Nullable Object> workspace) {
@@ -231,6 +236,39 @@ public final class PnpmManifestRules implements ManifestRules {
             throw Rejected.rejects(Reason.RESOLUTION_REQUIRED, alias, LockOnlyInstall.PNPM.failure(e).getDetail());
         }
         return new Saved(saved.getBareSpecifier(), saved.getCatalogName());
+    }
+
+    /**
+     * An optional dependency that ignoredOptionalDependencies names, which the install after the add leaves out: from
+     * 11.28.0 pnpm add skips it ({@link PnpmRelease#skipsAnAddTheReadPackageHooksRemove}); before, it writes it into
+     * package.json and the lock both, which an install over the edited manifest does not.
+     */
+    @Override
+    public @Nullable String declinedAdd(String alias, String field, @Nullable Map<String, @Nullable Object> workspace,
+                                        @Nullable String release) {
+        Object ignored = workspace == null ? null : workspace.get("ignoredOptionalDependencies");
+        if (!"optionalDependencies".equals(field) || !(ignored instanceof List) || ((List<?>) ignored).isEmpty()) {
+            return null;
+        }
+        List<String> patterns = new ArrayList<>();
+        for (Object pattern : (List<?>) ignored) {
+            patterns.add(EcmaScript.string(pattern));
+        }
+        PnpmRelease installs;
+        try {
+            installs = release != null && !release.isEmpty() && PnpmReleases.isProven(release) ?
+                    PnpmReleases.installs(release) : null;
+        } catch (CannotKnow e) {
+            installs = null;
+        }
+        if (!Matcher.createMatcher(patterns, installs == null ? PnpmRelease.PORTED : installs).test(alias)) {
+            return null;
+        }
+        boolean skips = installs != null && installs.skipsAnAddTheReadPackageHooksRemove();
+        return skips ? "pnpm skips \"" + alias + "\": a package extension, readPackage hook, or override removes it " +
+                       "from the manifest, so it cannot be declared" :
+                "pnpm add writes " + alias + " into the lock, which ignoredOptionalDependencies leaves out of an " +
+                "install over the edited manifest";
     }
 
     @Override

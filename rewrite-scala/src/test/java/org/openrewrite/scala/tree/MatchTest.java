@@ -17,10 +17,13 @@ package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.scala.ScalaIsoVisitor;
 import org.openrewrite.scala.tree.S;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -95,6 +98,41 @@ class MatchTest implements RewriteTest {
               }
             }
             """
+          )
+        );
+    }
+
+    @Test
+    void bindingOfRemainingElementsNamesSplatOfWildcard() {
+        List<S.Binding> bindings = new ArrayList<>();
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def handle(x: List[String]): Seq[String] = x match {
+                case List("a", rest @ _*) => rest
+                case List("b", `type`@_*) => `type`
+                case List("c", all /* @ */ @ /* _* */ _ *) => all
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                new ScalaIsoVisitor<Integer>() {
+                    @Override
+                    public J visitBinding(S.Binding b, Integer p) {
+                        bindings.add(b);
+                        return super.visitBinding(b, p);
+                    }
+                }.visit(cu, 0);
+
+                assertThat(bindings).extracting(b -> b.getName().getSimpleName()).containsExactly("rest", "type", "all");
+                assertThat(bindings).allSatisfy(b -> {
+                    assertThat(TypeUtils.isAssignableTo("scala.collection.immutable.Seq", b.getName().getType())).isTrue();
+                    assertThat(b.getName().getFieldType()).isNotNull();
+                    assertThat(b.getPattern()).isInstanceOfSatisfying(S.SplatExpression.class, splat ->
+                      assertThat(splat.getExpression()).isInstanceOf(S.Wildcard.class));
+                });
+            })
           )
         );
     }

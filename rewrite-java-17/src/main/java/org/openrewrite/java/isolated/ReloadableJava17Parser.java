@@ -248,9 +248,13 @@ public class ReloadableJava17Parser implements JavaParser {
             for (int i = 0; i < inputFileObjects.size(); i++) {
                 cus.put(inputFileObjects.get(i).getInput(), jcCompilationUnits.get(i));
             }
+            // `module-info.java` is never parsed, so a module declaration here is in a misnamed file. Entering it
+            // would place every other source in that module, where types on the classpath are not visible.
+            com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> enteredUnits = com.sun.tools.javac.util.List.from(
+                    jcCompilationUnits.stream().filter(cu -> cu.getModuleDecl() == null).toList());
             try {
-                initModules(cus.values());
-                enterAll(cus.values());
+                initModules(enteredUnits);
+                enterAll(enteredUnits);
 
                 // For some reason this is necessary in JDK 9+, where the internal block counter that
                 // annotationsBlocked() tests against remains >0 after attribution.
@@ -259,7 +263,7 @@ public class ReloadableJava17Parser implements JavaParser {
                     annotate.unblockAnnotations(); // also flushes once unblocked
                 }
                 if (!annotationProcessors.isEmpty()) {
-                    compiler.processAnnotations(jcCompilationUnits, emptyList());
+                    compiler.processAnnotations(enteredUnits, emptyList());
                 }
             } catch (Throwable t) {
                 handleParsingException(ctx, t);

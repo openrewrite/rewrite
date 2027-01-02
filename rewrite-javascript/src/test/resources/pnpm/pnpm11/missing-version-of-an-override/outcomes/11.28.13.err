@@ -1,0 +1,9 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 14ms)
+[ERR_PNPM_NO_MATCHING_VERSION] No matching version found for foo@1.9.9 while fetching it from http://localhost:5438/
+
+This error happened while installing a direct dependency of /project
+
+The latest release of foo is "2.0.0".
+
+If you need the full list of all 3 published versions run "pnpm view foo versions".

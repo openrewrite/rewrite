@@ -17,12 +17,14 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.json;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.obj;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.sortedJson;
@@ -201,5 +203,55 @@ class PickPackageFromMetaTest {
           .isEqualTo(sortedJson("{'dist-tags':{'latest':'2.9.9'},'name':'dist-tag-date','time':{" +
                                 "'2.9.9':'2020-03-01T00:00:00.000Z','3.0.0':'2020-05-01T00:00:00.000Z'}," +
                                 "'versions':{" + version("2.9.9", "") + "}}"));
+    }
+
+    private static @Nullable Object latest(String versions, String release) {
+        return ((Map<?, ?>) PickPackageFromMeta.filterPkgMetadataByPublishDate(obj(
+          "{'name':'latest-fallback','versions':{" + versions + "},'dist-tags':{'latest':'3.0.1'},'time':{" +
+          "'3.0.0':'2026-07-01T00:00:00.000Z','3.0.1':'2026-07-15T12:00:00.000Z','4.0.0':'2025-10-10T00:00:00.000Z'}}"),
+          Instant.parse("2026-07-15T00:00:00.000Z"), null, PnpmRelease.of(release)).get("dist-tags")).get("latest");
+    }
+
+    @Test
+    void latestFallbackDoesNotExceedTheOriginalDistTagTarget() {
+        String all = version("3.0.0", "") + "," + version("3.0.1", "") + "," + version("4.0.0", "");
+        String withoutSafeFallback = version("3.0.1", "") + "," + version("4.0.0", "");
+        assertThat(latest(all, "11.19.0")).isEqualTo("3.0.0");
+        assertThat(latest(withoutSafeFallback, "11.19.0")).isNull();
+        assertThat(latest(all, "11.18.0")).isEqualTo("4.0.0");
+        assertThat(latest(withoutSafeFallback, "11.18.0")).isEqualTo("4.0.0");
+    }
+
+    @Test
+    void aRevisionSelectorIsBuildMetadataBefore11250() {
+        // when
+        PickPackageFromMeta.RegistryPackageSpec spec = PickPackageFromMeta.parseBareSpecifier("1.0.0+r2", "foo",
+          "latest", REGISTRY, PnpmRelease.of("11.24.0"));
+
+        // then
+        assertThat(spec).isNotNull();
+        assertThat(spec.getType()).isEqualTo("version");
+        assertThat(spec.getFetchSpec()).isEqualTo("1.0.0");
+    }
+
+    @Test
+    void aRevisionSelectorPicksARegistryRevisionFrom11250() {
+        // when
+        Throwable thrown = catchThrowable(() -> PickPackageFromMeta.parseBareSpecifier("1.0.0+r2", "foo", "latest",
+          REGISTRY, PnpmRelease.of("11.25.0")));
+
+        // then
+        assertThat(thrown).isInstanceOf(CannotKnow.class).hasMessageContaining("1.0.0+r2");
+    }
+
+    @Test
+    void otherBuildMetadataIsNoRevisionSelector() {
+        // when
+        PickPackageFromMeta.RegistryPackageSpec spec = PickPackageFromMeta.parseBareSpecifier("1.0.0+r2.1", "foo",
+          "latest", REGISTRY, PnpmRelease.of("11.25.0"));
+
+        // then
+        assertThat(spec).isNotNull();
+        assertThat(spec.getFetchSpec()).isEqualTo("1.0.0");
     }
 }

@@ -23,12 +23,14 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ChangeDependencyExtensionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
     }
 
@@ -278,7 +280,7 @@ class ChangeDependencyExtensionTest implements RewriteTest {
     @Test
     void worksWithDependencyDefinedInBuildScript() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "war", "")),
+          spec -> spec.recipe(new ChangeDependencyExtension("org.openrewrite", "*", "pom", "")),
           buildGradle(
             """
               buildscript {
@@ -296,7 +298,7 @@ class ChangeDependencyExtensionTest implements RewriteTest {
                       gradlePluginPortal()
                   }
                   dependencies {
-                      classpath 'org.openrewrite:rewrite-gradle:latest.integration@war'
+                      classpath 'org.openrewrite:rewrite-gradle:latest.integration@pom'
                   }
               }
               """

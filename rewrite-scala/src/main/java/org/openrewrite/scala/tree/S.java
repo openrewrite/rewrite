@@ -24,14 +24,12 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.internal.TypesInUse;
 import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.java.service.ImportService;
-import org.openrewrite.java.service.ScopeService;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.scala.ScalaPrinter;
 import org.openrewrite.scala.ScalaVisitor;
 import org.openrewrite.scala.service.ScalaAutoFormatService;
 import org.openrewrite.scala.service.ScalaImportService;
-import org.openrewrite.scala.service.ScalaScopeService;
 
 import java.lang.ref.SoftReference;
 import java.lang.ref.WeakReference;
@@ -276,10 +274,6 @@ public interface S extends J {
                     serviceClass = service;
                 } else if (ImportService.class.getName().equals(serviceName)) {
                     serviceClass = (Class<S>) service.getClassLoader().loadClass(ScalaImportService.class.getName());
-                } else if (ScalaScopeService.class.getName().equals(serviceName)) {
-                    serviceClass = service;
-                } else if (ScopeService.class.getName().equals(serviceName)) {
-                    serviceClass = (Class<S>) service.getClassLoader().loadClass(ScalaScopeService.class.getName());
                 } else {
                     return JavaSourceFile.super.service(service);
                 }
@@ -496,7 +490,7 @@ public interface S extends J {
         Markers markers;
 
         JContainer<Expression> elements;
-        
+
         public static TuplePattern build(UUID id, Space prefix, Markers markers, JContainer<Expression> elements, JavaType type) {
             return new TuplePattern(null, id, prefix, markers, elements, type);
         }
@@ -735,6 +729,111 @@ public interface S extends J {
             public UnionType withTypes(JContainer<Expression> types) {
                 return t.types == types ? t :
                         new UnionType(null, t.id, t.prefix, t.markers, types, t.type);
+            }
+        }
+    }
+
+    /**
+     * A type wildcard with both a lower and an upper bound, {@code List[_ >: L <: H]} or
+     * {@code List[? >: L <: H]}. {@link J.Wildcard} holds a single bound, so it covers {@code _},
+     * {@code _ <: H} and {@code _ >: L}, and only this form needs its own type. Like {@code J.Wildcard},
+     * it carries {@link org.openrewrite.scala.marker.UnderscoreWildcard} when spelled with {@code _}.
+     * Each bound's {@code before} space is the whitespace before its {@code >:} or {@code <:}.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class DoubleBoundedWildcard implements S, TypeTree, Expression {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        JLeftPadded<TypeTree> lowerBound;
+
+        JLeftPadded<TypeTree> upperBound;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public static DoubleBoundedWildcard build(UUID id, Space prefix, Markers markers,
+                                                  JLeftPadded<TypeTree> lowerBound, JLeftPadded<TypeTree> upperBound,
+                                                  @Nullable JavaType type) {
+            return new DoubleBoundedWildcard(null, id, prefix, markers, lowerBound, upperBound, type);
+        }
+
+        public TypeTree getLowerBound() {
+            return lowerBound.getElement();
+        }
+
+        public DoubleBoundedWildcard withLowerBound(TypeTree lowerBound) {
+            return getPadding().withLowerBound(this.lowerBound.withElement(lowerBound));
+        }
+
+        public TypeTree getUpperBound() {
+            return upperBound.getElement();
+        }
+
+        public DoubleBoundedWildcard withUpperBound(TypeTree upperBound) {
+            return getPadding().withUpperBound(this.upperBound.withElement(upperBound));
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitDoubleBoundedWildcard(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final DoubleBoundedWildcard t;
+
+            public JLeftPadded<TypeTree> getLowerBound() {
+                return t.lowerBound;
+            }
+
+            public DoubleBoundedWildcard withLowerBound(JLeftPadded<TypeTree> lowerBound) {
+                return t.lowerBound == lowerBound ? t :
+                        new DoubleBoundedWildcard(null, t.id, t.prefix, t.markers, lowerBound, t.upperBound, t.type);
+            }
+
+            public JLeftPadded<TypeTree> getUpperBound() {
+                return t.upperBound;
+            }
+
+            public DoubleBoundedWildcard withUpperBound(JLeftPadded<TypeTree> upperBound) {
+                return t.upperBound == upperBound ? t :
+                        new DoubleBoundedWildcard(null, t.id, t.prefix, t.markers, t.lowerBound, upperBound, t.type);
             }
         }
     }
@@ -1007,18 +1106,196 @@ public interface S extends J {
     }
 
     /**
-     * Represents a Scala type alias or abstract type member.
+     * A Scala type alias, abstract type member or opaque type.
      * <p>
      * Examples:
      * <ul>
      *   <li>{@code type Pair[A] = (A, A)}</li>
-     *   <li>{@code type Id[A] = A}</li>
-     *   <li>{@code type Inner} (abstract type)</li>
+     *   <li>{@code opaque type Id = Long}</li>
+     *   <li>{@code type Inner} (abstract type member)</li>
+     *   <li>{@code type T >: Null <: AnyRef} (bounded abstract type member)</li>
+     *   <li>{@code type Elem[X] <: AnyRef = X match { ... }} (bounded match type)</li>
      * </ul>
+     * The {@code type} keyword is the last of the {@link #getModifiers() modifiers}.
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    final class TypeAlias implements S, Statement {
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class TypeAlias implements S, Statement, TypedTree {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        @With @Getter
+        List<J.Annotation> leadingAnnotations;
+
+        @With @Getter
+        List<J.Modifier> modifiers;
+
+        @With @Getter
+        J.Identifier name;
+
+        /**
+         * The container's before-space precedes {@code [}.
+         */
+        @Nullable
+        JContainer<J.TypeParameter> typeParameters;
+
+        /**
+         * The padding's before-space precedes {@code >:}.
+         */
+        @Nullable
+        JLeftPadded<TypeTree> lowerBound;
+
+        /**
+         * The padding's before-space precedes {@code <:}.
+         */
+        @Nullable
+        JLeftPadded<TypeTree> upperBound;
+
+        /**
+         * The aliased type. The padding's before-space precedes {@code =}.
+         */
+        @Nullable
+        JLeftPadded<TypeTree> initializer;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public static TypeAlias build(UUID id, Space prefix, Markers markers, List<J.Annotation> leadingAnnotations,
+                                      List<J.Modifier> modifiers, J.Identifier name,
+                                      @Nullable JContainer<J.TypeParameter> typeParameters,
+                                      @Nullable JLeftPadded<TypeTree> lowerBound,
+                                      @Nullable JLeftPadded<TypeTree> upperBound,
+                                      @Nullable JLeftPadded<TypeTree> initializer,
+                                      @Nullable JavaType type) {
+            return new TypeAlias(null, id, prefix, markers, leadingAnnotations, modifiers, name,
+                    typeParameters, lowerBound, upperBound, initializer, type);
+        }
+
+        public @Nullable List<J.TypeParameter> getTypeParameters() {
+            return typeParameters == null ? null : typeParameters.getElements();
+        }
+
+        public TypeAlias withTypeParameters(@Nullable List<J.TypeParameter> typeParameters) {
+            return getPadding().withTypeParameters(JContainer.withElementsNullable(this.typeParameters, typeParameters));
+        }
+
+        public @Nullable TypeTree getLowerBound() {
+            return lowerBound == null ? null : lowerBound.getElement();
+        }
+
+        public TypeAlias withLowerBound(@Nullable TypeTree lowerBound) {
+            return getPadding().withLowerBound(JLeftPadded.withElement(this.lowerBound, lowerBound));
+        }
+
+        public @Nullable TypeTree getUpperBound() {
+            return upperBound == null ? null : upperBound.getElement();
+        }
+
+        public TypeAlias withUpperBound(@Nullable TypeTree upperBound) {
+            return getPadding().withUpperBound(JLeftPadded.withElement(this.upperBound, upperBound));
+        }
+
+        public @Nullable TypeTree getInitializer() {
+            return initializer == null ? null : initializer.getElement();
+        }
+
+        public TypeAlias withInitializer(@Nullable TypeTree initializer) {
+            return getPadding().withInitializer(JLeftPadded.withElement(this.initializer, initializer));
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitTypeAlias(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Statement getCoordinates() {
+            return new CoordinateBuilder.Statement(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final TypeAlias t;
+
+            public @Nullable JContainer<J.TypeParameter> getTypeParameters() {
+                return t.typeParameters;
+            }
+
+            public TypeAlias withTypeParameters(@Nullable JContainer<J.TypeParameter> typeParameters) {
+                return t.typeParameters == typeParameters ? t : new TypeAlias(null, t.id, t.prefix, t.markers,
+                        t.leadingAnnotations, t.modifiers, t.name, typeParameters, t.lowerBound, t.upperBound, t.initializer, t.type);
+            }
+
+            public @Nullable JLeftPadded<TypeTree> getLowerBound() {
+                return t.lowerBound;
+            }
+
+            public TypeAlias withLowerBound(@Nullable JLeftPadded<TypeTree> lowerBound) {
+                return t.lowerBound == lowerBound ? t : new TypeAlias(null, t.id, t.prefix, t.markers,
+                        t.leadingAnnotations, t.modifiers, t.name, t.typeParameters, lowerBound, t.upperBound, t.initializer, t.type);
+            }
+
+            public @Nullable JLeftPadded<TypeTree> getUpperBound() {
+                return t.upperBound;
+            }
+
+            public TypeAlias withUpperBound(@Nullable JLeftPadded<TypeTree> upperBound) {
+                return t.upperBound == upperBound ? t : new TypeAlias(null, t.id, t.prefix, t.markers,
+                        t.leadingAnnotations, t.modifiers, t.name, t.typeParameters, t.lowerBound, upperBound, t.initializer, t.type);
+            }
+
+            public @Nullable JLeftPadded<TypeTree> getInitializer() {
+                return t.initializer;
+            }
+
+            public TypeAlias withInitializer(@Nullable JLeftPadded<TypeTree> initializer) {
+                return t.initializer == initializer ? t : new TypeAlias(null, t.id, t.prefix, t.markers,
+                        t.leadingAnnotations, t.modifiers, t.name, t.typeParameters, t.lowerBound, t.upperBound, initializer, t.type);
+            }
+        }
+    }
+
+    /**
+     * A Scala 3 type lambda such as {@code [X] =>> List[X]}.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class TypeLambda implements S, TypeTree, Expression {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
 
         @With @Getter @EqualsAndHashCode.Include
         UUID id;
@@ -1030,28 +1307,177 @@ public interface S extends J {
         Markers markers;
 
         /**
-         * The original source text of the type alias declaration.
-         * Type aliases have rich internal structure (type params, bounds, RHS)
-         * that will be modeled with proper sub-fields in the future.
+         * The container's before-space precedes {@code [}.
          */
-        @With @Getter
-        String text;
+        JContainer<J.TypeParameter> typeParameters;
 
-        public TypeAlias(UUID id, Space prefix, Markers markers, String text) {
-            this.id = id;
-            this.prefix = prefix;
-            this.markers = markers;
-            this.text = text;
+        /**
+         * The padding's before-space precedes {@code =>>}.
+         */
+        JLeftPadded<TypeTree> body;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public static TypeLambda build(UUID id, Space prefix, Markers markers, JContainer<J.TypeParameter> typeParameters,
+                                       JLeftPadded<TypeTree> body, @Nullable JavaType type) {
+            return new TypeLambda(null, id, prefix, markers, typeParameters, body, type);
+        }
+
+        public List<J.TypeParameter> getTypeParameters() {
+            return typeParameters.getElements();
+        }
+
+        public TypeLambda withTypeParameters(List<J.TypeParameter> typeParameters) {
+            return getPadding().withTypeParameters(JContainer.withElements(this.typeParameters, typeParameters));
+        }
+
+        public TypeTree getBody() {
+            return body.getElement();
+        }
+
+        public TypeLambda withBody(TypeTree body) {
+            return getPadding().withBody(JLeftPadded.withElement(this.body, body));
         }
 
         @Override
         public <P> J acceptScala(ScalaVisitor<P> v, P p) {
-            return v.visitTypeAlias(this, p);
+            return v.visitTypeLambda(this, p);
         }
 
         @Override
-        public CoordinateBuilder.Statement getCoordinates() {
-            return new CoordinateBuilder.Statement(this);
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final TypeLambda t;
+
+            public JContainer<J.TypeParameter> getTypeParameters() {
+                return t.typeParameters;
+            }
+
+            public TypeLambda withTypeParameters(JContainer<J.TypeParameter> typeParameters) {
+                return t.typeParameters == typeParameters ? t :
+                        new TypeLambda(null, t.id, t.prefix, t.markers, typeParameters, t.body, t.type);
+            }
+
+            public JLeftPadded<TypeTree> getBody() {
+                return t.body;
+            }
+
+            public TypeLambda withBody(JLeftPadded<TypeTree> body) {
+                return t.body == body ? t :
+                        new TypeLambda(null, t.id, t.prefix, t.markers, t.typeParameters, body, t.type);
+            }
+        }
+    }
+
+    /**
+     * A Scala 3 match type such as {@code X match { case List[t] => t; case _ => X }}. Each case is a
+     * {@link J.Case} whose label is the type pattern and whose body is the resulting type.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class MatchType implements S, TypeTree, Expression {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        /**
+         * The padding's after-space precedes {@code match}.
+         */
+        JRightPadded<TypeTree> selector;
+
+        /**
+         * The block's prefix precedes the opening brace, or the first case of a braceless match type.
+         */
+        @With @Getter
+        J.Block cases;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public static MatchType build(UUID id, Space prefix, Markers markers, JRightPadded<TypeTree> selector,
+                                      J.Block cases, @Nullable JavaType type) {
+            return new MatchType(null, id, prefix, markers, selector, cases, type);
+        }
+
+        public TypeTree getSelector() {
+            return selector.getElement();
+        }
+
+        public MatchType withSelector(TypeTree selector) {
+            return getPadding().withSelector(JRightPadded.withElement(this.selector, selector));
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitMatchType(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final MatchType t;
+
+            public JRightPadded<TypeTree> getSelector() {
+                return t.selector;
+            }
+
+            public MatchType withSelector(JRightPadded<TypeTree> selector) {
+                return t.selector == selector ? t :
+                        new MatchType(null, t.id, t.prefix, t.markers, selector, t.cases, t.type);
+            }
         }
     }
 
@@ -2517,23 +2943,11 @@ public interface S extends J {
     }
 
     /**
-     * Represents a Scala 3 inline/macro expression: {@code ${expr}} (splice) or
-     * {@code '{expr}} / {@code 'expr} (quote).
+     * A reference to the implementation of a Scala 2 macro: {@code macro impl}.
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     final class Macro implements S, Expression {
-
-        public enum Kind {
-            /** {@code ${expr}} */
-            Splice,
-            /** {@code '{expr}} */
-            QuoteBlock,
-            /** {@code 'name} (single-token quote) */
-            QuoteIdent,
-            /** Scala 2 macro implementation reference: {@code macro impl} */
-            Scala2Macro
-        }
 
         @With @Getter @EqualsAndHashCode.Include
         UUID id;
@@ -2545,21 +2959,17 @@ public interface S extends J {
         Markers markers;
 
         @With @Getter
-        Kind kind;
-
-        @With @Getter
         Expression expression;
 
         @With @Getter
         @Nullable
         JavaType type;
 
-        public Macro(UUID id, Space prefix, Markers markers, Kind kind, Expression expression,
+        public Macro(UUID id, Space prefix, Markers markers, Expression expression,
                      @Nullable JavaType type) {
             this.id = id;
             this.prefix = prefix;
             this.markers = markers;
-            this.kind = kind;
             this.expression = expression;
             this.type = type;
         }
@@ -2567,6 +2977,197 @@ public interface S extends J {
         @Override
         public <P> J acceptScala(ScalaVisitor<P> v, P p) {
             return v.visitMacro(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+    }
+
+    /**
+     * Quoted code, {@code '{ a + 1 }} or {@code 'a}, or a quoted type, {@code '[Int]}. As an expression it is a value
+     * that represents the code or type. As a pattern it matches such a value.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    final class Quote implements S, Expression {
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        /**
+         * A {@link J.Block} for code in braces, a {@link Type} for a type in brackets, an identifier, or the literal
+         * {@code true}, {@code false} or {@code null}. Any other tree prints in braces.
+         */
+        @With @Getter
+        J body;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public Quote(UUID id, Space prefix, Markers markers, J body, @Nullable JavaType type) {
+            this.id = id;
+            this.prefix = prefix;
+            this.markers = markers;
+            this.body = body;
+            this.type = type;
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitQuote(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+
+        /**
+         * The brackets of a quoted type with what is in them, such as {@code [List[t]]}.
+         */
+        @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+        @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+        @RequiredArgsConstructor
+        @AllArgsConstructor(access = AccessLevel.PRIVATE)
+        public static final class Type implements S {
+
+            @Nullable
+            @NonFinal
+            transient WeakReference<Padding> padding;
+
+            @With @Getter @EqualsAndHashCode.Include
+            UUID id;
+
+            @With @Getter
+            Space prefix;
+
+            @With @Getter
+            Markers markers;
+
+            /**
+             * The type variables defined ahead of the type, as in {@code [type t <: Int; List[t]]}.
+             */
+            List<JRightPadded<Statement>> definitions;
+
+            JRightPadded<Expression> typeExpression;
+
+            public static Type build(UUID id, Space prefix, Markers markers, List<JRightPadded<Statement>> definitions,
+                                     JRightPadded<Expression> typeExpression) {
+                return new Type(null, id, prefix, markers, definitions, typeExpression);
+            }
+
+            public List<Statement> getDefinitions() {
+                return JRightPadded.getElements(definitions);
+            }
+
+            public Type withDefinitions(List<Statement> definitions) {
+                return getPadding().withDefinitions(JRightPadded.withElements(this.definitions, definitions));
+            }
+
+            public Expression getTypeExpression() {
+                return typeExpression.getElement();
+            }
+
+            public Type withTypeExpression(Expression typeExpression) {
+                return getPadding().withTypeExpression(this.typeExpression.withElement(typeExpression));
+            }
+
+            @Override
+            public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+                return v.visitQuoteType(this, p);
+            }
+
+            public Padding getPadding() {
+                Padding p;
+                if (this.padding == null) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                } else {
+                    p = this.padding.get();
+                    if (p == null || p.t != this) {
+                        p = new Padding(this);
+                        this.padding = new WeakReference<>(p);
+                    }
+                }
+                return p;
+            }
+
+            @RequiredArgsConstructor
+            public static class Padding {
+                private final Type t;
+
+                public List<JRightPadded<Statement>> getDefinitions() {
+                    return t.definitions;
+                }
+
+                public Type withDefinitions(List<JRightPadded<Statement>> definitions) {
+                    return t.definitions == definitions ? t :
+                            new Type(null, t.id, t.prefix, t.markers, definitions, t.typeExpression);
+                }
+
+                public JRightPadded<Expression> getTypeExpression() {
+                    return t.typeExpression;
+                }
+
+                public Type withTypeExpression(JRightPadded<Expression> typeExpression) {
+                    return t.typeExpression == typeExpression ? t :
+                            new Type(null, t.id, t.prefix, t.markers, t.definitions, typeExpression);
+                }
+            }
+        }
+    }
+
+    /**
+     * An expression whose value is code that is inserted into the code around it: {@code ${ f(a) }} or {@code $a}.
+     * In a quoted pattern it holds a pattern for the code at that place.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    final class Splice implements S, Expression {
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        /**
+         * A {@link J.Block} for what stands in braces, an identifier, or a {@link Wildcard} for the pattern
+         * {@code $_}. Any other tree prints in braces.
+         */
+        @With @Getter
+        J body;
+
+        /**
+         * The type of the inserted code, so {@code Int} for a body of type {@code Expr[Int]}.
+         */
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public Splice(UUID id, Space prefix, Markers markers, J body, @Nullable JavaType type) {
+            this.id = id;
+            this.prefix = prefix;
+            this.markers = markers;
+            this.body = body;
+            this.type = type;
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitSplice(this, p);
         }
 
         @Override
@@ -3142,12 +3743,14 @@ public interface S extends J {
      * (extractors like {@code NonFatal(e)}, alternatives like {@code _: A | _: B}, and
      * at-bindings like {@code e @ (_: C)}). The handler is therefore modelled as a
      * {@link J.Block} of {@link J.Case}, exactly like a {@code match} block, so those rich
-     * patterns are preserved instead of being crammed into an identifier name.
+     * patterns are preserved instead of being crammed into an identifier name. A handler that is
+     * an expression is the only statement of that block.
      * <p>
      * Examples:
      * <pre>{@code
      * try { risky() } catch { case NonFatal(e) => log(e) } finally { cleanup() }
      * try risky() catch case _: IOException => recover()   // Scala 3 brace-less
+     * try risky() catch handler
      * }</pre>
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
@@ -3174,9 +3777,9 @@ public interface S extends J {
 
         /**
          * The catch handler. The padding's before-space is the space before the
-         * {@code catch} keyword; the element is a {@link J.Block} of {@link J.Case} whose
-         * prefix is the space before the opening {@code {} (empty for the brace-less form,
-         * flagged by an {@code OmitBraces} marker on the block).
+         * {@code catch} keyword; the element is a {@link J.Block} of {@link J.Case}, or of the
+         * handler expression, whose prefix is the space before the opening {@code {} (empty for
+         * the brace-less form, flagged by an {@code OmitBraces} marker on the block).
          */
         @Nullable
         JLeftPadded<J.Block> catches;

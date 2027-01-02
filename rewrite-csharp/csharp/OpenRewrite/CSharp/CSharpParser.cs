@@ -30,17 +30,62 @@ public class CSharpParser
 
     public CompilationUnit Parse(string source, string sourcePath = "source.cs",
         SemanticModel? semanticModel = null, bool charsetBomMarked = false,
-        Dictionary<ISymbol, JavaType>? typeCache = null)
-    {
-        _charsetBomMarked = charsetBomMarked;
-        var symbols = PreprocessorSourceTransformer.ExtractSymbols(source);
-        if (symbols.Count == 0)
-            return ParseSingle(source, sourcePath, semanticModel, typeCache);
+        Dictionary<ISymbol, JavaType>? typeCache = null) =>
+        Parse(source, sourcePath, semanticModel, charsetBomMarked, typeCache, null);
 
-        var cu = ParseMulti(source, sourcePath, semanticModel, symbols, typeCache);
+    /// <summary>
+    /// Parses an edited print of <paramref name="original"/>, without type attribution. The branches of its
+    /// <c>#if</c> directives come in the order they have in <paramref name="original"/>.
+    /// </summary>
+    internal CompilationUnit Reparse(string source, CompilationUnit original) =>
+        Parse(source, original.SourcePath, null, false, null, FirstBranchSymbols(original));
+
+    private static IList<string>? FirstBranchSymbols(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective { Branches: [var first, ..] } }]
+            ? first.Element.Markers.FindFirst<ConditionalBranchMarker>()?.DefinedSymbols
+            : null;
+
+    private CompilationUnit Parse(string source, string sourcePath, SemanticModel? semanticModel,
+        bool charsetBomMarked, Dictionary<ISymbol, JavaType>? typeCache, IList<string>? firstBranchSymbols)
+    {
+        // The copies of it made below map their types as the project's own
+        var project = semanticModel?.Compilation;
+        if (source.StartsWith('\uFEFF'))
+        {
+            source = source[1..];
+            charsetBomMarked = true;
+            semanticModel = WithoutByteOrderMark(semanticModel);
+        }
+        _charsetBomMarked = charsetBomMarked;
+        var masked = source;
+        char? mask = null;
+        if (PreprocessorSourceTransformer.GetDirectivePositions(source).Count > 0)
+        {
+            masked = PreprocessorSourceTransformer.MaskHashesInText(source,
+                semanticModel?.SyntaxTree ?? CSharpSyntaxTree.ParseText(source), out mask);
+        }
+        var symbols = PreprocessorSourceTransformer.ExtractSymbols(masked);
+        var directiveLines = PreprocessorSourceTransformer.GetDirectivePositions(masked);
+        if (symbols.Count == 0 && directiveLines.All(d => d.Kind != PreprocessorDirectiveKind.If))
+            return ParseSingle(source, sourcePath, semanticModel, typeCache, projectCompilation: project);
+
+        var cu = ParseMulti(masked, mask, sourcePath, semanticModel, symbols, directiveLines, typeCache, project,
+            firstBranchSymbols);
         return cu.WithMarkers(cu.Markers.Add(new CSharpLanguageVersion(Tree.RandomId(),
             ((CSharpParseOptions?)semanticModel?.SyntaxTree.Options ?? CSharpParseOptions.Default)
             .LanguageVersion.ToDisplayString())));
+    }
+
+    private static SemanticModel? WithoutByteOrderMark(SemanticModel? semanticModel)
+    {
+        if (semanticModel == null)
+            return null;
+        var tree = semanticModel.SyntaxTree;
+        var text = tree.GetText();
+        if (text.Length == 0 || text[0] != '\uFEFF')
+            return semanticModel;
+        var stripped = tree.WithChangedText(text.Replace(0, 1, ""));
+        return semanticModel.Compilation.ReplaceSyntaxTree(tree, stripped).GetSemanticModel(stripped);
     }
 
     /// <summary>
@@ -104,7 +149,8 @@ public class CSharpParser
                 var compilation = semanticModel.Compilation.ReplaceSyntaxTree(
                     semanticModel.SyntaxTree, syntaxTree);
                 var newSemanticModel = compilation.GetSemanticModel(syntaxTree);
-                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache);
+                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache,
+                    projectCompilation: semanticModel.Compilation);
             }
             else
             {
@@ -143,12 +189,13 @@ public class CSharpParser
     }
 
     private CompilationUnit ParseSingle(string source, string sourcePath, SemanticModel? semanticModel,
-        Dictionary<ISymbol, JavaType>? typeCache = null, CSharpParseOptions? parseOptions = null)
+        Dictionary<ISymbol, JavaType>? typeCache = null, CSharpParseOptions? parseOptions = null,
+        Compilation? projectCompilation = null)
     {
         if (semanticModel != null)
         {
             var root = semanticModel.SyntaxTree.GetCompilationUnitRoot();
-            var visitor = new CSharpParserVisitor(source, semanticModel, _charsetBomMarked, typeCache);
+            var visitor = new CSharpParserVisitor(source, semanticModel, _charsetBomMarked, typeCache, projectCompilation);
             var cu = visitor.VisitCompilationUnit(root);
             // Override source path since the semantic model's tree has the absolute path
             // from MSBuildWorkspace, but we want the relative path
@@ -165,12 +212,11 @@ public class CSharpParser
         }
     }
 
-    private CompilationUnit ParseMulti(string source, string sourcePath,
-        SemanticModel? semanticModel, HashSet<string> symbols,
-        Dictionary<ISymbol, JavaType>? typeCache = null)
+    private CompilationUnit ParseMulti(string source, char? mask, string sourcePath,
+        SemanticModel? semanticModel, HashSet<string> symbols, List<DirectiveLine> directiveLines,
+        Dictionary<ISymbol, JavaType>? typeCache = null, Compilation? projectCompilation = null,
+        IList<string>? firstBranchSymbols = null)
     {
-        var directiveLines = PreprocessorSourceTransformer.GetDirectivePositions(source);
-
         // Build mapping from line number to directive index for ghost comment emission
         var directiveLineToIndex = new Dictionary<int, int>();
         for (int idx = 0; idx < directiveLines.Count; idx++)
@@ -178,6 +224,18 @@ public class CSharpParser
 
         var permutations = PreprocessorSourceTransformer.GenerateUniquePermutations(
             source, symbols, directiveLineToIndex);
+        // The semantic model's tree was parsed with the symbols the build defines, so the branches it
+        // compiles come first: the first branch is the one attributed, as the build compiles it.
+        if (semanticModel?.SyntaxTree.Options is CSharpParseOptions buildOptions)
+        {
+            PreprocessorSourceTransformer.PutBuildPermutationFirst(source, buildOptions.PreprocessorSymbolNames,
+                symbols, directiveLineToIndex, permutations);
+        }
+        else if (firstBranchSymbols != null)
+        {
+            PreprocessorSourceTransformer.PutPermutationFirst(source, firstBranchSymbols, symbols,
+                directiveLineToIndex, permutations);
+        }
         PreprocessorSourceTransformer.ComputeActiveBranchIndices(directiveLines, permutations);
 
         var branches = new List<JRightPadded<CompilationUnit>>();
@@ -186,6 +244,8 @@ public class CSharpParser
         for (int i = 0; i < permutations.Count; i++)
         {
             var (cleanSource, definedSymbols) = permutations[i];
+            if (mask != null)
+                cleanSource = cleanSource.Replace(mask.Value, '#');
             bool isPrimary = i == 0;
 
             CompilationUnit cu;
@@ -195,7 +255,8 @@ public class CSharpParser
                 var compilation = semanticModel.Compilation.ReplaceSyntaxTree(
                     semanticModel.SyntaxTree, syntaxTree);
                 var newSemanticModel = compilation.GetSemanticModel(syntaxTree);
-                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache);
+                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache,
+                    projectCompilation: projectCompilation ?? semanticModel.Compilation);
             }
             else
             {
@@ -249,6 +310,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     private int _cursor;
     private readonly SemanticModel? _semanticModel;
     private readonly CSharpTypeMapping? _typeMapping;
+    private readonly CrefReferences? _crefs;
     private readonly bool _charsetBomMarked;
     private readonly Dictionary<string, Space> _spaceCache = new();
 
@@ -259,12 +321,16 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     private Space _pendingSemicolonSpace = Space.Empty;
 
     public CSharpParserVisitor(string source, SemanticModel? semanticModel = null,
-        bool charsetBomMarked = false, Dictionary<ISymbol, JavaType>? sharedTypeCache = null)
+        bool charsetBomMarked = false, Dictionary<ISymbol, JavaType>? sharedTypeCache = null,
+        Compilation? projectCompilation = null)
     {
         _source = source;
         _cursor = 0;
         _semanticModel = semanticModel;
-        _typeMapping = semanticModel != null ? new CSharpTypeMapping(semanticModel, sharedTypeCache) : null;
+        _typeMapping = semanticModel != null
+            ? new CSharpTypeMapping(semanticModel, sharedTypeCache, projectCompilation)
+            : null;
+        _crefs = semanticModel != null ? new CrefReferences(semanticModel, _typeMapping!) : null;
         _charsetBomMarked = charsetBomMarked;
     }
 
@@ -285,9 +351,18 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
     public override J? Visit(SyntaxNode? node)
     {
+        if (node is StatementSyntax or MemberDeclarationSyntax && HasOwnMissingToken(node))
+            return VisitErroneous(node);
         try
         {
-            return base.Visit(node);
+            var result = base.Visit(node);
+            // A user-defined conversion of an expression to the type its context needs calls a
+            // conversion operator that no syntax names, such as op_Implicit in Point p = (1, 2);
+            // Roslyn reports it on parentheses and on what they enclose alike: the parentheses carry it.
+            if (node is ExpressionSyntax { Parent: not ParenthesizedExpressionSyntax } expression &&
+                result is Expression && _typeMapping != null)
+                result = WithCalledMethod(result, _typeMapping.ConversionMethod(expression));
+            return result;
         }
         catch (InvalidOperationException e) when (e.Message.StartsWith("Expected Expression but got"))
         {
@@ -296,6 +371,20 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException(
                 $"{e.Message} [node: {node?.GetType().Name}, kind: {node?.Kind()}, text: {snippet}]", e);
         }
+    }
+
+    private static bool HasOwnMissingToken(SyntaxNode node) =>
+        node.DescendantTokens(n => n == node || n is not (StatementSyntax or MemberDeclarationSyntax))
+            .Any(t => t.IsMissing);
+
+    private Erroneous VisitErroneous(SyntaxNode node)
+    {
+        var prefix = ExtractPrefix(node);
+        var lastToken = node.GetLastToken();
+        var end = Math.Max(_cursor, lastToken == default ? node.SpanStart : lastToken.Span.End);
+        var text = _source[_cursor..end];
+        _cursor = end;
+        return new Erroneous(Tree.RandomId(), prefix, Markers.Empty, text);
     }
 
     public new CompilationUnit VisitCompilationUnit(CompilationUnitSyntax node)
@@ -689,6 +778,108 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
+    /// A C# 15 union: <c>union Pet(Cat, Dog) { members }</c>.
+    /// </summary>
+    public override J VisitUnionDeclaration(UnionDeclarationSyntax node)
+    {
+        return AddClassDeclMarker(VisitTypeDeclaration(node), new Union(Tree.RandomId()));
+    }
+
+    /// <summary>
+    /// A C# 14 extension block: <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { members }</c>.
+    /// </summary>
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclarationSyntax node)
+    {
+        var prefix = ExtractPrefix(node);
+
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+
+        var modifiers = new List<Modifier>();
+        foreach (var mod in node.Modifiers)
+        {
+            var modPrefix = ExtractSpaceBefore(mod);
+            _cursor = mod.Span.End;
+            modifiers.Add(CreateModifier(modPrefix, mod));
+        }
+
+        var keywordPrefix = ExtractSpaceBefore(node.Keyword);
+        _cursor = node.Keyword.Span.End;
+        var keyword = new Keyword(Tree.RandomId(), keywordPrefix, Markers.Empty, KeywordKind.Extension);
+
+        JContainer<TypeParameter>? typeParameters = null;
+        if (node.TypeParameterList != null)
+        {
+            typeParameters = ParseTypeParameterList(node.TypeParameterList);
+        }
+
+        var parameters = ParseParameterList(node.ParameterList!);
+
+        // Constraint clauses follow the receiver parameter in source
+        if (typeParameters != null && node.ConstraintClauses.Count > 0)
+        {
+            typeParameters = MergeConstraintClauses(typeParameters, node.ConstraintClauses);
+        }
+
+        var body = VisitClassBody(node);
+
+        // A trailing semicolon, as in `extension(int i) { };`
+        var markers = Markers.Empty;
+        if (node.SemicolonToken.Span.Length > 0)
+        {
+            _pendingSemicolonSpace = ExtractSpaceBefore(node.SemicolonToken);
+            _cursor = node.SemicolonToken.Span.End;
+            markers = Markers.Build([new Semicolon(Tree.RandomId())]);
+        }
+
+        return new ExtensionBlockDeclaration(Tree.RandomId(), prefix, markers,
+            attributeLists, modifiers, keyword, typeParameters, parameters, body);
+    }
+
+    /// <summary>
+    /// A parenthesized parameter list, keeping the space inside <c>( )</c> when it has no parameters.
+    /// </summary>
+    private JContainer<Statement> ParseParameterList(ParameterListSyntax parameterList)
+    {
+        var paramsPrefix = ExtractSpaceBefore(parameterList.OpenParenToken);
+        _cursor = parameterList.OpenParenToken.Span.End;
+
+        var parameters = new List<JRightPadded<Statement>>();
+        for (var i = 0; i < parameterList.Parameters.Count; i++)
+        {
+            var paramStatement = ConvertParameter(parameterList.Parameters[i]);
+            Space afterSpace;
+            if (i < parameterList.Parameters.Count - 1)
+            {
+                var separatorToken = parameterList.Parameters.GetSeparator(i);
+                afterSpace = ExtractSpaceBefore(separatorToken);
+                _cursor = separatorToken.Span.End;
+            }
+            else
+            {
+                afterSpace = ExtractSpaceBefore(parameterList.CloseParenToken);
+            }
+            parameters.Add(new JRightPadded<Statement>(paramStatement, afterSpace, Markers.Empty));
+        }
+
+        if (parameters.Count == 0)
+        {
+            var emptySpace = ExtractSpaceBefore(parameterList.CloseParenToken);
+            if (emptySpace != Space.Empty)
+            {
+                parameters.Add(new JRightPadded<Statement>(
+                    new Empty(Tree.RandomId(), Space.Empty, Markers.Empty), emptySpace, Markers.Empty));
+            }
+        }
+
+        _cursor = parameterList.CloseParenToken.Span.End;
+        return new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty);
+    }
+
+    /// <summary>
     /// Adds a marker to the ClassDeclaration, handling the case where it may be
     /// wrapped in an AnnotatedStatement (when the type has attribute lists).
     /// </summary>
@@ -754,63 +945,66 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             }
         }
 
-        // Parse members
-        var membersPrefix = ExtractSpaceBefore(node.OpenBraceToken);
-        _cursor = node.OpenBraceToken.Span.End;
-
+        // Parse members. `enum E;` has no braces.
         JContainer<Expression>? members = null;
-        if (node.Members.Count > 0)
+        if (node.OpenBraceToken.Span.Length > 0)
         {
-            var memberList = new List<JRightPadded<Expression>>();
-            for (int i = 0; i < node.Members.Count; i++)
+            var membersPrefix = ExtractSpaceBefore(node.OpenBraceToken);
+            _cursor = node.OpenBraceToken.Span.End;
+
+            if (node.Members.Count > 0)
             {
-                var member = node.Members[i];
-                var memberJ = (Expression)VisitEnumMemberDeclaration(member);
+                var memberList = new List<JRightPadded<Expression>>();
+                for (int i = 0; i < node.Members.Count; i++)
+                {
+                    var member = node.Members[i];
+                    var memberJ = (Expression)VisitEnumMemberDeclaration(member);
 
-                Space afterSpace;
-                var markers = Markers.Empty;
-                if (i < node.Members.Count - 1)
-                {
-                    // Non-last element: consume separator
-                    var separator = node.Members.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                }
-                else if (node.Members.SeparatorCount > i)
-                {
-                    // Last element with trailing comma
-                    var separator = node.Members.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                    var suffix = ExtractSpaceBefore(node.CloseBraceToken);
-                    markers = markers.Add(new TrailingComma(Tree.RandomId(), suffix));
-                }
-                else
-                {
-                    // Last element without trailing comma
-                    afterSpace = ExtractSpaceBefore(node.CloseBraceToken);
+                    Space afterSpace;
+                    var markers = Markers.Empty;
+                    if (i < node.Members.Count - 1)
+                    {
+                        // Non-last element: consume separator
+                        var separator = node.Members.GetSeparator(i);
+                        afterSpace = ExtractSpaceBefore(separator);
+                        _cursor = separator.Span.End;
+                    }
+                    else if (node.Members.SeparatorCount > i)
+                    {
+                        // Last element with trailing comma
+                        var separator = node.Members.GetSeparator(i);
+                        afterSpace = ExtractSpaceBefore(separator);
+                        _cursor = separator.Span.End;
+                        var suffix = ExtractSpaceBefore(node.CloseBraceToken);
+                        markers = markers.Add(new TrailingComma(Tree.RandomId(), suffix));
+                    }
+                    else
+                    {
+                        // Last element without trailing comma
+                        afterSpace = ExtractSpaceBefore(node.CloseBraceToken);
+                    }
+
+                    memberList.Add(new JRightPadded<Expression>(memberJ, afterSpace, markers));
                 }
 
-                memberList.Add(new JRightPadded<Expression>(memberJ, afterSpace, markers));
+                members = new JContainer<Expression>(membersPrefix, memberList, Markers.Empty);
+            }
+            else
+            {
+                // Capture space inside empty braces (e.g., `enum E {\n\n}`)
+                var emptyMembers = new List<JRightPadded<Expression>>();
+                var closeBraceSpace = ExtractSpaceBefore(node.CloseBraceToken);
+                if (closeBraceSpace != Space.Empty)
+                {
+                    emptyMembers.Add(new JRightPadded<Expression>(
+                        new Empty(Tree.RandomId(), Space.Empty, Markers.Empty),
+                        closeBraceSpace, Markers.Empty));
+                }
+                members = new JContainer<Expression>(membersPrefix, emptyMembers, Markers.Empty);
             }
 
-            members = new JContainer<Expression>(membersPrefix, memberList, Markers.Empty);
+            _cursor = node.CloseBraceToken.Span.End;
         }
-        else
-        {
-            // Capture space inside empty braces (e.g., `enum E {\n\n}`)
-            var emptyMembers = new List<JRightPadded<Expression>>();
-            var closeBraceSpace = ExtractSpaceBefore(node.CloseBraceToken);
-            if (closeBraceSpace != Space.Empty)
-            {
-                emptyMembers.Add(new JRightPadded<Expression>(
-                    new Empty(Tree.RandomId(), Space.Empty, Markers.Empty),
-                    closeBraceSpace, Markers.Empty));
-            }
-            members = new JContainer<Expression>(membersPrefix, emptyMembers, Markers.Empty);
-        }
-
-        _cursor = node.CloseBraceToken.Span.End;
 
         // Handle trailing semicolon (e.g., `enum Color { ... };`)
         var enumMarkers = Markers.Empty;
@@ -947,7 +1141,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse primary constructor (C# 12)
         // Following Kotlin pattern: synthesize a MethodDeclaration and add it to the body
         MethodDeclaration? primaryConstructorMethod = null;
-        if (node.ParameterList != null)
+        JContainer<TypeTree>? unionCases = null;
+        if (node is UnionDeclarationSyntax { ParameterList: { } cases })
+        {
+            unionCases = ParseUnionCases(cases);
+        }
+        else if (node.ParameterList != null)
         {
             primaryConstructorMethod = ParsePrimaryConstructor(node.ParameterList);
         }
@@ -1102,7 +1301,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null, // PrimaryConstructor (stored in body instead)
             extends,
             implements,
-            null, // Permits (Java-only)
+            unionCases, // Permits: the types a union's value can be, as the subtypes of a Java sealed class are
             body,
             _typeMapping?.ClassType(node)
         );
@@ -1249,24 +1448,26 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
                 if (arg.NameEquals != null)
                 {
-                    // Named argument with equals: b = c
+                    // Named argument with equals: b = c, which sets the attribute's property or field b
                     var argPrefix = ExtractSpaceBefore(arg.NameEquals.Name.Identifier);
                     _cursor = arg.NameEquals.Name.Identifier.Span.End;
+                    var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(arg.NameEquals.Name) ?? (null, null);
                     var nameIdentifier = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [],
-                        arg.NameEquals.Name.Identifier.Text, null, null);
+                        arg.NameEquals.Name.Identifier.Text, memberType, memberFieldType);
                     var eqSpace = ExtractSpaceBefore(arg.NameEquals.EqualsToken);
                     _cursor = arg.NameEquals.EqualsToken.Span.End;
                     var valueExpr = (Expression)Visit(arg.Expression)!;
                     expr = new Assignment(Tree.RandomId(), argPrefix, Markers.Empty,
-                        nameIdentifier, new JLeftPadded<Expression>(eqSpace, valueExpr), null);
+                        nameIdentifier, new JLeftPadded<Expression>(eqSpace, valueExpr), memberType ?? memberFieldType?.Type);
                 }
                 else if (arg.NameColon != null)
                 {
-                    // Named argument with colon: error: true
+                    // Named argument with colon: error: true, which passes the constructor's parameter error
                     var argPrefix = ExtractSpaceBefore(arg.NameColon.Name.Identifier);
                     _cursor = arg.NameColon.Name.Identifier.Span.End;
+                    var (parameterType, parameter) = _typeMapping?.TypeAndFieldType(arg.NameColon.Name) ?? (null, null);
                     var nameIdentifier = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [],
-                        arg.NameColon.Name.Identifier.Text, null, null);
+                        arg.NameColon.Name.Identifier.Text, parameterType ?? parameter?.Type, parameter);
                     var colonSpace = ExtractSpaceBefore(arg.NameColon.ColonToken);
                     _cursor = arg.NameColon.ColonToken.Span.End;
                     var valueExpr = (Expression)Visit(arg.Expression)!;
@@ -1315,13 +1516,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             arguments = new JContainer<Expression>(openParenSpace, args, Markers.Empty);
         }
 
-        return new Annotation(
+        // The attribute names its type. The constructor its arguments choose is a method it calls though it names none.
+        return WithCalledMethod(new Annotation(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             annotationType!,
             arguments
-        );
+        ), _typeMapping?.MethodType(node));
     }
 
     public override J VisitMethodDeclaration(MethodDeclarationSyntax node)
@@ -1443,17 +1645,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            // Abstract/interface/extern method - use Block(Semicolon) pattern for the body
-            var semiSpace = ExtractSpaceBefore(node.SemicolonToken);
-            _cursor = node.SemicolonToken.Span.End;
-            body = new Block(
-                Tree.RandomId(),
-                semiSpace,
-                Markers.Build([new Semicolon(Tree.RandomId())]),
-                new JRightPadded<bool>(false, Space.Empty, Markers.Empty),
-                [],
-                Space.Empty
-            );
+            // Abstract/interface/extern method
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var methodMarkers = methodMarkers2;
@@ -1530,43 +1723,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.Identifier.Span.End;
         var name = new Identifier(Tree.RandomId(), namePrefix, Markers.Empty, [], node.Identifier.Text, _typeMapping?.MethodType(node), null);
 
-        // Parse parameters (same pattern as VisitMethodDeclaration)
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (int i = 0; i < node.ParameterList.Parameters.Count; i++)
-        {
-            var p = node.ParameterList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-            if (paramStatement is Statement stmt)
-            {
-                Space afterSpace = Space.Empty;
-                if (i < node.ParameterList.Parameters.Count - 1)
-                {
-                    var separatorToken = node.ParameterList.Parameters.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separatorToken);
-                    _cursor = separatorToken.Span.End;
-                }
-                else
-                {
-                    afterSpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-                }
-                parameters.Add(new JRightPadded<Statement>(stmt, afterSpace, Markers.Empty));
-            }
-        }
-
-        if (parameters.Count == 0)
-        {
-            var emptySpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-            paramsPrefix = new Space(paramsPrefix.Whitespace, paramsPrefix.Comments);
-        }
-
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(
-            paramsPrefix, parameters, Markers.Empty
-        );
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Parse optional initializer: `: base(args)` or `: this(args)`
         // Stored as JLeftPadded<MethodInvocation> in defaultValue
@@ -1610,7 +1767,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An extern constructor, as String's are: public extern String(char[]? value);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var ctorDecl = new MethodDeclaration(
@@ -1648,6 +1806,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         // Parse modifiers (destructors can have extern)
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
@@ -1657,25 +1822,18 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             modifiers.Add(CreateModifier(modPrefix, mod));
         }
 
-        // Parse ~Name: tilde is part of the name
-        // tildePrefix captures everything from after-modifiers to '~', including any attributes
+        // Parse ~Name: tilde is part of the name, and the space before '~' is the name's prefix
         var tildePrefix = ExtractSpaceBefore(node.TildeToken);
         _cursor = node.TildeToken.Span.End;
         var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
-        // Use tildePrefix as the name's prefix to preserve attribute text (e.g., [Double(1)])
         var name = new Identifier(Tree.RandomId(), tildePrefix, Markers.Empty,
             [],
             "~" + node.Identifier.Text, _typeMapping?.MethodType(node),
             null
             );
 
-        // Parse empty parameter list
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-        var emptySpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-        var paramsContainer = new JContainer<Statement>(paramsPrefix, [], Markers.Empty);
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Parse body
         Block? body = null;
@@ -1691,11 +1849,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An extern finalizer: extern ~Handle();
+            body = SemicolonBody(node.SemicolonToken);
         }
 
-        return new MethodDeclaration(
-            Tree.RandomId(), prefix, methodMarkers,
+        var destructor = new MethodDeclaration(
+            Tree.RandomId(), attributeLists.Count > 0 ? declarationPrefix : prefix, methodMarkers,
             [], modifiers,
             null, // TypeParameters
             null, // ReturnTypeExpression (destructors have none)
@@ -1706,6 +1865,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null, // DefaultValue
             _typeMapping?.MethodType(node)
         );
+
+        return WithAttributeLists(prefix, attributeLists, destructor);
     }
 
     public override J VisitDelegateDeclaration(DelegateDeclarationSyntax node)
@@ -1743,37 +1904,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             typeParameters = ParseTypeParameterList(node.TypeParameterList);
         }
 
-        // Parse parameters
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (int i = 0; i < node.ParameterList.Parameters.Count; i++)
-        {
-            var p = node.ParameterList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-
-            Space afterSpace = Space.Empty;
-            if (i < node.ParameterList.Parameters.Count - 1)
-            {
-                var separatorToken = node.ParameterList.Parameters.GetSeparator(i);
-                afterSpace = ExtractSpaceBefore(separatorToken);
-                _cursor = separatorToken.Span.End;
-            }
-            else
-            {
-                afterSpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-            }
-            parameters.Add(new JRightPadded<Statement>(paramStatement, afterSpace, Markers.Empty));
-        }
-
-        if (parameters.Count == 0)
-        {
-            paramsPrefix = new Space(paramsPrefix.Whitespace, paramsPrefix.Comments);
-        }
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty);
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Merge constraint clauses into type parameters (constraints appear after params in source)
         if (typeParameters != null && node.ConstraintClauses.Count > 0)
@@ -1865,6 +1996,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
         {
@@ -1886,7 +2024,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var thisPrefix = ExtractSpaceBefore(node.ThisKeyword);
         _cursor = node.ThisKeyword.Span.End;
-        var indexer = (Expression)new Identifier(Tree.RandomId(), thisPrefix, Markers.Empty, [], "this", null, null);
+        var property = _typeMapping?.VariableType(node);
+        var indexer = (Expression)new Identifier(Tree.RandomId(), thisPrefix, Markers.Empty, [], "this", property?.Type, property);
 
         var bracketPrefix = ExtractSpaceBefore(node.ParameterList.OpenBracketToken);
         _cursor = node.ParameterList.OpenBracketToken.Span.End;
@@ -1930,11 +2069,23 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             accessors = VisitAccessorList(node.AccessorList);
         }
 
-        return new IndexerDeclaration(Tree.RandomId(), prefix, Markers.Empty,
+        var indexerDecl = new IndexerDeclaration(Tree.RandomId(),
+            attributeLists.Count > 0 ? declarationPrefix : prefix, Markers.Empty,
             modifiers, typeExpr, explicitInterfaceSpecifier, indexer,
             new JContainer<Expression>(bracketPrefix, parameters, Markers.Empty),
             expressionBody, accessors);
+
+        return WithAttributeLists(prefix, attributeLists, indexerDecl);
     }
+
+    /// <summary>
+    /// A declaration with the attribute lists before it, in an <see cref="AnnotatedStatement"/> that takes over
+    /// <paramref name="prefix"/>, as a method's and a property's are. The declaration itself when it has none.
+    /// </summary>
+    private static Statement WithAttributeLists(Space prefix, List<AttributeList> attributeLists, Statement declaration) =>
+        attributeLists.Count > 0
+            ? new AnnotatedStatement(Tree.RandomId(), prefix, Markers.Empty, attributeLists, declaration)
+            : declaration;
 
     public override J VisitOperatorDeclaration(OperatorDeclarationSyntax node)
     {
@@ -2004,6 +2155,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             SyntaxKind.LessThanLessThanToken => OperatorDeclaration.OperatorKind.LeftShift,
             SyntaxKind.GreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.RightShift,
             SyntaxKind.GreaterThanGreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.UnsignedRightShift,
+            SyntaxKind.PlusEqualsToken => OperatorDeclaration.OperatorKind.PlusEquals,
+            SyntaxKind.MinusEqualsToken => OperatorDeclaration.OperatorKind.MinusEquals,
+            SyntaxKind.AsteriskEqualsToken => OperatorDeclaration.OperatorKind.StarEquals,
+            SyntaxKind.SlashEqualsToken => OperatorDeclaration.OperatorKind.DivisionEquals,
+            SyntaxKind.PercentEqualsToken => OperatorDeclaration.OperatorKind.PercentEquals,
+            SyntaxKind.AmpersandEqualsToken => OperatorDeclaration.OperatorKind.AmpersandEquals,
+            SyntaxKind.BarEqualsToken => OperatorDeclaration.OperatorKind.BarEquals,
+            SyntaxKind.CaretEqualsToken => OperatorDeclaration.OperatorKind.CaretEquals,
+            SyntaxKind.LessThanLessThanEqualsToken => OperatorDeclaration.OperatorKind.LeftShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.RightShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals,
             _ => throw new InvalidOperationException($"Unsupported operator token: {node.OperatorToken.Kind()}")
         };
         var operatorToken = new JLeftPadded<OperatorDeclaration.OperatorKind>(opTokenPrefix, opKind);
@@ -2045,7 +2207,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else
         {
-            throw new InvalidOperationException("Operator declaration must have a body or expression body");
+            // An abstract operator, as in static abstract TSelf operator +(TSelf left, TSelf right);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var opMarkers = node.ExpressionBody != null
@@ -2061,6 +2224,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     public override J VisitConversionOperatorDeclaration(ConversionOperatorDeclarationSyntax node)
     {
         var prefix = ExtractPrefix(node);
+
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
 
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
@@ -2136,13 +2306,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default && node.SemicolonToken.Span.Length > 0)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An abstract conversion, as in static abstract explicit operator TSelf(int value);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
-        return new ConversionOperatorDeclaration(Tree.RandomId(), prefix, Markers.Empty,
+        var conversion = new ConversionOperatorDeclaration(Tree.RandomId(),
+            attributeLists.Count > 0 ? declarationPrefix : prefix, Markers.Empty,
             modifiers, kindPadded, interfaceSpecifier, returnTypePadded,
             new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty),
             expressionBody, body, _typeMapping?.MethodType(node));
+
+        return WithAttributeLists(prefix, attributeLists, conversion);
     }
 
     public override J VisitPropertyDeclaration(PropertyDeclarationSyntax node)
@@ -2307,6 +2481,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse body, expression body, or auto-implemented (semicolon only)
         Block? body = null;
         JLeftPadded<Expression>? expressionBody = null;
+        var markers = Markers.Empty;
 
         if (node.ExpressionBody != null)
         {
@@ -2316,9 +2491,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var expr = Visit(node.ExpressionBody.Expression);
             expressionBody = new JLeftPadded<Expression>(arrowSpace, (Expression)expr!);
 
-            // Consume semicolon
-            SkipTo(node.SemicolonToken.SpanStart);
-            SkipToken(node.SemicolonToken);
+            var semicolonPrefix = ExtractSpaceBefore(node.SemicolonToken);
+            _cursor = node.SemicolonToken.Span.End;
+            if (!semicolonPrefix.IsEmpty)
+            {
+                markers = Markers.Build([new SemicolonPrefix(Tree.RandomId(), semicolonPrefix)]);
+            }
         }
         else if (node.Body != null)
         {
@@ -2340,7 +2518,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return new AccessorDeclaration(
             Tree.RandomId(),
             prefix,
-            Markers.Empty,
+            markers,
             attributeLists,
             modifiers,
             kind,
@@ -2389,9 +2567,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             typeExpr = VisitType(node.Type);
         }
 
-        // Parse the parameter name
+        // Parse the parameter name. An extension block's receiver may have none: extension(int) { ... }
         var namePrefix = ExtractSpaceBefore(node.Identifier);
-        _cursor = node.Identifier.Span.End;
+        if (!node.Identifier.IsKind(SyntaxKind.None))
+        {
+            _cursor = node.Identifier.Span.End;
+        }
         var paramVarType = _typeMapping?.VariableType(node);
         var name = new Identifier(
             Tree.RandomId(),
@@ -2914,7 +3095,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             // Type pattern with discard: case int _:
             var namePrefix = ExtractSpaceBefore(discardDesignation.UnderscoreToken);
             _cursor = discardDesignation.UnderscoreToken.Span.End;
-            var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "_", null, null);
+            var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "_", _typeMapping?.PatternType(node), null);
             namedVar = new NamedVariable(Tree.RandomId(), namePrefix, Markers.Empty, name, [], null, null);
         }
 
@@ -2951,8 +3132,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         var prefix = ExtractPrefix(node);
         _cursor = node.VarKeyword.Span.End;
 
+        if (node.Designation is ParenthesizedVariableDesignationSyntax)
+        {
+            var type = _typeMapping?.PatternType(node.Designation);
+            return new DeclarationExpression(Tree.RandomId(), prefix, Markers.Empty,
+                new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "var", type, null),
+                ParseVariableDesignation(node.Designation, type));
+        }
+
         // Create 'var' as the type
-        var varType = new Identifier(Tree.RandomId(), prefix, Markers.Empty, [], "var", null, null);
+        var matchedType = _typeMapping?.PatternType(node) ?? _typeMapping?.PatternType(node.Designation);
+        var varType = new Identifier(Tree.RandomId(), prefix, Markers.Empty, [], "var", matchedType, null);
 
         // Handle the designation (variable name or discard)
         NamedVariable? namedVar = null;
@@ -2968,7 +3158,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             var namePrefix = ExtractSpaceBefore(discardDesignation.UnderscoreToken);
             _cursor = discardDesignation.UnderscoreToken.Span.End;
-            var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "_", null, null);
+            var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "_", matchedType, null);
             namedVar = new NamedVariable(Tree.RandomId(), namePrefix, Markers.Empty, name, [], null, null);
         }
 
@@ -3045,7 +3235,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
         _cursor = node.UnderscoreToken.Span.End;
-        return new DiscardPattern(Tree.RandomId(), prefix, Markers.Empty, null);
+        return new DiscardPattern(Tree.RandomId(), prefix, Markers.Empty, _typeMapping?.PatternType(node));
     }
 
     public override J VisitTypePattern(TypePatternSyntax node)
@@ -3094,7 +3284,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             left,
             new JLeftPadded<CsBinary.OperatorType>(operatorPrefix, operatorType),
             right,
-            null
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean)
         );
     }
 
@@ -3131,7 +3321,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             new JLeftPadded<CsUnary.OperatorKind>(operatorPrefix, CsUnary.OperatorKind.Not),
             patternExpr,
-            null  // type
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean)
         );
     }
 
@@ -3199,6 +3389,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 elements.Add(new JRightPadded<J>(subpattern, afterSpace, Markers.Empty));
             }
 
+            if (elements.Count == 0 && ExtractSpaceBefore(clause.CloseParenToken) is { IsEmpty: false } inside)
+            {
+                elements.Add(new JRightPadded<J>(new Empty(Tree.RandomId(), inside, Markers.Empty), Space.Empty, Markers.Empty));
+            }
+
             _cursor = clause.CloseParenToken.Span.End;
             var nested = new JContainer<J>(containerPrefix, elements, Markers.Empty);
 
@@ -3209,72 +3404,31 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 ? te
                 : new Empty(Tree.RandomId(), Space.Empty, Markers.Empty);
 
-            return new DeconstructionPattern(
+            var type = _typeMapping?.PatternType(node);
+            var deconstruction = WithCalledMethods(
+                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
+                _typeMapping?.ImplicitExtensionMethods(node));
+            if (node.PropertyPatternClause == null && node.Designation == null)
+            {
+                return deconstruction.WithPrefix(prefix);
+            }
+
+            return new PositionalPattern(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
-                deconstructor,
-                nested,
-                null
+                deconstruction,
+                node.PropertyPatternClause != null
+                    ? new PropertyPattern(Tree.RandomId(), Space.Empty, Markers.Empty, null, ParseSubpatterns(node.PropertyPatternClause))
+                    : null,
+                ParseDesignation(node.Designation, type)
             );
         }
 
-        // Property pattern clause (e.g., "{ Length: > 5 }")
-        JContainer<Expression> subpatterns;
-        if (node.PropertyPatternClause != null)
-        {
-            var clause = node.PropertyPatternClause;
-            var containerPrefix = ExtractSpaceBefore(clause.OpenBraceToken);
-            _cursor = clause.OpenBraceToken.Span.End;
-
-            var elements = new List<JRightPadded<Expression>>();
-            for (var i = 0; i < clause.Subpatterns.Count; i++)
-            {
-                var subpatternSyntax = clause.Subpatterns[i];
-                var subpattern = VisitSubpattern(subpatternSyntax);
-
-                Space afterSpace;
-                var elemMarkers = Markers.Empty;
-                if (i < clause.Subpatterns.Count - 1)
-                {
-                    // Non-last element: consume separator
-                    var separator = clause.Subpatterns.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                }
-                else if (clause.Subpatterns.SeparatorCount > i)
-                {
-                    // Last element with trailing comma
-                    var separator = clause.Subpatterns.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separator);
-                    _cursor = separator.Span.End;
-                    var suffix = ExtractSpaceBefore(clause.CloseBraceToken);
-                    elemMarkers = elemMarkers.Add(new TrailingComma(Tree.RandomId(), suffix));
-                }
-                else
-                {
-                    // Last element without trailing comma
-                    afterSpace = ExtractSpaceBefore(clause.CloseBraceToken);
-                }
-
-                elements.Add(new JRightPadded<Expression>(subpattern, afterSpace, elemMarkers));
-            }
-
-            // For empty property patterns like { }, use J.Empty to hold whitespace before }
-            if (elements.Count == 0)
-            {
-                var endSpace = ExtractSpaceBefore(clause.CloseBraceToken);
-                elements.Add(new JRightPadded<Expression>(
-                    new Empty(Tree.RandomId(), endSpace, Markers.Empty), Space.Empty, Markers.Empty));
-            }
-            _cursor = clause.CloseBraceToken.Span.End;
-            subpatterns = new JContainer<Expression>(containerPrefix, elements, Markers.Empty);
-        }
-        else
-        {
-            // Should not happen for property patterns, but handle gracefully
-            subpatterns = new JContainer<Expression>(Space.Empty, [], Markers.Empty);
-        }
+        // Property pattern clause (e.g., "{ Length: > 5 }"); without one there is no such pattern, but handle gracefully
+        var subpatterns = node.PropertyPatternClause != null
+            ? ParseSubpatterns(node.PropertyPatternClause)
+            : new JContainer<Expression>(Space.Empty, [], Markers.Empty);
 
         // Parse optional designation (variable name after the pattern, e.g., "{ } varBlock")
         Identifier? designation = null;
@@ -3287,8 +3441,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Tree.RandomId(), desigPrefix, Markers.Empty,
                 [],
                 varDesignation.Identifier.Text, desigVarType?.Type,
-                null
+                desigVarType
                 );
+        }
+        else if (node.Designation is DiscardDesignationSyntax discard)
+        {
+            var discardPrefix = ExtractSpaceBefore(discard.UnderscoreToken);
+            _cursor = discard.UnderscoreToken.Span.End;
+            designation = new Identifier(Tree.RandomId(), discardPrefix, Markers.Empty, [], "_", _typeMapping?.PatternType(node), null);
         }
 
         return new PropertyPattern(
@@ -3301,11 +3461,59 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         );
     }
 
+    private JContainer<Expression> ParseSubpatterns(PropertyPatternClauseSyntax clause)
+    {
+        var containerPrefix = ExtractSpaceBefore(clause.OpenBraceToken);
+        _cursor = clause.OpenBraceToken.Span.End;
+
+        var elements = new List<JRightPadded<Expression>>();
+        for (var i = 0; i < clause.Subpatterns.Count; i++)
+        {
+            var subpatternSyntax = clause.Subpatterns[i];
+            var subpattern = VisitSubpattern(subpatternSyntax);
+
+            Space afterSpace;
+            var elemMarkers = Markers.Empty;
+            if (i < clause.Subpatterns.Count - 1)
+            {
+                // Non-last element: consume separator
+                var separator = clause.Subpatterns.GetSeparator(i);
+                afterSpace = ExtractSpaceBefore(separator);
+                _cursor = separator.Span.End;
+            }
+            else if (clause.Subpatterns.SeparatorCount > i)
+            {
+                // Last element with trailing comma
+                var separator = clause.Subpatterns.GetSeparator(i);
+                afterSpace = ExtractSpaceBefore(separator);
+                _cursor = separator.Span.End;
+                var suffix = ExtractSpaceBefore(clause.CloseBraceToken);
+                elemMarkers = elemMarkers.Add(new TrailingComma(Tree.RandomId(), suffix));
+            }
+            else
+            {
+                // Last element without trailing comma
+                afterSpace = ExtractSpaceBefore(clause.CloseBraceToken);
+            }
+
+            elements.Add(new JRightPadded<Expression>(subpattern, afterSpace, elemMarkers));
+        }
+
+        // For empty property patterns like { }, use J.Empty to hold whitespace before }
+        if (elements.Count == 0)
+        {
+            var endSpace = ExtractSpaceBefore(clause.CloseBraceToken);
+            elements.Add(new JRightPadded<Expression>(
+                new Empty(Tree.RandomId(), endSpace, Markers.Empty), Space.Empty, Markers.Empty));
+        }
+        _cursor = clause.CloseBraceToken.Span.End;
+        return new JContainer<Expression>(containerPrefix, elements, Markers.Empty);
+    }
+
     private J VisitPositionalSubpattern(SubpatternSyntax node)
     {
-        // For positional patterns, subpatterns are just patterns without names
-        // e.g., in (int x, int y), each "int x" is a subpattern
-        return Visit(node.Pattern)!;
+        // A subpattern can name the component it tests, as in (X: 1, Y: 2)
+        return node.NameColon != null || node.ExpressionColon != null ? VisitSubpattern(node) : Visit(node.Pattern)!;
     }
 
     private new NamedExpression VisitSubpattern(SubpatternSyntax node)
@@ -3317,14 +3525,16 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.NameColon != null)
         {
             _cursor = node.NameColon.Name.Identifier.Span.End;
+            // The property or field the subpattern tests, typed as a plain access to it is
+            var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(node.NameColon.Name) ?? (null, null);
             var nameIdent = new Identifier(
                 Tree.RandomId(),
                 Space.Empty,
                 Markers.Empty,
                 [],
                 node.NameColon.Name.Identifier.Text,
-                null,
-                null
+                memberType ?? memberFieldType?.Type,
+                memberFieldType
             );
             var colonSpace = ExtractSpaceBefore(node.NameColon.ColonToken);
             _cursor = node.NameColon.ColonToken.Span.End;
@@ -3333,17 +3543,18 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         else if (node.ExpressionColon != null)
         {
             // Extended property pattern (C# 10+): e.g., `A.B.C: pattern`
-            // Model the dotted expression as a single identifier name for now
+            // Model the dotted expression as a single identifier name for now, typed as its last member
             var exprText = node.ExpressionColon.Expression.ToString();
             _cursor = node.ExpressionColon.Expression.Span.End;
+            var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(node.ExpressionColon.Expression) ?? (null, null);
             var nameIdent = new Identifier(
                 Tree.RandomId(),
                 Space.Empty,
                 Markers.Empty,
                 [],
                 exprText,
-                null,
-                null
+                memberType ?? memberFieldType?.Type,
+                memberFieldType
             );
             var colonSpace = ExtractSpaceBefore(node.ExpressionColon.ColonToken);
             _cursor = node.ExpressionColon.ColonToken.Span.End;
@@ -3613,8 +3824,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.CloseBraceToken.Span.End;
 
         var containerBefore = Space.Empty; // Space before { is in prefix
-        return new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
-            new JContainer<Expression>(containerBefore, elements, Markers.Empty));
+        return WithCalledMethods(new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
+            new JContainer<Expression>(containerBefore, elements, Markers.Empty)), _typeMapping?.ImplicitExtensionMethods(node));
     }
 
     public override J VisitDefaultExpression(DefaultExpressionSyntax node)
@@ -3869,7 +4080,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var newArray = new NewArray(
             Tree.RandomId(), arrayPrefix, Markers.Empty,
-            typeExpression, dimensions, initializer, null);
+            typeExpression, dimensions, initializer, _typeMapping?.TargetType(node));
 
         return new StackAllocExpression(Tree.RandomId(), prefix, Markers.Empty, newArray);
     }
@@ -3936,7 +4147,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         _cursor = node.CloseBracketToken.Span.End;
 
-        return new CollectionExpression(Tree.RandomId(), prefix, Markers.Empty, elements, null);
+        return new CollectionExpression(Tree.RandomId(), prefix, Markers.Empty, elements, _typeMapping?.TargetType(node));
     }
 
     public override J VisitForStatement(ForStatementSyntax node)
@@ -3953,7 +4164,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.Declaration != null)
         {
             var declPrefix = ExtractPrefix(node.Declaration);
-            var typeExpr = VisitType(node.Declaration.Type);
+            var modifiers = new List<Modifier>();
+            var typeExpr = VisitDeclarationType(node.Declaration.Type, modifiers);
             var variables = new List<JRightPadded<NamedVariable>>();
 
             for (int i = 0; i < node.Declaration.Variables.Count; i++)
@@ -3991,7 +4203,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], [], typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
             init.Add(new JRightPadded<Statement>(varDecl, Space.Empty, Markers.Empty));
         }
         else
@@ -4126,7 +4338,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.OpenParenToken.Span.End;
 
         // Parse variable declaration
-        var typeExpr = VisitType(node.Type);
+        var modifiers = new List<Modifier>();
+        var typeExpr = VisitDeclarationType(node.Type, modifiers);
         var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
         var foreachVarType = _typeMapping?.VariableType(node);
@@ -4136,7 +4349,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Tree.RandomId(),
             Space.Empty,
             Markers.Empty,
-            [], [], typeExpr, null, [],
+            [], modifiers, typeExpr, null, [],
             [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
         );
 
@@ -4170,13 +4383,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Statement but got {bodyStmt?.GetType().Name}");
         }
 
-        var forEachLoop = new ForEachLoop(
+        var forEachLoop = WithCalledMethods(new ForEachLoop(
             Tree.RandomId(),
             hasAwait ? Space.Empty : prefix,
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        );
+        ), _typeMapping?.ImplicitExtensionMethods(node));
 
         if (hasAwait)
         {
@@ -4805,6 +5018,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
         _cursor = node.Token.Span.End;
+        var (type, fieldType) = _typeMapping?.TypeAndFieldType(node) ?? (null, null);
 
         return new Identifier(
             Tree.RandomId(),
@@ -4812,8 +5026,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             [],
             "field",
-            _typeMapping?.Type(node),
-            null
+            type,
+            fieldType
         );
     }
 
@@ -4885,14 +5099,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {operand2?.GetType().Name} in prefix unary: {Truncate(node.ToString())}");
         }
 
-        return new Unary(
+        return WithCalledMethod(new Unary(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             new JLeftPadded<Unary.OperatorType>(Space.Empty, opType),
             expr2,
             _typeMapping?.Type(node)
-        );
+        ), _typeMapping?.OperatorMethod(node));
     }
 
     public override J VisitPostfixUnaryExpression(PostfixUnaryExpressionSyntax node)
@@ -4930,14 +5144,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var opType = MapPostfixUnaryOperator(node.Kind());
 
-        return new Unary(
+        return WithCalledMethod(new Unary(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             new JLeftPadded<Unary.OperatorType>(operatorPrefix, opType),
             expr2,
             _typeMapping?.Type(node)
-        );
+        ), _typeMapping?.OperatorMethod(node));
     }
 
     public override J VisitAwaitExpression(AwaitExpressionSyntax node)
@@ -4951,13 +5165,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {expression?.GetType().Name}");
         }
 
-        return new AwaitExpression(
+        return WithCalledMethods(new AwaitExpression(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             expr,
             _typeMapping?.Type(node)
-        );
+        ), _typeMapping?.ImplicitExtensionMethods(node));
     }
 
     private static string Truncate(string s, int maxLen = 120) =>
@@ -5078,7 +5292,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {right2?.GetType().Name} in binary expression: {Truncate(node.ToString())}");
         }
 
-        return new Binary(
+        return WithCalledMethod(new Binary(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
@@ -5086,7 +5300,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             new JLeftPadded<Binary.OperatorType>(operatorPrefix, opType),
             rightExpr2,
             _typeMapping?.Type(node)
-        );
+        ), _typeMapping?.OperatorMethod(node));
     }
 
     public override J VisitConditionalExpression(ConditionalExpressionSyntax node)
@@ -5129,7 +5343,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             conditionExpr,
             new JLeftPadded<Expression>(questionSpace, trueExpr),
             new JLeftPadded<Expression>(colonSpace, falseExpr),
-            _typeMapping?.Type(node)
+            _typeMapping?.TargetType(node)
         );
     }
 
@@ -5160,20 +5374,20 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Simple assignment (=) vs compound assignment (+=, -=, etc.)
         if (node.Kind() == SyntaxKind.SimpleAssignmentExpression)
         {
-            return new Assignment(
+            return WithCalledMethods(new Assignment(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
                 leftExpr,
                 new JLeftPadded<Expression>(operatorPrefix, rightExpr),
                 _typeMapping?.Type(node)
-            );
+            ), _typeMapping?.ImplicitExtensionMethods(node));
         }
         else
         {
             // Compound assignment
             var opType = MapAssignmentOperator(node.Kind());
-            return new AssignmentOperation(
+            return WithCalledMethod(new AssignmentOperation(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
@@ -5181,7 +5395,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 new JLeftPadded<AssignmentOperation.OperatorType>(operatorPrefix, opType),
                 rightExpr,
                 _typeMapping?.Type(node)
-            );
+            ), _typeMapping?.OperatorMethod(node));
         }
     }
 
@@ -5252,14 +5466,15 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 var argPrefix = ExtractSpaceBefore(arg.NameColon.Name.Identifier);
                 _cursor = arg.NameColon.Name.Identifier.Span.End;
 
+                var (elementType, element) = _typeMapping?.TypeAndFieldType(arg.NameColon.Name) ?? (null, null);
                 var nameIdentifier = new Identifier(
                     Tree.RandomId(),
                     Space.Empty,
                     Markers.Empty,
                     [],
                     arg.NameColon.Name.Identifier.Text,
-                    null,
-                    null
+                    elementType ?? element?.Type,
+                    element
                 );
 
                 // Space before the colon
@@ -5348,13 +5563,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {expr?.GetType().Name}");
         }
 
-        return new TypeCast(
+        return WithCalledMethod(new TypeCast(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             clazz,
             expression
-        );
+        ), _typeMapping?.OperatorMethod(node));
     }
 
     public override J VisitElementAccessExpression(ElementAccessExpressionSyntax node)
@@ -5369,7 +5584,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
 
         // Parse the bracketed argument list (handles single and multi-dimensional)
-        return ParseBracketedArgumentList(node.ArgumentList, prefix, indexedExpr);
+        return WithCalledMethods(ParseBracketedArgumentList(node.ArgumentList, prefix, indexedExpr),
+            _typeMapping?.IndexerAccessors(node));
     }
 
     private ArrayAccess ParseBracketedArgumentList(BracketedArgumentListSyntax argList, Space prefix, Expression indexed)
@@ -5510,6 +5726,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse the member name — resolve type/fieldType from the outer member access node
         var memberType = _typeMapping?.Type(node);
         var memberFieldType = _typeMapping?.FieldType(node);
+        // A method group such as s.Doubled names its method, as the name of a call does
+        var methodGroup = memberType == null && memberFieldType == null ? _typeMapping?.MethodGroup(node) : null;
+        var groupType = methodGroup != null ? _typeMapping?.MethodGroupType(node) : null;
         Identifier name;
         JContainer<Expression>? typeArguments = null;
         if (node.Name is GenericNameSyntax genericName)
@@ -5523,7 +5742,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 genericName.Identifier.Text,
-                memberType,
+                memberType ?? methodGroup,
                 memberFieldType
             );
             typeArguments = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -5540,7 +5759,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 simpleName.Identifier.Text,
-                memberType,
+                memberType ?? methodGroup,
                 memberFieldType
             );
         }
@@ -5552,14 +5771,34 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Space.Empty,
                 Markers.Build([new PointerMemberAccess(Tree.RandomId())]),
                 targetExpr,
-                _typeMapping?.Type(node));
+                _typeMapping?.PointedAtType(node.Expression));
             return new FieldAccess(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
                 deref,
                 new JLeftPadded<Identifier>(dotPrefix, name),
-                _typeMapping?.Type(node)
+                memberType ?? groupType
+            );
+        }
+
+        if (typeArguments != null && memberType is not (null or JavaType.Unknown))
+        {
+            var rawType = _typeMapping?.RawType(node);
+            return new ParameterizedType(
+                Tree.RandomId(),
+                Space.Empty,
+                Markers.Empty,
+                new FieldAccess(
+                    Tree.RandomId(),
+                    prefix,
+                    Markers.Empty,
+                    targetExpr,
+                    new JLeftPadded<Identifier>(dotPrefix, name.WithType(rawType)),
+                    rawType
+                ),
+                typeArguments,
+                memberType
             );
         }
 
@@ -5573,8 +5812,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 new JRightPadded<Expression>(targetExpr, dotPrefix, Markers.Empty),
                 typeArguments,
                 new JLeftPadded<Identifier>(Space.Empty, name),
-                _typeMapping?.Type(node),
-                null,
+                memberType ?? groupType,
+                methodGroup,
                 null
             );
         }
@@ -5585,7 +5824,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             targetExpr,
             new JLeftPadded<Identifier>(dotPrefix, name),
-            _typeMapping?.Type(node)
+            memberType ?? groupType
         );
     }
 
@@ -5642,7 +5881,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Space.Empty,
                     Markers.Build([new PointerMemberAccess(Tree.RandomId())]),
                     targetExpr,
-                    null);
+                    _typeMapping?.PointedAtType(memberAccess.Expression));
             }
 
             select = new JRightPadded<Expression>(selectExpr, dotPrefix, Markers.Empty);
@@ -5665,7 +5904,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             }
             else
             {
-                // SimpleNameSyntax (non-generic)
+                // SimpleNameSyntax (non-generic). A name that is a field, property, event, local or parameter
+                // holds a delegate the call invokes, as handler.Callback(x) does: it keeps that variable as its
+                // field type, as the name of a plain access would.
                 var simpleName = (SimpleNameSyntax)memberAccess.Name;
                 var namePrefix = ExtractSpaceBefore(simpleName.Identifier);
                 _cursor = simpleName.Identifier.Span.End;
@@ -5676,7 +5917,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     [],
                     simpleName.Identifier.Text,
                     invocationMethodType,
-                    null
+                    _typeMapping?.FieldType(simpleName)
                 );
             }
         }
@@ -5698,7 +5939,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.Expression is IdentifierNameSyntax identifierName)
         {
-            // Unqualified call: Bar()
+            // Unqualified call: Bar(), or callback() of a variable holding a delegate, which keeps the variable
+            // as its field type.
             var namePrefix = ExtractSpaceBefore(identifierName.Identifier);
             _cursor = identifierName.Identifier.Span.End;
             name = new Identifier(
@@ -5708,7 +5950,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 [],
                 identifierName.Identifier.Text,
                 invocationMethodType,
-                null
+                _typeMapping?.FieldType(identifierName)
             );
         }
         else
@@ -5730,10 +5972,10 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 prefix,
                 Markers.Build([DelegateInvocation.Instance]),
                 new JRightPadded<Expression>(targetExpr, Space.Empty, Markers.Empty),
-                new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "Invoke", null, null),
+                new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "Invoke", invocationMethodType, null),
                 null,
                 delegateArgs,
-                _typeMapping?.MethodType(node)
+                invocationMethodType
             );
         }
 
@@ -5795,7 +6037,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             parameters,
             arrowSpace,
             bodyJ,
-            _typeMapping?.Type(node)
+            _typeMapping?.LambdaType(node)
         );
 
         // Wrap in CsLambda if we have modifiers
@@ -5911,7 +6153,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             parameters,
             arrowSpace,
             bodyJ,
-            _typeMapping?.Type(node)
+            _typeMapping?.LambdaType(node)
         );
 
         // Wrap in CsLambda if we have attributes, modifiers, or return type
@@ -5932,94 +6174,26 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
-    /// Converts a lambda parameter. For lambdas, parameters can be:
-    /// - Just an identifier (type inferred): x
-    /// - Typed: int x
-    /// - With modifiers: ref int x
+    /// Converts a lambda parameter: an identifier when only its name is written, otherwise as a method parameter.
     /// </summary>
     private J ConvertLambdaParameter(ParameterSyntax node)
     {
+        if (node.Type != null || node.Modifiers.Count > 0 || node.AttributeLists.Count > 0)
+        {
+            return ConvertParameter(node);
+        }
+
         var prefix = ExtractPrefix(node);
-
-        // If parameter has no type and no modifiers, return just an identifier.
-        // Lambda parameters can carry modifiers without a type (e.g. "(ref reader) => ..."),
-        // so those must fall through to the VariableDeclarations path to preserve the modifier.
-        if (node.Type == null && node.Modifiers.Count == 0)
-        {
-            _cursor = node.Identifier.Span.End;
-            var lambdaParamVarType = _typeMapping?.VariableType(node);
-            return new Identifier(
-                Tree.RandomId(),
-                prefix, // Use the param prefix as identifier prefix
-                Markers.Empty,
-                [],
-                node.Identifier.Text,
-                lambdaParamVarType?.Type,
-                lambdaParamVarType
-            );
-        }
-
-        // Otherwise, return a VariableDeclarations (same as method parameters)
-        // Parse modifiers (ref, out, params, etc.)
-        var modifiers = new List<Modifier>();
-        foreach (var mod in node.Modifiers)
-        {
-            var modPrefix = ExtractSpaceBefore(mod);
-            _cursor = mod.Span.End;
-            modifiers.Add(CreateModifier(modPrefix, mod));
-        }
-
-        // Parse the type (may be null for modifier-only lambda parameters like "ref reader")
-        var typeExpr = node.Type != null ? VisitType(node.Type) : null;
-
-        // Parse the parameter name
-        var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
-        var typedLambdaParamVarType = _typeMapping?.VariableType(node);
-        var name = new Identifier(
-            Tree.RandomId(),
-            Space.Empty,
-            Markers.Empty,
-            [],
-            node.Identifier.Text,
-            typedLambdaParamVarType?.Type,
-            typedLambdaParamVarType
-        );
-
-        // Parse default value if present (C# 12+ for lambdas)
-        JLeftPadded<Expression>? initializer = null;
-        if (node.Default != null)
-        {
-            var equalsPrefix = ExtractSpaceBefore(node.Default.EqualsToken);
-            _cursor = node.Default.EqualsToken.Span.End;
-
-            var initExpr = Visit(node.Default.Value);
-            if (initExpr is Expression expr)
-            {
-                initializer = new JLeftPadded<Expression>(equalsPrefix, expr);
-            }
-        }
-
-        var namedVar = new NamedVariable(
-            Tree.RandomId(),
-            namePrefix,
-            Markers.Empty,
-            name,
-            [],
-            initializer,
-            _typeMapping?.VariableType(node)
-        );
-
-        return new VariableDeclarations(
+        var variableType = _typeMapping?.VariableType(node);
+        return new Identifier(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             [],
-            modifiers,
-            typeExpr,
-            null,
-            [],
-            [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
+            node.Identifier.Text,
+            variableType?.Type,
+            variableType
         );
     }
 
@@ -6399,6 +6573,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             {
                 // Skip the . in the member binding (it's part of ?.)
                 var nullSafe = AdvancePastDotWithNullSafe(memberBinding.OperatorToken);
+                var methodType = _typeMapping?.MethodType(invocation);
 
                 // Parse the method name — NullSafe marker goes on the MethodInvocation
                 Identifier name;
@@ -6414,7 +6589,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericName.Identifier.Text,
-                        null,
+                        methodType,
                         null
                     );
                     typeParameters = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6429,7 +6604,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         memberBinding.Name.Identifier.Text,
-                        null,
+                        methodType,
                         null
                     );
                 }
@@ -6444,7 +6619,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name,
                     typeParameters,
                     arguments,
-                    null
+                    methodType
                 );
             }
             else if (invocation.Expression is MemberAccessExpressionSyntax memberAccess &&
@@ -6457,6 +6632,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 // Then build the method invocation on it
                 var dotSpace = ExtractSpaceBefore(memberAccess.OperatorToken);
                 _cursor = memberAccess.OperatorToken.Span.End;
+                var methodType = _typeMapping?.MethodType(invocation);
 
                 Identifier methodName;
                 JContainer<Expression>? typeParameters = null;
@@ -6471,7 +6647,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericMethodName.Identifier.Text,
-                        null,
+                        methodType,
                         null
                     );
                     typeParameters = ParseTypeArgumentList(genericMethodName.TypeArgumentList);
@@ -6486,7 +6662,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         memberAccess.Name.Identifier.Text,
-                        null,
+                        methodType,
                         null
                     );
                 }
@@ -6501,7 +6677,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     methodName,
                     typeParameters,
                     arguments,
-                    null
+                    methodType
                 );
             }
             else if (invocation.Expression is MemberAccessExpressionSyntax memberAccessChain)
@@ -6519,6 +6695,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             // x?.Property - field/property access with null-safe access
             var nullSafe = AdvancePastDotWithNullSafe(memberBinding.OperatorToken);
+            var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(memberBinding) ?? (null, null);
 
             var namePrefix = ExtractSpaceBefore(memberBinding.Name.Identifier);
             _cursor = memberBinding.Name.Identifier.Span.End;
@@ -6528,8 +6705,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 memberBinding.Name.Identifier.Text,
-                null,
-                null
+                memberType,
+                memberFieldType
             );
 
             return new FieldAccess(
@@ -6538,7 +6715,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Build([nullSafe]),
                 targetExpr,
                 new JLeftPadded<Identifier>(operatorSpace, name),
-                null
+                memberType
             );
         }
         else if (node.WhenNotNull is ElementBindingExpressionSyntax elementBinding)
@@ -6571,6 +6748,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             {
                 // Skip the . in the member binding
                 var innerNullSafe = AdvancePastDotWithNullSafe(innerMemberBinding.OperatorToken);
+                var firstMethodType = _typeMapping?.MethodType(innerInvocation);
 
                 Identifier firstName;
                 JContainer<Expression>? firstTypeParams = null;
@@ -6585,7 +6763,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericName.Identifier.Text,
-                        null,
+                        firstMethodType,
                         null
                     );
                     firstTypeParams = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6600,7 +6778,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         innerMemberBinding.Name.Identifier.Text,
-                        null,
+                        firstMethodType,
                         null
                     );
                 }
@@ -6615,7 +6793,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     firstName,
                     firstTypeParams,
                     firstArgs,
-                    null
+                    firstMethodType
                 );
             }
             else if (innerConditional.Expression is ElementBindingExpressionSyntax innerElementBinding)
@@ -6689,7 +6867,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 ? NullSafe.Instance
                 : new NullSafe(Tree.RandomId(), bracketPrefix);
 
-            return new ArrayAccess(
+            return WithCalledMethods(new ArrayAccess(
                 Tree.RandomId(),
                 prefix,
                 Markers.Build([singleDimNs]),
@@ -6700,8 +6878,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     new JRightPadded<Expression>(index, closeBracketSpace, Markers.Empty)
                 ),
-                null
-            );
+                _typeMapping?.Type(elementBinding)
+            ), _typeMapping?.IndexerAccessors(elementBinding));
         }
 
         // Multi-dimensional null-conditional: x?[i, j]
@@ -6791,12 +6969,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         new JRightPadded<Expression>(index, closeBracketSpace, Markers.Empty)
                     ),
-                    null
+                    _typeMapping?.Type(elementBinding)
                 );
             }
         }
 
-        return current;
+        return WithCalledMethods(current, _typeMapping?.IndexerAccessors(elementBinding));
     }
 
     /// <summary>
@@ -6822,6 +7000,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             // Skip the . in the member binding
             var nullSafe = AdvancePastDotWithNullSafe(memberBinding.OperatorToken);
+            var methodType = _typeMapping?.MethodType(invocation);
 
             Identifier name;
             JContainer<Expression>? typeParameters = null;
@@ -6836,7 +7015,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     [],
                     genericName.Identifier.Text,
-                    null,
+                    methodType,
                     null
                 );
                 typeParameters = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6851,7 +7030,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     [],
                     memberBinding.Name.Identifier.Text,
-                    null,
+                    methodType,
                     null
                 );
             }
@@ -6866,7 +7045,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 name,
                 typeParameters,
                 arguments,
-                null
+                methodType
             );
         }
         else if (whenNotNull is InvocationExpressionSyntax invocationWithChain &&
@@ -6889,6 +7068,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             // Terminal field/property access: ?.f at end of chain
             var tbNullSafe = AdvancePastDotWithNullSafe(terminalBinding.OperatorToken);
+            var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(terminalBinding) ?? (null, null);
             var namePrefix = ExtractSpaceBefore(terminalBinding.Name.Identifier);
             _cursor = terminalBinding.Name.Identifier.Span.End;
             var name = new Identifier(
@@ -6897,8 +7077,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 terminalBinding.Name.Identifier.Text,
-                null,
-                null
+                memberType,
+                memberFieldType
             );
             return new FieldAccess(
                 Tree.RandomId(),
@@ -6906,7 +7086,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Build([tbNullSafe]),
                 target,
                 new JLeftPadded<Identifier>(operatorSpace, name),
-                null
+                memberType
             );
         }
         else if (whenNotNull is MemberAccessExpressionSyntax terminalMemberAccess)
@@ -6923,6 +7103,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 innerInvocation.Expression is MemberBindingExpressionSyntax innerMemberBinding)
             {
                 var innerNs = AdvancePastDotWithNullSafe(innerMemberBinding.OperatorToken);
+                var firstMethodType = _typeMapping?.MethodType(innerInvocation);
 
                 Identifier firstName;
                 JContainer<Expression>? firstTypeParams = null;
@@ -6937,7 +7118,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericName.Identifier.Text,
-                        null,
+                        firstMethodType,
                         null
                     );
                     firstTypeParams = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6952,7 +7133,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         innerMemberBinding.Name.Identifier.Text,
-                        null,
+                        firstMethodType,
                         null
                     );
                 }
@@ -6967,7 +7148,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     firstName,
                     firstTypeParams,
                     firstArgs,
-                    null
+                    firstMethodType
                 );
             }
             else if (innerConditional.Expression is ElementBindingExpressionSyntax innerElementBinding)
@@ -7008,6 +7189,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             case MemberBindingExpressionSyntax memberBinding:
             {
                 var mbNs = AdvancePastDotWithNullSafe(memberBinding.OperatorToken);
+                var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(memberBinding) ?? (null, null);
                 Identifier name;
                 if (memberBinding.Name is GenericNameSyntax genericName)
                 {
@@ -7016,8 +7198,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        genericName.Identifier.Text, null,
-                        null
+                        genericName.Identifier.Text, memberType,
+                        memberFieldType
                         );
                     _cursor = genericName.TypeArgumentList.Span.End;
                 }
@@ -7028,13 +7210,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        memberBinding.Name.Identifier.Text, null,
-                        null
+                        memberBinding.Name.Identifier.Text, memberType,
+                        memberFieldType
                         );
                 }
                 return new FieldAccess(
                     Tree.RandomId(), Space.Empty, Markers.Build([mbNs]),
-                    target, new JLeftPadded<Identifier>(operatorSpace, name), null);
+                    target, new JLeftPadded<Identifier>(operatorSpace, name), memberType);
             }
 
             case MemberAccessExpressionSyntax memberAccess:
@@ -7043,6 +7225,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 var inner = ParseConditionalAccessSegment(target, operatorSpace, memberAccess.Expression);
                 var dotSpace = ExtractSpaceBefore(memberAccess.OperatorToken);
                 _cursor = memberAccess.OperatorToken.Span.End;
+                var (memberType, memberFieldType) = _typeMapping?.TypeAndFieldType(memberAccess) ?? (null, null);
                 Identifier name;
                 if (memberAccess.Name is GenericNameSyntax genericName)
                 {
@@ -7051,8 +7234,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        genericName.Identifier.Text, null,
-                        null
+                        genericName.Identifier.Text, memberType,
+                        memberFieldType
                         );
                     _cursor = genericName.TypeArgumentList.Span.End;
                 }
@@ -7063,13 +7246,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        memberAccess.Name.Identifier.Text, null,
-                        null
+                        memberAccess.Name.Identifier.Text, memberType,
+                        memberFieldType
                         );
                 }
                 return new FieldAccess(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
-                    inner, new JLeftPadded<Identifier>(dotSpace, name), null);
+                    inner, new JLeftPadded<Identifier>(dotSpace, name), memberType);
             }
 
             case InvocationExpressionSyntax invocation:
@@ -7078,6 +7261,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Identifier name;
                 JContainer<Expression>? typeParams = null;
                 NullSafe? nullSafeMarker = null;
+                var methodType = _typeMapping?.MethodType(invocation);
 
                 if (invocation.Expression is MemberBindingExpressionSyntax binding)
                 {
@@ -7089,7 +7273,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            gn.Identifier.Text, null,
+                            gn.Identifier.Text, methodType,
                             null
                             );
                         typeParams = ParseTypeArgumentList(gn.TypeArgumentList);
@@ -7101,7 +7285,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            binding.Name.Identifier.Text, null,
+                            binding.Name.Identifier.Text, methodType,
                             null
                             );
                     }
@@ -7119,7 +7303,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            gn.Identifier.Text, null,
+                            gn.Identifier.Text, methodType,
                             null
                             );
                         typeParams = ParseTypeArgumentList(gn.TypeArgumentList);
@@ -7131,7 +7315,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            memberAccess.Name.Identifier.Text, null,
+                            memberAccess.Name.Identifier.Text, methodType,
                             null
                             );
                     }
@@ -7147,7 +7331,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 return new MethodInvocation(
                     Tree.RandomId(), Space.Empty,
                     nullSafeMarker != null ? Markers.Build([nullSafeMarker]) : Markers.Empty,
-                    select, name, typeParams, args, null);
+                    select, name, typeParams, args, methodType);
             }
 
             case ElementBindingExpressionSyntax elementBinding:
@@ -7171,9 +7355,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Tree.RandomId(), bracketPrefix, Markers.Empty,
                     new JRightPadded<Expression>(indexArg, closeBracketSpace, Markers.Empty));
 
-                return new ArrayAccess(
+                return WithCalledMethods(new ArrayAccess(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
-                    indexed, dimension, null);
+                    indexed, dimension, _typeMapping?.Type(elemAccess)), _typeMapping?.IndexerAccessors(elemAccess));
             }
 
             case PostfixUnaryExpressionSyntax postfix:
@@ -7184,7 +7368,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 return new CsUnary(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
                     new JLeftPadded<CsUnary.OperatorKind>(Space.Empty, CsUnary.OperatorKind.SuppressNullableWarning),
-                    inner, null);
+                    inner, _typeMapping?.Type(postfix));
             }
 
             case AssignmentExpressionSyntax assignment:
@@ -7205,10 +7389,10 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 else
                 {
                     var opType = MapAssignmentOperator(assignment.Kind());
-                    return new AssignmentOperation(
+                    return WithCalledMethod(new AssignmentOperation(
                         Tree.RandomId(), Space.Empty, Markers.Empty,
                         left, new JLeftPadded<AssignmentOperation.OperatorType>(opPrefix, opType),
-                        right, _typeMapping?.Type(assignment));
+                        right, _typeMapping?.Type(assignment)), _typeMapping?.OperatorMethod(assignment));
                 }
             }
 
@@ -7231,18 +7415,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Expression expr;
             if (arg.NameColon != null)
             {
-                // Named argument: name: value
+                // Named argument: name: value, which passes the parameter name
                 var argPrefix = ExtractSpaceBefore(arg.NameColon.Name.Identifier);
                 _cursor = arg.NameColon.Name.Identifier.Span.End;
 
+                var (parameterType, parameter) = _typeMapping?.TypeAndFieldType(arg.NameColon.Name) ?? (null, null);
                 var nameIdentifier = new Identifier(
                     Tree.RandomId(),
                     Space.Empty,
                     Markers.Empty,
                     [],
                     arg.NameColon.Name.Identifier.Text,
-                    null,
-                    null
+                    parameterType ?? parameter?.Type,
+                    parameter
                 );
 
                 // Space before the colon
@@ -7347,13 +7532,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             // Parse the type parameter name
             var namePrefix = ExtractSpaceBefore(param.Identifier);
             _cursor = param.Identifier.Span.End;
+            var type = _typeMapping?.TypeParameterType(param);
             var name = new Identifier(
                 Tree.RandomId(),
                 namePrefix,
                 Markers.Empty,
                 [],
                 param.Identifier.Text,
-                null,
+                type,
                 null
             );
 
@@ -7381,7 +7567,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 name,
                 null, // WhereConstraint
                 null, // Constraints
-                null  // Type
+                type
             );
 
             // Wrap in J.TypeParameter with the ConstrainedTypeParameter in Bounds[0]
@@ -7438,7 +7624,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 clause.Name.Identifier.Text,
-                null,
+                _typeMapping?.Type(clause.Name),
                 null
             );
 
@@ -7489,7 +7675,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                             // synthetic type parameter entry so both where clauses round-trip
                             var dupCtp = new ConstrainedTypeParameter(
                                 Tree.RandomId(), Space.Empty, Markers.Empty,
-                                [], null, whereIdentifier, whereConstraint, constraintsContainer, null);
+                                [], null, whereIdentifier, whereConstraint, constraintsContainer, whereIdentifier.Type);
                             var syntheticTp = new TypeParameter(
                                 Tree.RandomId(), Space.Empty, Markers.Empty, [], [],
                                 new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], paramName, null, null),
@@ -7520,7 +7706,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 // Unmatched constraint — create a synthetic type parameter to hold it
                 var ctp = new ConstrainedTypeParameter(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
-                    [], null, whereIdentifier, whereConstraint, constraintsContainer, null);
+                    [], null, whereIdentifier, whereConstraint, constraintsContainer, whereIdentifier.Type);
                 var syntheticTp = new TypeParameter(
                     Tree.RandomId(), Space.Empty, Markers.Empty, [], [],
                     new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], paramName, null, null),
@@ -7575,11 +7761,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             case ConstructorConstraintSyntax newConstraint:
             {
                 var prefix = ExtractSpaceBefore(newConstraint.NewKeyword);
+                _cursor = newConstraint.NewKeyword.Span.End;
+                var parenthesisPrefix = ExtractSpaceBefore(newConstraint.OpenParenToken);
+                _cursor = newConstraint.OpenParenToken.Span.End;
+                var inside = ExtractSpaceBefore(newConstraint.CloseParenToken);
                 _cursor = newConstraint.CloseParenToken.Span.End;
                 return new ConstructorConstraint(
                     Tree.RandomId(),
                     prefix,
-                    Markers.Empty
+                    parenthesisPrefix == Space.Empty && inside == Space.Empty
+                        ? Markers.Empty
+                        : Markers.Build([new ConstraintParentheses(Tree.RandomId(), parenthesisPrefix, inside)])
                 );
             }
 
@@ -7668,34 +7860,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     private MethodDeclaration ParsePrimaryConstructor(ParameterListSyntax paramList)
     {
         var methodType = _typeMapping?.MethodType(paramList);
-        var paramsPrefix = ExtractSpaceBefore(paramList.OpenParenToken);
-        _cursor = paramList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (var i = 0; i < paramList.Parameters.Count; i++)
-        {
-            var p = paramList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-            if (paramStatement is Statement stmt)
-            {
-                Space afterSpace;
-                if (i < paramList.Parameters.Count - 1)
-                {
-                    var separatorToken = paramList.Parameters.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separatorToken);
-                    _cursor = separatorToken.Span.End;
-                }
-                else
-                {
-                    afterSpace = ExtractSpaceBefore(paramList.CloseParenToken);
-                }
-                parameters.Add(new JRightPadded<Statement>(stmt, afterSpace, Markers.Empty));
-            }
-        }
-
-        _cursor = paramList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty);
+        var paramsContainer = ParseParameterList(paramList);
 
         // Create a synthesized method name with Implicit marker (following Kotlin pattern)
         var methodName = new Identifier(
@@ -7725,6 +7890,28 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null,    // DefaultValue
             methodType
         );
+    }
+
+    /// <summary>
+    /// The types a union's value can be, <c>(Cat, Dog)</c>, which Roslyn has as parameters without names.
+    /// </summary>
+    private JContainer<TypeTree> ParseUnionCases(ParameterListSyntax cases)
+    {
+        var before = ExtractSpaceBefore(cases.OpenParenToken);
+        _cursor = cases.OpenParenToken.Span.End;
+
+        var types = new List<JRightPadded<TypeTree>>();
+        for (var i = 0; i < cases.Parameters.Count; i++)
+        {
+            var type = VisitType(cases.Parameters[i].Type) ??
+                       throw new InvalidOperationException($"Unable to parse union case: {cases.Parameters[i]}");
+            var next = i < cases.Parameters.SeparatorCount ? cases.Parameters.GetSeparator(i) : cases.CloseParenToken;
+            types.Add(new JRightPadded<TypeTree>(type, ExtractSpaceBefore(next), Markers.Empty));
+            _cursor = next.Span.End;
+        }
+
+        _cursor = cases.CloseParenToken.Span.End;
+        return new JContainer<TypeTree>(before, types, Markers.Empty);
     }
 
     /// <summary>
@@ -7797,7 +7984,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         var typeExpr = VisitType(declExpr.Type);
 
         // Parse the variable designation
-        Expression variables = ParseVariableDesignation(declExpr.Designation);
+        Expression variables = ParseVariableDesignation(declExpr.Designation, _typeMapping?.Type(declExpr));
 
         return new DeclarationExpression(
             Tree.RandomId(),
@@ -7813,21 +8000,26 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return ParseDeclarationExpression(node);
     }
 
-    private Expression ParseVariableDesignation(VariableDesignationSyntax designation)
+    private VariableDesignation? ParseDesignation(VariableDesignationSyntax? designation, JavaType? type) =>
+        designation != null ? (VariableDesignation)ParseVariableDesignation(designation, type) : null;
+
+    /// <param name="type">The type of the whole declaration, which a discard or a list of variables has no symbol for.</param>
+    private Expression ParseVariableDesignation(VariableDesignationSyntax designation, JavaType? type)
     {
         if (designation is SingleVariableDesignationSyntax singleVar)
         {
             var varPrefix = ExtractSpaceBefore(singleVar.Identifier);
             _cursor = singleVar.Identifier.Span.End;
 
+            var variable = _typeMapping?.VariableType(singleVar);
             var varName = new Identifier(
                 Tree.RandomId(),
                 Space.Empty,
                 Markers.Empty,
                 [],
                 singleVar.Identifier.Text,
-                null,
-                null
+                variable?.Type,
+                variable
             );
 
             return new SingleVariableDesignation(
@@ -7848,7 +8040,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 "_",
-                null,
+                type,
                 null
             );
 
@@ -7868,7 +8060,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             for (int i = 0; i < parenDesig.Variables.Count; i++)
             {
                 var v = parenDesig.Variables[i];
-                var varExpr = (VariableDesignation)ParseVariableDesignation(v);
+                var varExpr = (VariableDesignation)ParseVariableDesignation(v, _typeMapping?.PatternType(v));
 
                 Space afterSpace = Space.Empty;
                 if (i < parenDesig.Variables.Count - 1)
@@ -7890,7 +8082,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 parenPrefix,
                 Markers.Empty,
                 new JContainer<VariableDesignation>(Space.Empty, variables, Markers.Empty),
-                null // type
+                type
             );
         }
         else
@@ -7946,7 +8138,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // overwrite with the statement-level prefix.
 
         // Parse the type
-        var typeExpr = VisitType(node.Type);
+        var modifiers = new List<Modifier>();
+        var typeExpr = VisitDeclarationType(node.Type, modifiers);
 
         // Parse variables
         var variables = new List<JRightPadded<NamedVariable>>();
@@ -8019,12 +8212,29 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Space.Empty,
             Markers.Empty,
             [],
-            [],
+            modifiers,
             typeExpr,
             null,
             [],
             variables
         );
+    }
+
+    /// <summary>
+    /// Visits the type of a local, of a <c>for</c>, <c>foreach</c> or <c>using</c> variable. Roslyn makes the
+    /// <c>scoped</c> of <c>scoped Span&lt;byte&gt; buffer</c> part of the type, but it is a modifier of the
+    /// declaration, as it is of a parameter, so it is added to <paramref name="modifiers"/>.
+    /// </summary>
+    private TypeTree? VisitDeclarationType(TypeSyntax type, List<Modifier> modifiers)
+    {
+        if (type is ScopedTypeSyntax scoped)
+        {
+            var scopedPrefix = ExtractSpaceBefore(scoped.ScopedKeyword);
+            _cursor = scoped.ScopedKeyword.Span.End;
+            modifiers.Add(CreateModifier(scopedPrefix, scoped.ScopedKeyword));
+            type = scoped.Type;
+        }
+        return VisitType(type);
     }
 
     public override J VisitLocalDeclarationStatement(LocalDeclarationStatementSyntax node)
@@ -8061,8 +8271,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _pendingSemicolonSpace = ExtractSpaceBefore(node.SemicolonToken);
         _cursor = node.SemicolonToken.Span.End;
 
-        // Merge modifiers and prefix from the statement level into the VariableDeclarations
-        return varDecl.WithPrefix(prefix).WithModifiers(modifiers);
+        // Merge modifiers and prefix from the statement level into the VariableDeclarations,
+        // ahead of the declaration's own scoped
+        return varDecl.WithPrefix(prefix).WithModifiers([.. modifiers, .. varDecl.Modifiers]);
     }
 
     public override J VisitFieldDeclaration(FieldDeclarationSyntax node)
@@ -8314,6 +8525,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         // Parse modifiers (async, static, etc.)
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
@@ -8339,45 +8557,20 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null
         );
 
-        // Parse parameters
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (int i = 0; i < node.ParameterList.Parameters.Count; i++)
+        // Parse type parameters (e.g., <T, U>)
+        JContainer<TypeParameter>? typeParameters = null;
+        if (node.TypeParameterList != null)
         {
-            var p = node.ParameterList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-            if (paramStatement is Statement stmt)
-            {
-                Space afterSpace = Space.Empty;
-                if (i < node.ParameterList.Parameters.Count - 1)
-                {
-                    var separatorToken = node.ParameterList.Parameters.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separatorToken);
-                    _cursor = separatorToken.Span.End;
-                }
-                else
-                {
-                    afterSpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-                }
-                parameters.Add(new JRightPadded<Statement>(stmt, afterSpace, Markers.Empty));
-            }
+            typeParameters = ParseTypeParameterList(node.TypeParameterList);
         }
 
-        if (parameters.Count == 0)
+        var paramsContainer = ParseParameterList(node.ParameterList);
+
+        // Merge constraint clauses into type parameters (constraints appear after params in source)
+        if (typeParameters != null && node.ConstraintClauses.Count > 0)
         {
-            var emptySpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-            paramsPrefix = new Space(paramsPrefix.Whitespace, paramsPrefix.Comments);
+            typeParameters = MergeConstraintClauses(typeParameters, node.ConstraintClauses);
         }
-
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(
-            paramsPrefix,
-            parameters,
-            Markers.Empty
-        );
 
         // Parse body
         Block? body = null;
@@ -8389,16 +8582,21 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             body = BuildExpressionBodiedBlock(node.ExpressionBody, node.SemicolonToken);
         }
+        else if (node.SemicolonToken != default)
+        {
+            // An extern local function: [DllImport("lib")] static extern int Native(int x);
+            body = SemicolonBody(node.SemicolonToken);
+        }
 
-        return new MethodDeclaration(
+        var localFunction = new MethodDeclaration(
             Tree.RandomId(),
-            prefix,
+            attributeLists.Count > 0 ? declarationPrefix : prefix,
             node.ExpressionBody != null
                 ? Markers.Build([new ExpressionBodied(Tree.RandomId())])
                 : Markers.Empty,
             [],
             modifiers,
-            null, // TypeParameters
+            typeParameters,
             returnType,
             name,
             paramsContainer,
@@ -8408,6 +8606,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null, // DefaultValue
             _typeMapping?.MethodType(node)
         );
+
+        return WithAttributeLists(prefix, attributeLists, localFunction);
     }
 
     /// <summary>
@@ -8477,7 +8677,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     [],
                     "var",
-                    null,
+                    _typeMapping?.Type(identifier),
                     null
                 );
             }
@@ -8490,13 +8690,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     [],
                     identifier.Identifier.Text,
                     _typeMapping?.Type(identifier),
-                    null
+                    _typeMapping?.FieldType(identifier)
                 );
             }
         }
         else if (type is GenericNameSyntax genericName)
         {
-            // Handle generic types like List<int>, Dictionary<string, int>
+            // Handle generic types like List<int>, Dictionary<string, int>. A method group with type arguments, as
+            // Handler<int> passed as a delegate, names the method, as one without them does.
             _cursor = genericName.Identifier.Span.End;
             var clazz = new Identifier(
                 Tree.RandomId(),
@@ -8504,7 +8705,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 genericName.Identifier.Text,
-                _typeMapping?.RawType(genericName),
+                _typeMapping?.RawType(genericName) ?? _typeMapping?.MethodGroup(genericName),
                 null
             );
 
@@ -8516,7 +8717,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 clazz,
                 typeParams,
-                _typeMapping?.Type(type)
+                _typeMapping?.Type(type) ?? _typeMapping?.MethodGroupType(genericName)
             );
         }
         else if (type is QualifiedNameSyntax qualified)
@@ -8537,6 +8738,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             // C# can have multiple rank specifiers: int[][,] has two specifiers
             // Process from innermost (first) to outermost (last)
             TypeTree result = elementType;
+            var types = new Stack<JavaType?>();
+            for (var arrayOrElement = _typeMapping?.Type(arrayType); types.Count < arrayType.RankSpecifiers.Count; arrayOrElement = (arrayOrElement as JavaType.Array)?.ElemType)
+            {
+                types.Push(arrayOrElement);
+            }
             foreach (var rankSpec in arrayType.RankSpecifiers)
             {
                 // Get the space before the [
@@ -8554,13 +8760,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     result,
                     null,
                     new JLeftPadded<Space>(bracketPrefix, innerSpace),
-                    null
+                    types.Pop()
                 );
-            }
-
-            if (result is ArrayType outermost)
-            {
-                result = outermost.WithType(_typeMapping?.Type(arrayType));
             }
 
             return result;
@@ -8585,7 +8786,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 {
                     var namePrefix = ExtractSpaceBefore(element.Identifier);
                     _cursor = element.Identifier.Span.End;
-                    elemName = new Identifier(Tree.RandomId(), namePrefix, Markers.Empty, [], element.Identifier.Text, null, null);
+                    var field = _typeMapping?.VariableType(element);
+                    elemName = new Identifier(Tree.RandomId(), namePrefix, Markers.Empty, [], element.Identifier.Text, field?.Type, field);
                 }
 
                 var tupleElement = new TupleElement(
@@ -8683,9 +8885,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (type is ScopedTypeSyntax scopedType)
         {
-            // 'scoped' is a modifier on the enclosing declaration, not a type wrapper.
-            // We advance past the keyword and recurse on the inner type.
-            // The 'scoped' modifier is handled at the parameter/variable declaration level.
+            // 'scoped' is a modifier on the enclosing declaration, not a type wrapper: a parameter's is
+            // among its modifiers, and VisitDeclarationType makes a local's one. Only a declaration
+            // expression, as in 'out scoped Span<int> s', reaches here, and it has no modifiers to keep it.
             _cursor = scopedType.ScopedKeyword.Span.End;
             return VisitType(scopedType.Type);
         }
@@ -8726,6 +8928,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         // Build up the qualified name as nested FieldAccess
         // System.Collections.Generic becomes FieldAccess(FieldAccess(System, Collections), Generic)
+        // A generic name parameterizes the name it ends, as an unqualified one does: System.Collections.Generic.List<int>
+        // becomes ParameterizedType(FieldAccess(System.Collections.Generic, List), <int>), and Outer<int>.Inner becomes
+        // FieldAccess(ParameterizedType(Outer, <int>), Inner).
 
         // Get the left side (could be another qualified name or simple identifier)
         Expression left;
@@ -8733,8 +8938,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             left = (Expression)VisitQualifiedName(leftQualified, Space.Empty);
         }
+        else if (qualified.Left is GenericNameSyntax or AliasQualifiedNameSyntax)
+        {
+            left = (Expression)VisitType(qualified.Left)!;
+        }
         else if (qualified.Left is IdentifierNameSyntax leftIdent)
         {
+            // A type that qualifies a nested type's name, as Outer in Outer.Inner, is a use of the type. A namespace
+            // has no type.
             _cursor = leftIdent.Identifier.Span.End;
             left = new Identifier(
                 Tree.RandomId(),
@@ -8742,7 +8953,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 leftIdent.Identifier.Text,
-                null,
+                _typeMapping?.Type(leftIdent),
                 null
             );
         }
@@ -8767,27 +8978,38 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         // Get the right side identifier
         var rightPrefix = ExtractPrefix(qualified.Right);
-        // For generic right side (e.g. List<int>), include full text including type args
-        var rightText = qualified.Right is GenericNameSyntax
-            ? qualified.Right.ToString().TrimStart()
-            : qualified.Right.Identifier.Text;
-        _cursor = qualified.Right.Span.End;
+        _cursor = qualified.Right.Identifier.Span.End;
+        var generic = qualified.Right as GenericNameSyntax;
+        var rightType = generic != null ? _typeMapping?.RawType(generic) : _typeMapping?.Type(qualified.Right);
         var right = new Identifier(
             Tree.RandomId(),
             rightPrefix,
             Markers.Empty,
             [],
-            rightText,
-            _typeMapping?.Type(qualified.Right),
-            null
+            qualified.Right.Identifier.Text,
+            rightType,
+            // x is Color.Red names a constant with the syntax of a type
+            _typeMapping?.FieldType(qualified.Right)
         );
 
-        return new FieldAccess(
+        var access = new FieldAccess(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             left,
             new JLeftPadded<Identifier>(dotSpace, right),
+            generic != null ? rightType : _typeMapping?.Type(qualified)
+        );
+        if (generic == null)
+            return access;
+
+        var typeArguments = ParseTypeArgumentList(generic.TypeArgumentList);
+        return new ParameterizedType(
+            Tree.RandomId(),
+            Space.Empty,
+            Markers.Empty,
+            access,
+            typeArguments,
             _typeMapping?.Type(qualified)
         );
     }
@@ -8861,30 +9083,16 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var hashPos = FindDirectiveStart(_cursor, targetPosition);
             if (hashPos < 0) break;
 
-            // Extract the keyword after '#'
-            var kwStart = hashPos + 1;
-            while (kwStart < targetPosition && _source[kwStart] == ' ') kwStart++;
-            var keyword = GetDirectiveKeyword(kwStart, targetPosition);
+            var keyword = GetDirectiveKeyword(_source, hashPos, targetPosition);
 
             // Stop at conditional directives — let them be consumed by ExtractPrefix
             if (keyword is "if" or "elif" or "else" or "endif")
                 break;
 
             // Capture prefix (whitespace and comments before '#')
-            var prefix = _cursor < hashPos ? CachedFormat(_source[_cursor..hashPos]) : Space.Empty;
+            var prefix = _cursor < hashPos ? CachedFormat(_source[_cursor..hashPos], _cursor) : Space.Empty;
 
-            // Find end of directive content (before line ending)
-            var contentEnd = hashPos;
-            while (contentEnd < targetPosition && _source[contentEnd] != '\r' && _source[contentEnd] != '\n')
-                contentEnd++;
-
-            if (!TakesPreprocessingMessage(keyword))
-            {
-                var commentStart = FindTrailingCommentStart(hashPos, contentEnd);
-                if (commentStart >= 0) contentEnd = commentStart;
-                while (contentEnd > hashPos && char.IsWhiteSpace(_source[contentEnd - 1]))
-                    contentEnd--;
-            }
+            var contentEnd = FindDirectiveEnd(_source, hashPos, targetPosition, keyword);
 
             var directiveText = _source[hashPos..contentEnd];
             var directive = ParseDirectiveText(prefix, directiveText);
@@ -8958,43 +9166,58 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return -1;
     }
 
-    /// <summary>
-    /// Extracts the directive keyword starting at the given position.
-    /// </summary>
-    private string GetDirectiveKeyword(int pos, int maxPos)
+    private static string GetDirectiveKeyword(string text, int hashPos, int maxPos)
     {
+        var pos = hashPos + 1;
+        while (pos < maxPos && text[pos] is ' ' or '\t') pos++;
         var start = pos;
-        while (pos < maxPos && char.IsLetter(_source[pos])) pos++;
-        return pos > start ? _source[start..pos] : "";
+        while (pos < maxPos && char.IsLetter(text[pos])) pos++;
+        return pos > start ? text[start..pos] : "";
+    }
+
+    private static int FindDirectiveEnd(string text, int hashPos, int maxPos, string keyword)
+    {
+        var contentEnd = hashPos;
+        while (contentEnd < maxPos && text[contentEnd] != '\r' && text[contentEnd] != '\n')
+            contentEnd++;
+
+        if (!TakesPreprocessingMessage(keyword))
+        {
+            var commentStart = FindTrailingCommentStart(text, hashPos, contentEnd);
+            if (commentStart >= 0) contentEnd = commentStart;
+            while (contentEnd > hashPos && char.IsWhiteSpace(text[contentEnd - 1]))
+                contentEnd--;
+        }
+        return contentEnd;
     }
 
     private static bool TakesPreprocessingMessage(string keyword) =>
         keyword is "region" or "error" or "warning";
 
-    private int FindTrailingCommentStart(int from, int to)
+    private static int FindTrailingCommentStart(string text, int from, int to)
     {
         var comments = new List<(int Start, int End)>();
         var i = from;
         while (i < to)
         {
-            var c = _source[i];
+            var c = text[i];
             if (c == '"')
             {
                 i++;
-                while (i < to && _source[i] != '"')
-                    i += _source[i] == '\\' ? 2 : 1;
+                while (i < to && text[i] != '"')
+                    i += text[i] == '\\' ? 2 : 1;
                 i++;
             }
-            else if (c == '/' && i + 1 < to && _source[i + 1] == '/')
+            else if (c == '/' && i + 1 < to && text[i + 1] == '/')
             {
                 comments.Add((i, to));
                 break;
             }
-            else if (c == '/' && i + 1 < to && _source[i + 1] == '*')
+            else if (c == '/' && i + 1 < to && text[i + 1] == '*')
             {
                 var start = i;
                 i += 2;
-                while (i + 1 < to && !(_source[i] == '*' && _source[i + 1] == '/')) i++;
+                while (i + 1 < to && !(text[i] == '*' && text[i + 1] == '/')) i++;
                 i = Math.Min(i + 2, to);
                 comments.Add((start, i));
             }
@@ -9008,7 +9231,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         while (true)
         {
             var scan = split;
-            while (scan > from && (_source[scan - 1] == ' ' || _source[scan - 1] == '\t')) scan--;
+            while (scan > from && (text[scan - 1] == ' ' || text[scan - 1] == '\t')) scan--;
             var index = comments.FindLastIndex(x => x.End == scan);
             if (index < 0) break;
             split = comments[index].Start;
@@ -9016,7 +9239,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         if (split == to) return -1;
 
-        while (split > from && (_source[split - 1] == ' ' || _source[split - 1] == '\t')) split--;
+        while (split > from && (text[split - 1] == ' ' || text[split - 1] == '\t')) split--;
         return split;
     }
 
@@ -9215,11 +9438,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (rest.StartsWith("default"))
             return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Default, null, null);
 
-        // Numeric: " 200" or " 200 \"file.cs\""
         var spaceLen = afterKeyword.Length - afterKeyword.TrimStart().Length;
         var linePrefix = spaceLen > 0 ? Space.Format(afterKeyword[..spaceLen]) : Space.Empty;
 
-        // Parse line number
+        // Span, as Razor generates: " (1,13)-(1,24) \"file.razor\"", with an optional character offset before
+        // the file. The positions and the offset are kept as written.
+        if (rest.StartsWith('('))
+        {
+            var fileStart = rest.IndexOf('"');
+            var spanText = (fileStart < 0 ? rest : rest[..fileStart]).TrimEnd();
+            var span = new Literal(
+                Tree.RandomId(), linePrefix, Markers.Empty,
+                spanText, spanText, null,
+                JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
+            );
+            return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Span, span,
+                ParseLineDirectiveFile(rest[spanText.Length..]));
+        }
+
+        // Numeric: " 200" or " 200 \"file.cs\""
         var numEnd = 0;
         while (numEnd < rest.Length && char.IsDigit(rest[numEnd])) numEnd++;
         var lineNum = rest[..numEnd];
@@ -9229,25 +9466,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             JavaType.Primitive.Of(JavaType.PrimitiveKind.Int)
         );
 
-        // Optional file
-        Expression? file = null;
-        if (numEnd < rest.Length)
-        {
-            var fileRest = rest[numEnd..];
-            var fileSpaceLen = fileRest.Length - fileRest.TrimStart().Length;
-            var fileTrimmed = fileRest.TrimStart();
-            if (fileTrimmed.StartsWith('"'))
-            {
-                var filePrefix = fileSpaceLen > 0 ? Space.Format(fileRest[..fileSpaceLen]) : Space.Empty;
-                file = new Literal(
-                    Tree.RandomId(), filePrefix, Markers.Empty,
-                    fileTrimmed.Trim('"'), fileTrimmed, null,
-                    JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
-                );
-            }
-        }
+        return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Numeric, line,
+            ParseLineDirectiveFile(rest[numEnd..]));
+    }
 
-        return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Numeric, line, file);
+    /// <summary>
+    /// The optional file name that ends a #line directive, in the text after its line or span.
+    /// </summary>
+    private static Literal? ParseLineDirectiveFile(string afterLine)
+    {
+        var fileTrimmed = afterLine.TrimStart();
+        if (!fileTrimmed.StartsWith('"'))
+            return null;
+        var fileSpaceLen = afterLine.Length - fileTrimmed.Length;
+        var filePrefix = fileSpaceLen > 0 ? Space.Format(afterLine[..fileSpaceLen]) : Space.Empty;
+        return new Literal(
+            Tree.RandomId(), filePrefix, Markers.Empty,
+            fileTrimmed.Trim('"'), fileTrimmed, null,
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
+        );
     }
 
     #endregion
@@ -9320,11 +9557,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Identifier with right padding (space before "in")
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
         var afterIdent = ExtractSpaceBefore(node.InKeyword);
         _cursor = node.InKeyword.Span.End;
@@ -9332,14 +9570,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Expression
         var expression = (Expression)Visit(node.Expression)!;
 
-        return new FromClause(
+        return WithCalledMethods(new FromClause(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             typeIdentifier,
             new JRightPadded<Identifier>(ident, afterIdent, Markers.Empty),
             expression
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitLetClause(LetClauseSyntax node)
@@ -9350,24 +9588,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Identifier with right padding (space before "=")
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
         var afterIdent = ExtractSpaceBefore(node.EqualsToken);
         _cursor = node.EqualsToken.Span.End;
 
         var expression = (Expression)Visit(node.Expression)!;
 
-        return new LetClause(
+        return WithCalledMethods(new LetClause(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             new JRightPadded<Identifier>(ident, afterIdent, Markers.Empty),
             expression
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitJoinClause(JoinClauseSyntax node)
@@ -9378,11 +9617,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Identifier
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
         var afterIdent = ExtractSpaceBefore(node.InKeyword);
         _cursor = node.InKeyword.Span.End;
@@ -9409,7 +9649,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             into = new JLeftPadded<JoinIntoClause>(intoPrefix, joinInto);
         }
 
-        return new JoinClause(
+        return WithCalledMethods(new JoinClause(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
@@ -9418,7 +9658,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             new JRightPadded<Expression>(leftExpr, afterLeftExpr, Markers.Empty),
             rightExpr,
             into
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitJoinIntoClause(JoinIntoClauseSyntax node)
@@ -9428,11 +9668,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
 
         return new JoinIntoClause(
@@ -9450,12 +9691,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var condition = (Expression)Visit(node.Condition)!;
 
-        return new WhereClause(
+        return WithCalledMethods(new WhereClause(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             condition
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitOrderByClause(OrderByClauseSyntax node)
@@ -9505,13 +9746,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 : DirectionKind.Ascending;
         }
 
-        return new Ordering(
+        return WithCalledMethods(new Ordering(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             new JRightPadded<Expression>(expression, afterExpr, Markers.Empty),
             direction
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitSelectClause(SelectClauseSyntax node)
@@ -9521,12 +9762,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var expression = (Expression)Visit(node.Expression)!;
 
-        return new SelectClause(
+        return WithCalledMethods(new SelectClause(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             expression
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitGroupClause(GroupClauseSyntax node)
@@ -9540,13 +9781,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var key = (Expression)Visit(node.ByExpression)!;
 
-        return new GroupClause(
+        return WithCalledMethods(new GroupClause(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             new JRightPadded<Expression>(groupExpr, afterGroupExpr, Markers.Empty),
             key
-        );
+        ), _typeMapping?.QueryMethods(node));
     }
 
     public override J VisitQueryContinuation(QueryContinuationSyntax node)
@@ -9556,11 +9797,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var identPrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
+        var variable = _typeMapping?.VariableType(node);
         var ident = new Identifier(
             Tree.RandomId(), identPrefix, Markers.Empty,
             [],
-            node.Identifier.Text, null,
-            null
+            node.Identifier.Text, variable?.Type,
+            variable
         );
 
         var body = (QueryBody)VisitQueryBody(node.Body);
@@ -9584,9 +9826,10 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return Space.Empty;
         }
 
-        var whitespace = _source[_cursor..start];
+        var from = _cursor;
+        var whitespace = _source[from..start];
         _cursor = start;
-        return CachedFormat(whitespace);
+        return CachedFormat(whitespace, from);
     }
 
     private static Binary.OperatorType MapBinaryOperator(SyntaxKind kind)
@@ -9641,6 +9884,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
+    /// The body of a member that ends in a semicolon in its place, as an abstract or extern one does: an
+    /// empty block with a <see cref="Semicolon"/>, whose prefix is the space before the semicolon. The
+    /// cursor is advanced past the semicolon.
+    /// </summary>
+    private Block SemicolonBody(SyntaxToken semicolonToken)
+    {
+        var semicolonPrefix = ExtractSpaceBefore(semicolonToken);
+        _cursor = semicolonToken.Span.End;
+        return new Block(Tree.RandomId(), semicolonPrefix, Markers.Build([new Semicolon(Tree.RandomId())]),
+            new JRightPadded<bool>(false, Space.Empty, Markers.Empty), [], Space.Empty);
+    }
+
+    /// <summary>
     /// Wraps a statement in JRightPadded, consuming any pending semicolon space into After.
     /// </summary>
     private JRightPadded<Statement> PadStatement(Statement s)
@@ -9657,6 +9913,22 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         new(Tree.RandomId(), statement.Prefix, Markers.Empty, J.SetPrefix(statement, Space.Empty));
 
     /// <summary>
+    /// <paramref name="tree"/> marked with a method it calls although its source names no method.
+    /// </summary>
+    private static T WithCalledMethod<T>(T tree, JavaType.Method? method) where T : J =>
+        method == null ? tree : WithCalledMethods(tree, [method]);
+
+    private static T WithCalledMethods<T>(T tree, IReadOnlyList<JavaType.Method>? methods) where T : J
+    {
+        if (methods == null || methods.Count == 0)
+            return tree;
+        var markers = tree.Markers.MarkerList.Count == 0 ? new Markers(Tree.RandomId(), []) : tree.Markers;
+        foreach (var method in methods)
+            markers = markers.Add(new CalledMethod(Tree.RandomId(), method));
+        return J.SetMarkers(tree, markers);
+    }
+
+    /// <summary>
     /// The space after attribute lists belongs to the declaration they annotate, not to its first token.
     /// </summary>
     private Space ExtractPrefixAfter(SyntaxList<AttributeListSyntax> attributeLists) =>
@@ -9670,10 +9942,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return Space.Empty;
         }
 
-        var whitespace = _source[_cursor..start];
+        var from = _cursor;
+        var whitespace = _source[from..start];
         _cursor = start;
 
-        return CachedFormat(whitespace);
+        return CachedFormat(whitespace, from);
     }
 
     private Space ExtractRemaining()
@@ -9683,36 +9956,113 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return Space.Empty;
         }
 
-        var remaining = _source[_cursor..];
+        var from = _cursor;
+        var remaining = _source[from..];
         _cursor = _source.Length;
-        return CachedFormat(remaining);
+        return CachedFormat(remaining, from);
     }
 
-    private Space CachedFormat(string whitespace)
+    /// <param name="whitespace">The source text between two tokens.</param>
+    /// <param name="start">Where <paramref name="whitespace"/> starts in the source.</param>
+    private Space CachedFormat(string whitespace, int start)
     {
         if (_spaceCache.TryGetValue(whitespace, out var cached))
             return cached;
 
-        var space = Space.FormatWithComments(whitespace);
+        var space = whitespace.Contains('#') ? FormatWithDirectives(whitespace) : Space.FormatWithComments(whitespace);
         if (space.Comments.Count == 0)
         {
             _spaceCache[whitespace] = space;
             return space;
         }
 
-        // Structure any /// doc comments into the CsDocComment tree via Roslyn's XML parse.
-        return CsDocCommentParser.StructureDocComments(space);
+        // Structure any /// doc comments into the CsDocComment tree via Roslyn's XML parse,
+        // and give each cref the type or member it names.
+        var structured = CsDocCommentParser.StructureDocComments(space);
+        return _crefs == null || ReferenceEquals(structured, space)
+            ? structured
+            : _crefs.Resolve(structured, start, start + whitespace.Length);
+    }
+
+    private Space FormatWithDirectives(string text)
+    {
+        string? whitespace = null;
+        var comments = new List<Comment>();
+        var segmentStart = 0;
+        var searchFrom = 0;
+        int hashPos;
+        while ((hashPos = FindDirectiveStart(text, searchFrom)) >= 0)
+        {
+            var keyword = GetDirectiveKeyword(text, hashPos, text.Length);
+            var end = FindDirectiveEnd(text, hashPos, text.Length, keyword);
+            if (ParseDirectiveText(Space.Empty, text[hashPos..end]) is not { } directive)
+            {
+                searchFrom = end;
+                continue;
+            }
+            AppendSegment(text[segmentStart..hashPos]);
+            comments.Add(new DirectiveComment(Tree.RandomId(), Markers.Empty, directive, ""));
+            segmentStart = searchFrom = end;
+        }
+        AppendSegment(text[segmentStart..]);
+        return comments.Count > 0 ? new Space(whitespace ?? "", comments) : Space.FormatWithComments(text);
+
+        void AppendSegment(string segment)
+        {
+            var space = Space.FormatWithComments(segment);
+            if (comments.Count == 0)
+                whitespace = space.Whitespace;
+            else
+                comments[^1] = ((DirectiveComment)comments[^1]).WithSuffix(space.Whitespace);
+            foreach (var comment in space.Comments)
+                comments.Add(comment);
+        }
+    }
+
+    /// <summary>
+    /// The next '#' in <paramref name="text"/> at or after <paramref name="from"/> that starts a
+    /// directive line: outside comments and preceded only by whitespace on its line.
+    /// </summary>
+    private static int FindDirectiveStart(string text, int from)
+    {
+        for (var i = from; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '/' && i + 1 < text.Length && text[i + 1] == '/')
+            {
+                while (i < text.Length && text[i] != '\n') i++;
+            }
+            else if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                var close = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (close < 0) return -1;
+                i = close + 1;
+            }
+            else if (c == '#')
+            {
+                var lineStart = i;
+                while (lineStart > 0 && text[lineStart - 1] is ' ' or '\t') lineStart--;
+                if (lineStart == 0 || text[lineStart - 1] is '\n' or '\r')
+                    return i;
+            }
+        }
+        return -1;
     }
 
     /// <summary>
     /// If the BaseTypeSyntax has an ArgumentList (e.g., Base(x, y) in primary constructor base calls),
     /// wraps the TypeTree in a TypeWithArguments node. Otherwise returns the type unchanged.
+    /// The TypeWithArguments carries the base constructor it calls in a <see cref="CalledMethod"/>.
     /// </summary>
     private TypeTree WrapWithArguments(TypeTree typeTree, BaseTypeSyntax baseType)
     {
         if (baseType is not PrimaryConstructorBaseTypeSyntax pcBase)
             return typeTree;
+        return WithCalledMethod(WrapWithArgumentList(typeTree, pcBase), _typeMapping?.MethodType(pcBase));
+    }
 
+    private TypeWithArguments WrapWithArgumentList(TypeTree typeTree, PrimaryConstructorBaseTypeSyntax pcBase)
+    {
         var argList = pcBase.ArgumentList;
 
         if (argList.Arguments.Count == 0)
@@ -9758,19 +10108,6 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return new TypeWithArguments(Tree.RandomId(), jTree.Prefix, Markers.Empty,
             (TypeTree)((dynamic)typeTree).WithPrefix(Space.Empty),
             new JContainer<Expression>(argsPrefix, args, Markers.Empty));
-    }
-
-    private void SkipTo(int position)
-    {
-        if (position > _cursor)
-        {
-            _cursor = position;
-        }
-    }
-
-    private void SkipToken(SyntaxToken token)
-    {
-        _cursor = token.Span.End;
     }
 
     public override J VisitGotoStatement(GotoStatementSyntax node)
@@ -9824,7 +10161,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.Declaration != null)
         {
             var declPrefix = ExtractPrefix(node.Declaration);
-            var typeExpr = VisitType(node.Declaration.Type);
+            var modifiers = new List<Modifier>();
+            var typeExpr = VisitDeclarationType(node.Declaration.Type, modifiers);
 
             var variables = new List<JRightPadded<NamedVariable>>();
             for (int i = 0; i < node.Declaration.Variables.Count; i++)
@@ -9862,7 +10200,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], [], typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
             innerExpr = AsExpression(varDecl);
         }
         else
@@ -9938,14 +10276,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
 
         _cursor = node.ArgumentList.CloseBracketToken.Span.End;
-        return new ImplicitElementAccess(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Expression>(bracketPrefix, args, Markers.Empty));
+        return WithCalledMethods(
+            new ImplicitElementAccess(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Expression>(bracketPrefix, args, Markers.Empty)),
+            _typeMapping?.IndexerAccessors(node));
     }
 
     public override J VisitSlicePattern(SlicePatternSyntax node)
     {
         var prefix = ExtractPrefix(node);
         _cursor = node.DotDotToken.Span.End;
-        return new SlicePattern(Tree.RandomId(), prefix, Markers.Empty);
+        var pattern = node.Pattern != null ? VisitPatternAsExpression(node.Pattern) : null;
+        return new SlicePattern(Tree.RandomId(), prefix, Markers.Empty, pattern);
     }
 
     public override J VisitListPattern(ListPatternSyntax node)
@@ -9961,22 +10302,28 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var pattern = (Pattern)VisitPatternAsExpression(node.Patterns[i]);
 
             Space afterSpace;
-            if (i < node.Patterns.Count - 1)
+            var elemMarkers = Markers.Empty;
+            if (i < node.Patterns.SeparatorCount)
             {
                 var separatorToken = node.Patterns.GetSeparator(i);
                 afterSpace = ExtractSpaceBefore(separatorToken);
                 _cursor = separatorToken.Span.End;
+                if (i == node.Patterns.Count - 1)
+                {
+                    elemMarkers = elemMarkers.Add(new TrailingComma(Tree.RandomId(), ExtractSpaceBefore(node.CloseBracketToken)));
+                }
             }
             else
             {
                 afterSpace = ExtractSpaceBefore(node.CloseBracketToken);
             }
 
-            patterns.Add(new JRightPadded<Pattern>(pattern, afterSpace, Markers.Empty));
+            patterns.Add(new JRightPadded<Pattern>(pattern, afterSpace, elemMarkers));
         }
 
         _cursor = node.CloseBracketToken.Span.End;
-        return new ListPattern(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Pattern>(bracketPrefix, patterns, Markers.Empty), null);
+        return new ListPattern(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Pattern>(bracketPrefix, patterns, Markers.Empty),
+            ParseDesignation(node.Designation, _typeMapping?.PatternType(node)));
     }
 
     public override J VisitAliasQualifiedName(AliasQualifiedNameSyntax node)
@@ -10028,13 +10375,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse body
         var bodyStatement = (Statement)Visit(node.Statement)!;
 
-        var forEachVariableLoop = new ForEachVariableLoop(
+        var forEachVariableLoop = WithCalledMethods(new ForEachVariableLoop(
             Tree.RandomId(),
             hasAwait ? Space.Empty : prefix,
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        );
+        ), _typeMapping?.ImplicitExtensionMethods(node));
 
         if (hasAwait)
         {
@@ -10138,7 +10485,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             parameters,
             Space.Empty, // No arrow in anonymous methods
             bodyJ,
-            _typeMapping?.Type(node)
+            _typeMapping?.LambdaType(node)
         );
 
         if (modifiers.Count > 0)
@@ -10182,7 +10529,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 new JRightPadded<Expression>(
                     new Empty(Tree.RandomId(), Space.Empty, Markers.Empty),
                     Space.Empty, Markers.Empty))],
-            initializer, null);
+            initializer, _typeMapping?.TargetType(node));
 
         return new StackAllocExpression(Tree.RandomId(), prefix, Markers.Empty, newArray);
     }
@@ -10239,7 +10586,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.CloseBraceToken.Span.End;
 
         return new AnonymousObjectCreationExpression(Tree.RandomId(), prefix, Markers.Empty,
-            new JContainer<Expression>(beforeBrace, elements, Markers.Empty), null);
+            new JContainer<Expression>(beforeBrace, elements, Markers.Empty), _typeMapping?.Type(node));
     }
 
     public override J VisitAnonymousObjectMemberDeclarator(AnonymousObjectMemberDeclaratorSyntax node)
@@ -10248,7 +10595,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.NameEquals != null)
         {
             var prefix = ExtractPrefix(node);
-            var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], node.NameEquals.Name.Identifier.Text, null, null);
+            var property = _typeMapping?.VariableType(node);
+            var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], node.NameEquals.Name.Identifier.Text, property?.Type, property);
             _cursor = node.NameEquals.Name.Span.End;
 
             var eqSpace = ExtractSpaceBefore(node.NameEquals.EqualsToken);
@@ -10256,7 +10604,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
             var value = (Expression)Visit(node.Expression)!;
             return new Assignment(Tree.RandomId(), prefix, Markers.Empty, name,
-                new JLeftPadded<Expression>(eqSpace, value), null);
+                new JLeftPadded<Expression>(eqSpace, value), property?.Type);
         }
         else
         {
@@ -10275,7 +10623,23 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         var initializer = (Expression)Visit(node.Initializer)!;
 
         return new WithExpression(Tree.RandomId(), prefix, Markers.Empty,
-            expression, new JLeftPadded<Expression>(withSpace, initializer), null);
+            expression, new JLeftPadded<Expression>(withSpace, initializer), _typeMapping?.Type(node));
+    }
+
+    /// <summary>
+    /// The arguments of a C# 15 collection expression, as <c>with(capacity: 4)</c> in <c>[with(capacity: 4), 1, 2]</c>:
+    /// a call of the constructor or the method that creates the collection.
+    /// </summary>
+    public override J VisitWithElement(WithElementSyntax node)
+    {
+        var prefix = ExtractPrefix(node);
+        _cursor = node.WithKeyword.Span.End;
+
+        var methodType = _typeMapping?.MethodType(node);
+        var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], node.WithKeyword.Text, methodType, null);
+
+        return new MethodInvocation(Tree.RandomId(), prefix, Markers.Empty, null, name, null,
+            ParseArgumentList(node.ArgumentList), methodType);
     }
 
     public override J VisitSpreadElement(SpreadElementSyntax node)
@@ -10285,7 +10649,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var expression = (Expression)Visit(node.Expression)!;
 
-        return new SpreadExpression(Tree.RandomId(), prefix, Markers.Empty, expression, null);
+        return new SpreadExpression(Tree.RandomId(), prefix, Markers.Empty, expression, _typeMapping?.Type(node.Expression));
     }
 
     public override J VisitFunctionPointerType(FunctionPointerTypeSyntax node)
@@ -10370,7 +10734,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         return new FunctionPointerType(Tree.RandomId(), prefix, Markers.Empty,
             callingConvention, unmanagedConventionTypes,
-            new JContainer<TypeTree>(angleBracketSpace, paramTypes, Markers.Empty), null);
+            new JContainer<TypeTree>(angleBracketSpace, paramTypes, Markers.Empty), _typeMapping?.Type(node));
     }
 
     /// <summary>

@@ -138,10 +138,10 @@ class DependencyConstraintToRuleTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == "com.fasterxml.jackson.core" && details.requested.name == "jackson-core") {
-                          details.useVersion("2.12.5")
-                          details.because("CVE-2024-BAD")
+                  resolutionStrategy.eachDependency {
+                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                          useVersion("2.12.5")
+                          because("CVE-2024-BAD")
                       }
                   }
               }
@@ -183,10 +183,10 @@ class DependencyConstraintToRuleTest implements RewriteTest {
               repositories { mavenCentral() }
               configurations.all {
                   resolutionStrategy.eachDependency {
-                      if (this.requested.group == "com.fasterxml.jackson.core" && this.requested.name == "jackson-core") {
-                          this.useVersion("2.12.5")
-                      }
                       applyCveFixes()
+                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                          useVersion("2.12.5")
+                      }
                   }
               }
               dependencies {
@@ -227,10 +227,10 @@ class DependencyConstraintToRuleTest implements RewriteTest {
               repositories { mavenCentral() }
               configurations.all {
                   resolutionStrategy.eachDependency {
+                      println it.requested
                       if (it.requested.group == 'com.fasterxml.jackson.core' && it.requested.name == 'jackson-core') {
                           it.useVersion('2.12.5')
                       }
-                      println it.requested
                   }
               }
               dependencies {
@@ -404,6 +404,67 @@ class DependencyConstraintToRuleTest implements RewriteTest {
                       if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
                           details.useVersion('2.12.5')
                           details.because('CVE-2024-BAD')
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void newRuleIsNotChainedOntoAnIfInsideALoop() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              def cveFixes = [
+                  [group: 'com.github.ben-manes.caffeine', name: 'caffeine.*', versions: ['2.8.8': '2.9.3']],
+              ]
+
+              configurations.configureEach {
+                  resolutionStrategy.eachDependency { details ->
+                      cveFixes.each { fix ->
+                          if (details.requested.group == fix.group && details.requested.name ==~ fix.name) {
+                              def to = fix.versions[details.target.version]
+                              if (to) {
+                                  details.useVersion(to)
+                              }
+                          }
+                      }
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.slf4j:slf4j-api:1.7.36')
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              def cveFixes = [
+                  [group: 'com.github.ben-manes.caffeine', name: 'caffeine.*', versions: ['2.8.8': '2.9.3']],
+              ]
+
+              configurations.configureEach {
+                  resolutionStrategy.eachDependency { details ->
+                      cveFixes.each { fix ->
+                          if (details.requested.group == fix.group && details.requested.name ==~ fix.name) {
+                              def to = fix.versions[details.target.version]
+                              if (to) {
+                                  details.useVersion(to)
+                              }
+                          }
+                      }
+                      if (details.requested.group == 'org.slf4j' && details.requested.name == 'slf4j-api') {
+                          details.useVersion('1.7.36')
                       }
                   }
               }

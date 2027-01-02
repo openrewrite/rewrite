@@ -347,6 +347,84 @@ class UpgradeCompileSdkVersionTest implements RewriteTest {
     }
 
     @Test
+    void warnsAboutUnrecognizedString() {
+        rewriteRun(
+                buildGradle(
+                        """
+                        plugins {
+                            id 'com.android.application'
+                        }
+
+                        android {
+                            compileSdk = 'latest'
+                        }
+                        """,
+                        """
+                        plugins {
+                            id 'com.android.application'
+                        }
+
+                        android {
+                            /*~~(Couldn't update `compileSdk` to 35 because `latest` is not a version number or `android-` followed by one. Change it by hand.)~~>*/compileSdk = 'latest'
+                        }
+                        """
+                )
+        );
+    }
+
+    @Test
+    void warnsAboutFieldAccess() {
+        rewriteRun(
+                buildGradle(
+                        """
+                        plugins {
+                            id 'com.android.application'
+                        }
+
+                        android {
+                            compileSdk = Versions.COMPILE_SDK
+                        }
+                        """,
+                        """
+                        plugins {
+                            id 'com.android.application'
+                        }
+
+                        android {
+                            /*~~(Couldn't update `compileSdk` to 35 because `Versions.COMPILE_SDK` is not a version catalog entry. Change it by hand.)~~>*/compileSdk = Versions.COMPILE_SDK
+                        }
+                        """
+                )
+        );
+    }
+
+    @Test
+    void warnsAboutOtherExpressions() {
+        rewriteRun(
+                buildGradle(
+                        """
+                        plugins {
+                            id 'com.android.application'
+                        }
+
+                        android {
+                            compileSdk = 30 + 4
+                        }
+                        """,
+                        """
+                        plugins {
+                            id 'com.android.application'
+                        }
+
+                        android {
+                            /*~~(Couldn't update `compileSdk` to 35 because it is set by an expression this recipe can't follow. Change it by hand.)~~>*/compileSdk = 30 + 4
+                        }
+                        """
+                )
+        );
+    }
+
+    @Test
     void doesNotDowngrade() {
         rewriteRun(
                 buildGradle(

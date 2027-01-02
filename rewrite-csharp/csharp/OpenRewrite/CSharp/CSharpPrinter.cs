@@ -99,6 +99,11 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 p.Append(';');
                 break;
 
+            // ExtensionBlockDeclaration: trailing semicolon after closing brace (extension(int i) { };)
+            case ExtensionBlockDeclaration eb when eb.Markers.FindFirst<Semicolon>() != null:
+                p.Append(';');
+                break;
+
             // PropertyDeclaration ends with ';' when it has expression body or initializer
             case PropertyDeclaration pd when pd.ExpressionBody != null || pd.Initializer != null:
                 p.Append(';');
@@ -1099,6 +1104,16 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         return pp;
     }
 
+    public override J VisitPositionalPattern(PositionalPattern positional, PrintOutputCapture<P> p)
+    {
+        BeforeSyntax(positional, p);
+        Visit(positional.Pattern, p);
+        Visit(positional.Properties, p);
+        Visit(positional.Designation, p);
+        AfterSyntax(positional, p);
+        return positional;
+    }
+
     public override J VisitDeconstructionPattern(DeconstructionPattern dp, PrintOutputCapture<P> p)
     {
         BeforeSyntax(dp, p);
@@ -1230,6 +1245,11 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 VisitSpace(accessor.ExpressionBody.Before, p);
                 p.Append("=>");
                 Visit(accessor.ExpressionBody.Element, p);
+                var semicolonPrefix = accessor.Markers.FindFirst<SemicolonPrefix>();
+                if (semicolonPrefix != null)
+                {
+                    VisitSpace(semicolonPrefix.Prefix, p);
+                }
                 p.Append(';');
             }
         }
@@ -1378,6 +1398,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             // plain struct
             p.Append("struct");
         }
+        else if (classDecl.Markers.FindFirst<Union>() != null)
+        {
+            p.Append("union");
+        }
         else
         {
             p.Append(GetClassKindString(classDecl.ClassKind.Type));
@@ -1402,6 +1426,9 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 }
             }
         }
+
+        // Print a union's case types (C# 15), the only Permits a C# type has
+        VisitContainer("(", classDecl.Permits, ",", ")", p);
 
         // Print primary constructor (C# 12) if present
         // Find the synthesized MethodDeclaration marked with PrimaryConstructor in the body
@@ -1646,16 +1673,27 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             p.Append(';');
             AfterSyntax(method.Body, p);
         }
-        else if (method.Body != null && method.Body.Markers.FindFirst<Semicolon>() != null)
-        {
-            // Abstract/extern method — body is Block(Semicolon) holding space before ';'
-            BeforeSyntax(method.Body, p);
-            p.Append(';');
-            AfterSyntax(method.Body, p);
-        }
         else if (method.Body != null)
         {
-            VisitBlock(method.Body, p);
+            PrintBodyOrSemicolon(method.Body, p);
+        }
+    }
+
+    /// <summary>
+    /// A member's block, or the semicolon of an abstract or extern member, whose body is an empty block
+    /// with a <see cref="Semicolon"/> and the space before the semicolon as its prefix.
+    /// </summary>
+    private void PrintBodyOrSemicolon(Block body, PrintOutputCapture<P> p)
+    {
+        if (body.Markers.FindFirst<Semicolon>() != null)
+        {
+            BeforeSyntax(body, p);
+            p.Append(';');
+            AfterSyntax(body, p);
+        }
+        else
+        {
+            VisitBlock(body, p);
         }
     }
 
@@ -1905,6 +1943,14 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         // Semicolon printed by PrintStatementTerminator when used as a statement
         AfterSyntax(emp, p);
         return emp;
+    }
+
+    public override J VisitErroneous(Erroneous erroneous, PrintOutputCapture<P> p)
+    {
+        BeforeSyntax(erroneous, p);
+        p.Append(erroneous.Text);
+        AfterSyntax(erroneous, p);
+        return erroneous;
     }
 
     public override J VisitControlParentheses(ControlParentheses<Expression> cp, PrintOutputCapture<P> p)
@@ -2515,6 +2561,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             KeywordKind.Checked => "checked",
             KeywordKind.Unchecked => "unchecked",
             KeywordKind.Operator => "operator",
+            KeywordKind.Extension => "extension",
             _ => throw new InvalidOperationException($"Unknown keyword kind: {kw.Kind}")
         });
         AfterSyntax(kw, p);
@@ -2614,7 +2661,12 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
     public override J VisitConstructorConstraint(ConstructorConstraint cc, PrintOutputCapture<P> p)
     {
         BeforeSyntax(cc, p);
-        p.Append("new()");
+        var parentheses = cc.Markers.FindFirst<ConstraintParentheses>();
+        p.Append("new");
+        VisitSpace(parentheses?.Prefix ?? Space.Empty, p);
+        p.Append("(");
+        VisitSpace(parentheses?.Inside ?? Space.Empty, p);
+        p.Append(")");
         AfterSyntax(cc, p);
         return cc;
     }
@@ -3089,6 +3141,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 // Structured /// XML documentation comment — print via its own printer.
                 new CsDocCommentPrinter<P>().Visit(docComment, p);
             }
+            else if (comment is DirectiveComment directiveComment)
+            {
+                Visit(directiveComment.Directive, p);
+            }
             else
             {
                 var markers = (comment as TextComment)?.Markers.MarkerList ?? [];
@@ -3339,6 +3395,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 p.Append(" default");
                 break;
             case LineKind.Numeric:
+            case LineKind.Span:
                 Visit(lineDirective.Line, p);
                 break;
         }
@@ -3605,6 +3662,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
     {
         BeforeSyntax(slicePattern, p);
         p.Append("..");
+        Visit(slicePattern.Pattern, p);
         AfterSyntax(slicePattern, p);
         return slicePattern;
     }
@@ -3816,6 +3874,32 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         return eim;
     }
 
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration extensionBlock, PrintOutputCapture<P> p)
+    {
+        BeforeSyntax(extensionBlock, p);
+
+        foreach (var attr in extensionBlock.AttributeLists)
+        {
+            Visit(attr, p);
+        }
+
+        foreach (var mod in extensionBlock.Modifiers)
+        {
+            BeforeSyntax(mod, p);
+            p.Append(GetModifierString(mod));
+            AfterSyntax(mod, p);
+        }
+
+        Visit(extensionBlock.ExtensionKeyword, p);
+        VisitContainer("<", extensionBlock.TypeParameters, ",", ">", p);
+        PrintParameterList("(", extensionBlock.Parameters, ")", p);
+        PrintTypeParameterConstraintsInSourceOrder(extensionBlock.TypeParameters, p);
+        VisitBlock(extensionBlock.Body, p);
+
+        AfterSyntax(extensionBlock, p);
+        return extensionBlock;
+    }
+
     public override J VisitDelegateDeclaration(DelegateDeclaration delegateDeclaration, PrintOutputCapture<P> p)
     {
         BeforeSyntax(delegateDeclaration, p);
@@ -4003,7 +4087,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         }
         else
         {
-            VisitBlock(operatorDeclaration.Body, p);
+            PrintBodyOrSemicolon(operatorDeclaration.Body, p);
         }
 
         AfterSyntax(operatorDeclaration, p);
@@ -4037,6 +4121,17 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             OperatorDeclaration.OperatorKind.Caret => "^",
             OperatorDeclaration.OperatorKind.True => "true",
             OperatorDeclaration.OperatorKind.False => "false",
+            OperatorDeclaration.OperatorKind.PlusEquals => "+=",
+            OperatorDeclaration.OperatorKind.MinusEquals => "-=",
+            OperatorDeclaration.OperatorKind.StarEquals => "*=",
+            OperatorDeclaration.OperatorKind.DivisionEquals => "/=",
+            OperatorDeclaration.OperatorKind.PercentEquals => "%=",
+            OperatorDeclaration.OperatorKind.AmpersandEquals => "&=",
+            OperatorDeclaration.OperatorKind.BarEquals => "|=",
+            OperatorDeclaration.OperatorKind.CaretEquals => "^=",
+            OperatorDeclaration.OperatorKind.LeftShiftEquals => "<<=",
+            OperatorDeclaration.OperatorKind.RightShiftEquals => ">>=",
+            OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals => ">>>=",
             _ => throw new InvalidOperationException($"Unknown operator kind: {kind}")
         };
     }
@@ -4081,7 +4176,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         }
         else if (conversion.Body != null)
         {
-            VisitBlock(conversion.Body, p);
+            PrintBodyOrSemicolon(conversion.Body, p);
         }
 
         AfterSyntax(conversion, p);

@@ -22,7 +22,7 @@ import org.openrewrite.marker.Marker;
 import java.util.UUID;
 
 /**
- * In Ruby, the `do` keyword is optional for while statements.
+ * Preserves the optional {@code do} keyword in Ruby {@code while}, {@code until}, and {@code for} loops.
  */
 @Value
 @With

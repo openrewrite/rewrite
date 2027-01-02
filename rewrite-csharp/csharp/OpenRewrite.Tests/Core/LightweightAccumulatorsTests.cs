@@ -40,6 +40,9 @@ public class LightweightAccumulatorsTests : RewriteTest
             {
                 Foo();
             }
+
+            void Foo() { }
+            void Bar() { }
         }
         """;
 
@@ -161,8 +164,9 @@ public class LightweightAccumulatorsTests : RewriteTest
     public void ATemplateKeptInTheAccumulatorPasses()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new KeepsItsTemplate()),
-            CSharp(Class, Class.Replace("Foo", "Bar"))
+            spec => spec.SetRecipe(new KeepsItsTemplate())
+                .SetValidations(new Validations { TypesAttributed = false }),
+            CSharp(Class, Class.Replace("Foo();", "Bar();"))
         );
     }
 

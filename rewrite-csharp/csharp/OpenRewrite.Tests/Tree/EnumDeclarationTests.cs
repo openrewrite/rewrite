@@ -202,4 +202,16 @@ public class EnumDeclarationTests : RewriteTest
             )
         );
     }
+
+    [Theory]
+    [InlineData("public enum IntKey;")]
+    [InlineData("enum LongKey : long ;")]
+    public void EnumWithoutBody(string source)
+    {
+        RewriteRun(
+            CSharp(
+                source + "\n\nclass C { }"
+            )
+        );
+    }
 }

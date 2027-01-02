@@ -3535,6 +3535,30 @@ describe('AddImport visitor', () => {
                 )
             );
         });
+
+        test('does not count strings inside JSX attribute expressions toward the dominant quote style', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = fromVisitor(new AddImport({
+                module: 'fs',
+                member: 'readFile',
+                onlyIfReferenced: false
+            }));
+
+            await spec.rewriteRun(
+                tsx(
+                    `
+                        const a = 'one';
+                        const el = <div className={"x"} id={cond ? "y" : "z"}>{'text'}</div>;
+                    `,
+                    `
+                        import {readFile} from 'fs';
+
+                        const a = 'one';
+                        const el = <div className={"x"} id={cond ? "y" : "z"}>{'text'}</div>;
+                    `
+                )
+            );
+        });
     });
 
 

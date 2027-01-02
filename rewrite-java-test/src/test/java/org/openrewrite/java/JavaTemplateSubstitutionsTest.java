@@ -302,6 +302,52 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
     }
 
     @Test
+    void nullLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return method;
+                  }
+                  return JavaTemplate.builder("replacement(#{any()}, 0)")
+                    .contextSensitive()
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), method.getArguments().getFirst());
+              }
+          })),
+          java(
+            """
+              class Test {
+                  void replacement(String s, int i) {
+                  }
+
+                  void old(String s) {
+                  }
+
+                  void test() {
+                      old(null);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void replacement(String s, int i) {
+                  }
+
+                  void old(String s) {
+                  }
+
+                  void test() {
+                      replacement(null, 0);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void literal() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
@@ -444,7 +490,7 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
               import java.util.Map;
               class Test {
                void test(Map<String, ?> map) {
-                   System.out.println(map.get("test"));
+                System.out.println(map.get("test"));
                }
               }
               """
@@ -703,7 +749,7 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
             """
               import java.util.List;
               import java.util.stream.Stream;
-              
+
               class Example {
                   List<String> test() {
                       return Stream.of("a", "b", "c").toList();
@@ -712,7 +758,7 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
               """,
             """
               import java.util.List;
-              
+
               class Example {
                   List<String> test() {
                       return java.util.Arrays.asList("a", "b", "c");
@@ -828,6 +874,38 @@ class JavaTemplateSubstitutionsTest implements RewriteTest {
                       if (o != null) {
                           o.toString();
                       }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void preservesSpacingInsideSubstitutedExpression() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (method.getSimpleName().equals("print")) {
+                      return JavaTemplate.apply("System.out.println( #{any(String)} )", getCursor(),
+                        method.getCoordinates().replace(), method.getArguments().getFirst());
+                  }
+                  return super.visitMethodInvocation(method, ctx);
+              }
+          })),
+          java(
+            """
+              class T {
+                  void print(String readLine) {
+                      System.out.print("ip:"+readLine);
+                  }
+              }
+              """,
+            """
+              class T {
+                  void print(String readLine) {
+                      System.out.println("ip:"+readLine);
                   }
               }
               """

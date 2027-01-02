@@ -1,0 +1,18 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+dependencies:
+  foo:
+    specifier: 1.0.0
+    version: 127.0.0.1+5801/foo@1.0.0
+
+packages:
+
+  127.0.0.1+5801/foo@1.0.0:
+    resolution: {integrity: sha512-vZgkWqn2bu0CiHgVvT3PmiU687OxJZPij395kEFQL9y7GrsS3t+TiM4SU+LTB0BCFl6LK4z3uGgN+GLUiiMl9A==, registry: http://localhost:5801/, tarball: http://127.0.0.1:5801/foo/-/foo-1.0.0.tgz}
+    name: foo
+    version: 1.0.0
+    dev: false

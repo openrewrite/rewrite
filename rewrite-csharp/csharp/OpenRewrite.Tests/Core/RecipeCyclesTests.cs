@@ -36,6 +36,9 @@ public class RecipeCyclesTests : RewriteTest
               {
                   {{name}}();
               }
+
+              void Foo() { }
+              void Bar() { }
           }
           """;
 
@@ -123,7 +126,7 @@ public class RecipeCyclesTests : RewriteTest
         var failure = Assert.Throws<FailException>(() => RewriteRun(
             spec => spec.SetRecipe(new ChangeCalls(call => call.Name.SimpleName switch
             {
-                "Foo" => call.WithName(call.Name.WithSimpleName("Bar")),
+                "Foo" => call.RenamedTo("Bar"),
                 "Bar" => call.WithName(call.Name.WithId(Guid.NewGuid())),
                 _ => call
             })),
@@ -162,6 +165,23 @@ public class RecipeCyclesTests : RewriteTest
         );
     }
 
+    [Fact]
+    public void AFollowUpRunOnTheContextOfAnEarlierRunHasItsOwnDataTables()
+    {
+        var ctx = new ExecutionContext();
+        for (var run = 0; run < 2; run++)
+        {
+            RewriteRun(
+                spec => spec
+                    .SetRecipe(new RenameAndReportCalls())
+                    .SetExecutionContext(ctx)
+                    .ExpectDataTable<CalledMethod>(CalledMethods.Name, CalledMethods.InstanceName,
+                        rows => Assert.Equal([new CalledMethod { Name = "Foo" }], rows)),
+                CSharp(Calls("Foo"), Calls("Bar"))
+            );
+        }
+    }
+
     /// <summary>
     /// The recipe writes <c>A.Foo</c> as a single identifier, which it does not match again, but a fresh
     /// parse reads it as a call to <c>Foo</c> on <c>A</c>.
@@ -189,7 +209,7 @@ public class RecipeCyclesTests : RewriteTest
             spec => spec.SetRecipe(new ChangeCalls(call => call switch
             {
                 { MethodType: null } => call.WithName(call.Name.WithSimpleName("Untyped")),
-                { Name.SimpleName: "Foo" } => call.WithName(call.Name.WithSimpleName("Bar")),
+                { Name.SimpleName: "Foo" } => call.RenamedTo("Bar"),
                 _ => call
             })),
             CSharp(
@@ -222,7 +242,7 @@ public class RecipeCyclesTests : RewriteTest
     }
 
     private class RenameCalls(Dictionary<string, string> renames) : ChangeCalls(call =>
-        renames.TryGetValue(call.Name.SimpleName, out var to) ? call.WithName(call.Name.WithSimpleName(to)) : call);
+        renames.TryGetValue(call.Name.SimpleName, out var to) ? call.RenamedTo(to) : call);
 
     private class ChangeCalls(Func<MethodInvocation, ExecutionContext, MethodInvocation> change)
         : global::OpenRewrite.Core.Recipe
@@ -272,6 +292,6 @@ public class RecipeCyclesTests : RewriteTest
     private class RenameAndReportCalls() : ChangeCalls((call, ctx) =>
     {
         CalledMethods.InsertRow(ctx, new CalledMethod { Name = call.Name.SimpleName });
-        return call.Name.SimpleName == "Foo" ? call.WithName(call.Name.WithSimpleName("Bar")) : call;
+        return call.Name.SimpleName == "Foo" ? call.RenamedTo("Bar") : call;
     });
 }

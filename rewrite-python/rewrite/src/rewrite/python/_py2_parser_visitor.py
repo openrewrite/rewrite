@@ -358,14 +358,15 @@ class Py2ParserVisitor:
                 None   # field_type
             )
         elif leaf_type == 'NUMBER':
+            value, type_ = self._number_value_and_type(leaf.value)
             return j.Literal(
                 random_id(),
                 prefix,
                 Markers.EMPTY,
-                leaf.value,
+                value,
                 leaf.value,
                 None,  # unicode_escapes
-                self._number_type(leaf.value)
+                type_
             )
         elif leaf_type == 'STRING':
             return self._convert_string_literal(leaf, prefix)
@@ -3145,17 +3146,27 @@ class Py2ParserVisitor:
                 return self._parse_space(last.prefix)
         return Space.EMPTY
 
-    def _number_type(self, value: str) -> Optional[JavaType]:
-        """Determine the type of a numeric literal."""
-        value_lower = value.lower()
-        if 'j' in value_lower:
-            return None  # Complex number
-        elif '.' in value or 'e' in value_lower:
-            return JavaType.Primitive.Double
-        elif value_lower.endswith('l'):
-            return JavaType.Primitive.Long
+    @staticmethod
+    def _number_value_and_type(text: str) -> Tuple[object, Optional[JavaType]]:
+        """A numeric literal's value, and the primitive whose box holds it.
+
+        A complex literal keeps its source text and has no type.
+        """
+        lower = text.lower()
+        if 'j' in lower:
+            return text, None
+        if not lower.startswith(('0x', '0b', '0o')) and ('.' in lower or 'e' in lower):
+            return float(text), JavaType.Primitive.Double
+        digits = lower.rstrip('l')
+        if digits.startswith(('0x', '0b', '0o')):
+            value = int(digits, 0)
+        elif len(digits) > 1 and digits.startswith('0'):
+            value = int(digits, 8)  # Python 2 octal, `0777`
         else:
-            return JavaType.Primitive.Int
+            value = int(digits)
+        if -2 ** 31 <= value < 2 ** 31 and not lower.endswith('l'):
+            return value, JavaType.Primitive.Int
+        return value, JavaType.Primitive.Long if -2 ** 63 <= value < 2 ** 63 else JavaType.Primitive.None_
 
     # --- Expression folding helpers ---
 

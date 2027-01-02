@@ -45,7 +45,7 @@ class LockfileWriterTest {
                         "'resolution':{'integrity':'sha1-ChbBDewTLAqLCzb793Fo5VDvg/g='}}," +
                         "'/is-positive@1.0.0':{'resolution':{'integrity':'sha1-ChbBDewTLAqLCzb793Fo5VDvg/g='}}," +
                         "'/is-positive@2.0.0':{'resolution':{'integrity':'sha1-ChbBDewTLAqLCzb793Fo5VDvg/g='}}}}";
-        String written = LockfileWriter.writeWantedLockfile(lockfile(wanted), null);
+        String written = LockfileWriter.writeWantedLockfile(lockfile(wanted), null, PnpmRelease.PORTED);
         assertThat(written).isEqualTo("lockfileVersion: '9.0'\n" +
                                       "\n" +
                                       "importers:\n" +
@@ -90,7 +90,7 @@ class LockfileWriterTest {
     void writeLockfilesWhenNoSpecifiersButDependenciesPresent() {
         String wanted = "{'importers':{'.':{'dependencies':{'is-positive':'link:../is-positive'},'specifiers':{}}}," +
                         "'lockfileVersion':'9.0','packages':{}}";
-        String written = LockfileWriter.writeWantedLockfile(lockfile(wanted), null);
+        String written = LockfileWriter.writeWantedLockfile(lockfile(wanted), null, PnpmRelease.PORTED);
         LockfileObject read = readBack(written);
         assertThat(read.getImporters().get(".").getDependencies()).containsEntry("is-positive", "link:../is-positive");
         assertThat(read.getImporters().get(".").getSpecifiers()).containsKey("is-positive");
@@ -119,7 +119,7 @@ class LockfileWriterTest {
                           "  resolution:\n" +
                           "    integrity: " + integrity + "\n";
         String text = "lockfileVersion: '9.0'\nimporters:\n  .: {}\nsnapshots:\n" + indent(packages);
-        String written = LockfileWriter.writeWantedLockfile(readBack(text), null);
+        String written = LockfileWriter.writeWantedLockfile(readBack(text), null, PnpmRelease.PORTED);
         assertThat(written).doesNotContain("&").doesNotContain("*");
     }
 
@@ -130,7 +130,8 @@ class LockfileWriterTest {
                                          "'packages':{'/is-negative@1.0.0':{'resolution':" +
                                          "{'integrity':'sha1-ChbBDewTLAqLCzb793Fo5VDvg/g='}}}}");
         wanted.getPackages().get("/is-negative@1.0.0").setDependencies(null);
-        assertThat(LockfileWriter.writeWantedLockfile(wanted, null)).contains("/is-negative@1.0.0: {}");
+        assertThat(LockfileWriter.writeWantedLockfile(wanted, null, PnpmRelease.PORTED))
+          .contains("/is-negative@1.0.0: {}");
     }
 
     @Test
@@ -139,7 +140,8 @@ class LockfileWriterTest {
                                          "'specifiers':{'is-positive':'^1.0.0'}}},'lockfileVersion':'9.0'," +
                                          "'packages':{'is-positive@1.0.0':{'resolution':" +
                                          "{'integrity':'sha1-ChbBDewTLAqLCzb793Fo5VDvg/g='}}}}");
-        String written = LockfileWriter.writeWantedLockfile(wanted, ENV_DOC + "lockfileVersion: \"9.0\"\n");
+        String written = LockfileWriter.writeWantedLockfile(wanted, ENV_DOC + "lockfileVersion: \"9.0\"\n",
+          PnpmRelease.PORTED);
         assertThat(written).startsWith("---\n").contains("configDependencies").contains("typescript: 5.0.0");
         assertThat(readBack(written).getImporters().get(".").getDependencies()).containsEntry("is-positive", "1.0.0");
     }

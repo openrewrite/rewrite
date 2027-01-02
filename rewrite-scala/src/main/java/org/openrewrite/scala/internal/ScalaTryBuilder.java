@@ -54,9 +54,10 @@ public final class ScalaTryBuilder {
     /**
      * @param prefix    space before the {@code try} keyword
      * @param body      the try body
-     * @param catches   the catch handler as a {@code J.Block} of {@code J.Case}; before-space is
-     *                  the space before {@code catch}, an {@code OmitBraces} marker means Scala 3's
-     *                  brace-less {@code catch case} form. {@code null} when there is no catch.
+     * @param catches   the catch handler as a {@code J.Block} of {@code J.Case} or of a single handler
+     *                  expression; before-space is the space before {@code catch}, an {@code OmitBraces}
+     *                  marker means the brace-less {@code catch case} or {@code catch handler} form.
+     *                  {@code null} when there is no catch.
      * @param finalizer the finalizer block; before-space is the space before {@code finally}
      */
     public static J buildTry(Space prefix, J.Block body, @Nullable JLeftPadded<J.Block> catches,
@@ -64,7 +65,8 @@ public final class ScalaTryBuilder {
         if (catches == null || catchesFitJModel(catches.getElement())) {
             return buildJTry(prefix, body, catches, finalizer);
         }
-        boolean braceless = catches.getElement().getMarkers().findFirst(OmitBraces.class).isPresent();
+        boolean braceless = catches.getElement().getMarkers().findFirst(OmitBraces.class).isPresent() &&
+                catches.getElement().getStatements().get(0) instanceof J.Case;
         Markers tryMarkers = braceless ?
                 Markers.build(Collections.singletonList(new IndentedSyntax(Tree.randomId()))) :
                 Markers.EMPTY;

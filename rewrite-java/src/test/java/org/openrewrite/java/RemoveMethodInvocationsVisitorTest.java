@@ -411,10 +411,150 @@ class RemoveMethodInvocationsVisitorTest implements RewriteTest {
 
               public class Test {
                   public void method() throws Exception {
+                      this.customize(sb -> {}
+                      );
                   }
 
                   public void customize(Consumer<StringBuilder> securityContextCustomizer) {
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepEnclosingCallWhenBlockLambdaBecomesEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          // language=java
+          java(
+            """
+              import java.util.List;
+
+              public class Test {
+                  void method(List<String> names, StringBuilder sb) {
+                      names.forEach(name -> {
+                          sb.append(name);
+                      });
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+
+              public class Test {
+                  void method(List<String> names, StringBuilder sb) {
+                      names.forEach(name -> {
+                      });
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepEnclosingCallWhenExpressionLambdaBecomesEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          // language=java
+          java(
+            """
+              import java.util.concurrent.ExecutorService;
+
+              public class Test {
+                  void method(ExecutorService executor, StringBuilder sb) {
+                      executor.execute(() -> sb.append("x"));
+                  }
+              }
+              """,
+            """
+              import java.util.concurrent.ExecutorService;
+
+              public class Test {
+                  void method(ExecutorService executor, StringBuilder sb) {
+                      executor.execute(() -> {});
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void emptyExpressionLambdaWithVoidBody() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.util.List clear()")),
+          // language=java
+          java(
+            """
+              import java.util.List;
+              import java.util.function.Consumer;
+
+              public class Test {
+                  Consumer<List<String>> c = list -> list.clear();
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.function.Consumer;
+
+              public class Test {
+                  Consumer<List<String>> c = list -> {};
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepExpressionLambdaWithValueBody() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.util.List add(java.lang.Object)")),
+          // language=java
+          java(
+            """
+              import java.util.List;
+              import java.util.function.Predicate;
+
+              public class Test {
+                  Predicate<List<Object>> p = list -> list.add("x");
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepEnclosingCallsOfNestedLambdas() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          // language=java
+          java(
+            """
+              import java.util.List;
+              import java.util.function.Consumer;
+
+              public class Test {
+                  void method() {
+                      this.consume(names -> names.forEach(name -> {
+                          new StringBuilder().append(name);
+                      }));
+                  }
+                  void consume(Consumer<List<String>> consumer) {}
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.function.Consumer;
+
+              public class Test {
+                  void method() {
+                      this.consume(names -> names.forEach(name -> {
+                      }));
+                  }
+                  void consume(Consumer<List<String>> consumer) {}
               }
               """
           )
@@ -643,6 +783,144 @@ class RemoveMethodInvocationsVisitorTest implements RewriteTest {
                   List<Object> emptyList = Collections.emptyList();
                   void method() {
                       emptyList.size();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void emptyBodyWithoutBraces() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          //language=java
+          java(
+            """
+              class Test {
+                  void method(StringBuilder sb, int n) {
+                      if (n > 0) sb.append("a");
+                      sb.reverse();
+                      if (n > 1) sb.append("a");
+                      else sb.append("b");
+                      for (int i = 0; i < n; i++) sb.append("c");
+                      while (n-- > 0) sb.append("d");
+                      switch (n) {
+                          case 1 -> sb.append("e");
+                          default -> sb.reverse();
+                      }
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void method(StringBuilder sb, int n) {
+                      if (n > 0) {}
+                      sb.reverse();
+                      if (n > 1) {}
+                      else {}
+                      for (int i = 0; i < n; i++) {}
+                      while (n-- > 0) {}
+                      switch (n) {
+                          case 1 -> {}
+                          default -> sb.reverse();
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCallsWhoseValueIsUsed() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.util.List isEmpty()", "java.util.List add(java.lang.Object)")),
+          //language=java
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  void method(List<String> list, boolean b) {
+                      if (list.isEmpty()) {
+                          b = true;
+                      }
+                      if (!list.isEmpty() && b) {
+                          b |= list.add("x");
+                      }
+                      while (b && list.isEmpty()) {
+                          assert list.add("x");
+                      }
+                      for (; list.isEmpty(); ) {
+                          b = switch (list.size()) {
+                              case 1 -> list.add("x");
+                              default -> false;
+                          };
+                      }
+                      do {
+                          b = false;
+                      } while (list.isEmpty());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepReceiverAsValueOfLambda() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          //language=java
+          java(
+            """
+              import java.util.function.Consumer;
+              import java.util.function.UnaryOperator;
+
+              class Test {
+                  interface Customizer extends Consumer<StringBuilder> {
+                  }
+
+                  UnaryOperator<StringBuilder> value = sb -> sb.append("a");
+                  Customizer statement = sb -> sb.append("a");
+              }
+              """,
+            """
+              import java.util.function.Consumer;
+              import java.util.function.UnaryOperator;
+
+              class Test {
+                  interface Customizer extends Consumer<StringBuilder> {
+                  }
+
+                  UnaryOperator<StringBuilder> value = sb -> sb;
+                  Customizer statement = sb -> {};
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void emptyLambdaOfUnqualifiedCall() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("Test log()")),
+          //language=java
+          java(
+            """
+              class Test {
+                  Runnable r = () -> log();
+
+                  void log() {
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Runnable r = () -> {};
+
+                  void log() {
                   }
               }
               """

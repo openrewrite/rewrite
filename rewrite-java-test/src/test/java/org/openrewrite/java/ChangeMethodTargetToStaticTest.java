@@ -21,9 +21,52 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ChangeMethodTargetToStaticTest implements RewriteTest {
+
+    @Test
+    void preserveCommentBeforeImportFollowingNewTarget() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
+            new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
+          ),
+          java(
+            """
+              package example;
+
+              import java.nio.file.Files;
+              import java.nio.file.Paths;
+
+               //           import java.io.PrintStream;  //Never used?
+                            import java.util.List;
+
+              class T {
+                  boolean exists(List<String> paths) {
+                      return Files.exists(Paths.get(paths.get(0)));
+                  }
+              }
+              """,
+            """
+              package example;
+
+              import java.nio.file.Files;
+              import java.nio.file.Path;
+
+               //           import java.io.PrintStream;  //Never used?
+                            import java.util.List;
+
+              class T {
+                  boolean exists(List<String> paths) {
+                      return Files.exists(Path.of(paths.get(0)));
+                  }
+              }
+              """
+          )
+        );
+    }
 
     @Test
     void targetToStatic() {
@@ -146,6 +189,105 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
                  boolean test(Object x, Object y) {
                      return Objects.equals(Objects.equals(x, y), y);
                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifyTargetTypeHiddenByNestedClass() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
+            new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
+          ),
+          java(
+            """
+              import java.nio.file.*;
+              import java.util.function.Function;
+
+              class Test {
+                  static class Path {
+                      static int of(String first) {
+                          return 1;
+                      }
+                  }
+
+                  Object call() {
+                      return Paths.get("a");
+                  }
+
+                  Function<String, Object> reference() {
+                      return Paths::get;
+                  }
+              }
+              """,
+            """
+              import java.util.function.Function;
+
+              class Test {
+                  static class Path {
+                      static int of(String first) {
+                          return 1;
+                      }
+                  }
+
+                  Object call() {
+                      return java.nio.file.Path.of("a");
+                  }
+
+                  Function<String, Object> reference() {
+                      return java.nio.file.Path::of;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifyTargetTypeOnlyWhereItsNameIsHidden() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
+            new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
+          ),
+          java(
+            """
+              import java.nio.file.*;
+
+              class Test {
+                  <Path> Object typeParameter() {
+                      return Paths.get("a");
+                  }
+
+                  Object variable() {
+                      String Path = "a";
+                      return Paths.get(Path);
+                  }
+
+                  Object visible() {
+                      return Paths.get("a");
+                  }
+              }
+              """,
+            """
+              import java.nio.file.Path;
+
+              class Test {
+                  <Path> Object typeParameter() {
+                      return java.nio.file.Path.of("a");
+                  }
+
+                  Object variable() {
+                      String Path = "a";
+                      return java.nio.file.Path.of(Path);
+                  }
+
+                  Object visible() {
+                      return Path.of("a");
+                  }
               }
               """
           )
@@ -561,7 +703,7 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
             """
               import a.A;
               import b.B;
-              
+
               class C {
                  public void test() {
                      A a = new A();
@@ -626,5 +768,12 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeMethodTargetToStatic(
+          "org.easymock.IMocksControl createMock(..)", "org.mockito.Mockito", null, null).getInstanceName())
+          .isEqualTo("Change method target to static `org.easymock.IMocksControl createMock(..)` to `Mockito`");
     }
 }

@@ -226,7 +226,8 @@ public class OpenRewriteModelBuilder {
      * {@code MAVEN_CENTRAL_MIRROR_PASSWORD} are all set, returns a Groovy init-script fragment that
      * points the embedded Gradle build's Maven Central and Sonatype snapshot repositories at that
      * mirror instead, with its credentials. Other repositories stay as the build files declare them.
-     * The Gradle plugin portal contains releases that Maven Central does not, so it must stay separate.
+     * The Gradle plugin portal has releases that Maven Central does not, so it stays, but the mirror goes ahead of it
+     * because the portal redirects requests for what Maven Central has to Maven Central.
      * If any var is missing, returns the empty string.
      */
     private static String mirrorScriptSnippet() {
@@ -254,10 +255,40 @@ public class OpenRewriteModelBuilder {
                 "            }\n" +
                 "        }\n" +
                 "    }\n" +
+                "    repositories.withType(MavenArtifactRepository).all { repo ->\n" +
+                "        if (repo.url?.host == 'plugins.gradle.org') {\n" +
+                "            def mirror = repositories.maven {\n" +
+                "                it.url = __rewriteMirrorUrl\n" +
+                "                it.credentials {\n" +
+                "                    it.username = __rewriteMirrorUser\n" +
+                "                    it.password = __rewriteMirrorPass\n" +
+                "                }\n" +
+                "            }\n" +
+                // The portal may not be in the list yet, in which case the mirror is already ahead of it
+                "            if (repositories.indexOf(repo) >= 0) {\n" +
+                "                repositories.remove(mirror)\n" +
+                "                repositories.add(repositories.indexOf(repo), mirror)\n" +
+                "            }\n" +
+                "        }\n" +
+                "    }\n" +
+                "}\n" +
+                // Gradle uses the portal without listing it when a build names no plugin repository. Listing it puts the
+                // mirror ahead of it, until the build names its own.
+                "def __rewriteListPortal = { repositories ->\n" +
+                "    repositories.gradlePluginPortal()\n" +
+                "    def listed = repositories.toList()\n" +
+                "    repositories.whenObjectAdded { repo ->\n" +
+                "        if (!listed.isEmpty() && !listed.any { it.is(repo) }) {\n" +
+                "            def unlisted = listed\n" +
+                "            listed = []\n" +
+                "            unlisted.each { repositories.remove(it) }\n" +
+                "        }\n" +
+                "    }\n" +
                 "}\n" +
                 "try {\n" +
                 "    gradle.beforeSettings { settings ->\n" +
                 "        __rewriteUseMirror(settings.pluginManagement.repositories)\n" +
+                "        __rewriteListPortal(settings.pluginManagement.repositories)\n" +
                 "        try { __rewriteUseMirror(settings.buildscript.repositories) } catch (Throwable ignored) {}\n" +
                 "        try { __rewriteUseMirror(settings.dependencyResolutionManagement.repositories) } catch (Throwable ignored) {}\n" +
                 "    }\n" +

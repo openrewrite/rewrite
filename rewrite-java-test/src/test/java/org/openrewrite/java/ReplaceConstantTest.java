@@ -16,12 +16,15 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ReplaceConstantTest implements RewriteTest {
@@ -74,6 +77,78 @@ class ReplaceConstantTest implements RewriteTest {
                   void foo() {
                       System.out.println("UTF_8");
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceConstantStaticallyImportedThroughSubtype() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("example.Settings", "KEY", "\"key\""))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package example;
+                public interface Settings {
+                    String KEY = "key";
+                }
+                """,
+              """
+                package example;
+                public class Environment implements Settings {}
+                """
+            )),
+          java(
+            """
+              import static example.Environment.KEY;
+              class Test {
+                  Object o = KEY;
+              }
+              """,
+            """
+              class Test {
+                  Object o = "key";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepReceiverThatIsEvaluated() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("a.Lib", "MAX", "5")),
+          java("package a; public class Lib { public static final int MAX = 5; }"),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  int calls;
+                  Lib lib;
+                  Lib next(int i) {
+                      calls++;
+                      return lib;
+                  }
+                  int first = next(Lib.MAX).MAX;
+                  int second = lib.MAX;
+                  int third = a.Lib.MAX;
+              }
+              """,
+            """
+              import a.Lib;
+
+              class Test {
+                  int calls;
+                  Lib lib;
+                  Lib next(int i) {
+                      calls++;
+                      return lib;
+                  }
+                  int first = next(5).MAX;
+                  int second = 5;
+                  int third = 5;
               }
               """
           )
@@ -148,6 +223,134 @@ class ReplaceConstantTest implements RewriteTest {
                   private String method() {
                       return "newValue";
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ReplaceConstant(
+          "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
+          .isEqualTo("Replace `LocalStackContainer.Service.EC2` with `\"ec2\"`");
+        assertThat(new ReplaceConstant(null, null, null).getInstanceName())
+          .isEqualTo("Replace constant with literal value");
+    }
+
+    @Test
+    void replaceStaticallyImportedConstantInLocalVariable() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+          java(
+            """
+              import static com.google.common.base.Charsets.UTF_8;
+              class Test {
+                  void foo() {
+                      Object o = UTF_8;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void foo() {
+                      Object o = "UTF_8";
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepLocalVariableNamedLikeConstant() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+          java(
+            """
+              import static com.google.common.base.Charsets.UTF_8;
+              class Test {
+                  void foo() {
+                      Object UTF_8 = "local";
+                      Object o = UTF_8;
+                  }
+
+                  void bar() {
+                      Object p = UTF_8;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void foo() {
+                      Object UTF_8 = "local";
+                      Object o = UTF_8;
+                  }
+
+                  void bar() {
+                      Object p = "UTF_8";
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @CsvSource(textBlock = """
+      long,   5,          5L
+      long,   -5,         -5L
+      long,   5L,         5L
+      long,   0xFFFFFFFF, (long) 0xFFFFFFFF
+      short,  5,          (short) 5
+      char,   65,         (char) 65
+      double, 5,          (double) 5
+      float,  1.5,        (float) 1.5
+      int,    5,          5
+      """)
+    @ParameterizedTest
+    void literalOfTheConstantsType(String type, String literal, String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("a.Lib", "MAX", literal)),
+          java("package a; public class Lib { public static final %s MAX = %s; }".formatted(type, replacement)),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  String s = String.valueOf(Lib.MAX);
+              }
+              """,
+            """
+              class Test {
+                  String s = String.valueOf(%s);
+              }
+              """.formatted(replacement)
+          )
+        );
+    }
+
+    @Test
+    void negativeLiteralAfterMinus() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("a.Lib", "MIN", "-5")),
+          java("package a; public class Lib { public static final int MIN = -5; }"),
+          java(
+            """
+              import a.Lib;
+
+              class Test {
+                  int a = 1-Lib.MIN;
+                  int b = 1 - Lib.MIN;
+                  int c = -Lib.MIN;
+                  int d = Lib.MIN-1;
+              }
+              """,
+            """
+              class Test {
+                  int a = 1-(-5);
+                  int b = 1 - -5;
+                  int c = -(-5);
+                  int d = -5-1;
               }
               """
           )

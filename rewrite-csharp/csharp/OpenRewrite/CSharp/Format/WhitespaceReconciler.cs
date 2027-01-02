@@ -24,7 +24,7 @@ namespace OpenRewrite.CSharp.Format;
 /// <summary>
 /// Walks two structurally identical trees in parallel, copying Space and Markers
 /// from the formatted tree to the original. Preserves the original tree's IDs,
-/// types, and all non-whitespace state.
+/// types, markers that the text doesn't show, and all other non-whitespace state.
 ///
 /// When a subtree diverges structurally (e.g., a recipe used J.Identifier where
 /// the parser produces J.Primitive), that subtree is skipped — the original is
@@ -41,6 +41,22 @@ public class WhitespaceReconciler
 
     public static bool ThrowOnMismatchDefault { get; set; }
 
+    private static readonly AsyncLocal<bool?> ScopedThrowOnMismatch = new();
+
+    internal static IDisposable UseThrowOnMismatch(bool throwOnMismatch) => new MismatchScope(throwOnMismatch);
+
+    private sealed class MismatchScope : IDisposable
+    {
+        private readonly bool? _previous = ScopedThrowOnMismatch.Value;
+
+        public MismatchScope(bool throwOnMismatch)
+        {
+            ScopedThrowOnMismatch.Value = throwOnMismatch;
+        }
+
+        public void Dispose() => ScopedThrowOnMismatch.Value = _previous;
+    }
+
     private const int MaxMismatches = 5;
     private readonly bool _throwOnMismatch;
     private List<MismatchEntry>? _mismatches;
@@ -48,7 +64,7 @@ public class WhitespaceReconciler
 
     public WhitespaceReconciler(bool? throwOnMismatch = null)
     {
-        _throwOnMismatch = throwOnMismatch ?? ThrowOnMismatchDefault;
+        _throwOnMismatch = throwOnMismatch ?? ScopedThrowOnMismatch.Value ?? ThrowOnMismatchDefault;
     }
 
     private bool _compatible = true;
@@ -170,7 +186,7 @@ public class WhitespaceReconciler
         if (original is Markers)
         {
             if (!ShouldReconcile()) return original;
-            return formatted is Markers ? formatted : StructureMismatch(original, formatted);
+            return formatted is Markers markers ? Merge((Markers)original, markers) : StructureMismatch(original, formatted);
         }
 
         // J nodes — recurse
@@ -246,7 +262,7 @@ public class WhitespaceReconciler
 
                 var visited = VisitProperty(origVal, fmtVal);
                 PopPath();
-        
+
 
                 if (!ReferenceEquals(visited, origVal))
                 {
@@ -303,7 +319,7 @@ public class WhitespaceReconciler
         var origMarkers = markersProp.GetValue(original) as Markers;
         var fmtMarkers = markersProp.GetValue(formatted) as Markers;
         PushPath("Markers");
-        var visitedMarkers = ShouldReconcile() ? fmtMarkers : origMarkers;
+        var visitedMarkers = ShouldReconcile() ? Merge(origMarkers!, fmtMarkers!) : origMarkers;
         PopPath();
 
         if (ReferenceEquals(visitedElement, origElement) &&
@@ -324,6 +340,17 @@ public class WhitespaceReconciler
             result = withMarkers.Invoke(result, [visitedMarkers])!;
 
         return result;
+    }
+
+    /// <summary>
+    /// The formatted markers, which hold the whitespace of what they print, and the original ones of a kind that the
+    /// formatted tree doesn't have. That tree is parsed from text alone, so it has no search results and no
+    /// <see cref="CalledMethod"/>.
+    /// </summary>
+    private static Markers Merge(Markers original, Markers formatted)
+    {
+        var kept = original.MarkerList.Where(o => formatted.MarkerList.All(f => f.GetType() != o.GetType())).ToList();
+        return kept.Count == 0 ? formatted : original.WithMarkerList([..formatted.MarkerList, ..kept]);
     }
 
     private object? VisitLeftPadded(object original, object formatted)
@@ -394,7 +421,7 @@ public class WhitespaceReconciler
         var origMarkers = markersProp.GetValue(original) as Markers;
         var fmtMarkers = markersProp.GetValue(formatted) as Markers;
         PushPath("Markers");
-        var visitedMarkers = ShouldReconcile() ? fmtMarkers : origMarkers;
+        var visitedMarkers = ShouldReconcile() ? Merge(origMarkers!, fmtMarkers!) : origMarkers;
         PopPath();
 
         if (ReferenceEquals(visitedBefore, origBefore) &&
@@ -430,7 +457,7 @@ public class WhitespaceReconciler
             PushPath($"[{i}]");
             var visited = VisitProperty(original[i], formatted[i]);
             PopPath();
-    
+
             newList.Add(visited);
             if (!ReferenceEquals(visited, original[i]))
                 changed = true;

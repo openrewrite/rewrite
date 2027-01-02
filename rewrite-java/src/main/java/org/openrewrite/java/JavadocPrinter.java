@@ -21,6 +21,7 @@ import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.java.marker.JavadocParameterName;
 import org.openrewrite.java.marker.LeadingBrace;
 import org.openrewrite.java.marker.LineComment;
+import org.openrewrite.java.marker.MarkdownLink;
 import org.openrewrite.java.marker.Varargs;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Marker;
@@ -38,12 +39,10 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
     public Javadoc visitAttribute(Javadoc.Attribute attribute, PrintOutputCapture<P> p) {
         beforeSyntax(attribute, p);
         p.append(attribute.getName());
-        if (attribute.getSpaceBeforeEqual() != null && !attribute.getSpaceBeforeEqual().isEmpty()) {
+        if (!attribute.getSpaceBeforeEqual().isEmpty()) {
             visit(attribute.getSpaceBeforeEqual(), p);
-            if (attribute.getValue() != null) {
-                p.append('=');
-                visit(attribute.getValue(), p);
-            }
+            p.append('=');
+            visit(attribute.getValue(), p);
         }
         afterSyntax(attribute, p);
         return attribute;
@@ -171,6 +170,17 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
     @Override
     public Javadoc visitLink(Javadoc.Link link, PrintOutputCapture<P> p) {
         beforeSyntax(link, p);
+        if (isMarkdown(link)) {
+            p.append('[');
+            if (!link.getLabel().isEmpty()) {
+                visit(link.getLabel(), p);
+                p.append("][");
+            }
+            visit(link.getTreeReference(), p);
+            p.append(']');
+            afterSyntax(link, p);
+            return link;
+        }
         p.append(link.isPlain() ? "{@linkplain" : "{@link");
         visit(link.getSpaceBeforeTree(), p);
         visit(link.getTreeReference(), p);
@@ -178,6 +188,10 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
         visit(link.getEndBrace(), p);
         afterSyntax(link, p);
         return link;
+    }
+
+    private static boolean isMarkdown(Javadoc.Link link) {
+        return link.getMarkers().findFirst(MarkdownLink.class).isPresent();
     }
 
     @Override
@@ -443,12 +457,23 @@ public class JavadocPrinter<P> extends JavadocVisitor<PrintOutputCapture<P>> {
                 p.append("...");
             } else if (arrayType.getDimension() != null) {
                 visitSpace(arrayType.getDimension().getBefore(), Space.Location.DIMENSION_PREFIX, p);
-                p.append('[');
+                // Markdown takes unescaped brackets in a link for the link's own.
+                Javadoc.Link link = getCursor().firstEnclosing(Javadoc.Link.class);
+                String escape = link != null && isMarkdown(link) ? "\\" : "";
+                p.append(escape).append('[');
                 visitSpace(arrayType.getDimension().getElement(), Space.Location.DIMENSION, p);
-                p.append(']');
+                p.append(escape).append(']');
             }
             afterSyntax(arrayType, p);
             return arrayType;
+        }
+
+        @Override
+        public J visitPrimitive(J.Primitive primitive, PrintOutputCapture<P> p) {
+            beforeSyntax(primitive, Space.Location.PRIMITIVE_PREFIX, p);
+            p.append(primitive.getType().getKeyword());
+            afterSyntax(primitive, p);
+            return primitive;
         }
 
         @Override

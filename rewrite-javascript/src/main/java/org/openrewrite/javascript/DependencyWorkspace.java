@@ -26,16 +26,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.stream.Stream;
-
-import static java.util.Collections.synchronizedMap;
 
 /**
  * Manages workspace directories for JavaScript/TypeScript compilation with dependencies.
@@ -48,25 +45,6 @@ class DependencyWorkspace {
             System.getProperty("java.io.tmpdir"),
             "openrewrite-js-workspaces"
     );
-    private static final int MAX_CACHE_SIZE = 100;
-    private static final Map<String, Path> cache = synchronizedMap(
-            new LinkedHashMap<String, Path>(16, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, Path> eldest) {
-                    if (size() > MAX_CACHE_SIZE) {
-                        // Clean up the evicted workspace directory
-                        cleanupDirectory(eldest.getValue());
-                        return true;
-                    }
-                    return false;
-                }
-            }
-    );
-
-    static {
-        // Pre-populate cache with existing workspaces from disk
-        initializeCacheFromDisk();
-    }
 
     /**
      * Gets or creates a workspace directory for the given package.json content,
@@ -93,16 +71,9 @@ class DependencyWorkspace {
     static Path getOrCreateWorkspace(String packageJsonContent, PackageManager pm) {
         String key = hashContent(packageJsonContent) + "_" + pm.name();
 
-        // Check in-memory cache
-        Path cached = cache.get(key);
-        if (cached != null && isWorkspaceValid(cached)) {
-            return cached;
-        }
-
-        // Check disk cache (for cross-JVM reuse)
         Path workspaceDir = WORKSPACE_BASE.resolve(key);
         if (isWorkspaceValid(workspaceDir)) {
-            cache.put(key, workspaceDir);
+            markUsed(workspaceDir);
             return workspaceDir;
         }
 
@@ -153,7 +124,6 @@ class DependencyWorkspace {
                     }
                 }
 
-                cache.put(key, workspaceDir);
                 return workspaceDir;
 
             } catch (Exception e) {
@@ -267,6 +237,17 @@ class DependencyWorkspace {
     }
 
     /**
+     * The RPC server deletes the workspaces of this directory that have not been used for a day, when it shuts down.
+     */
+    private static void markUsed(Path workspaceDir) {
+        try {
+            Files.setLastModifiedTime(workspaceDir, FileTime.fromMillis(System.currentTimeMillis()));
+        } catch (IOException e) {
+            // At worst it is deleted once it is a day old, and installed again
+        }
+    }
+
+    /**
      * Cleans up a directory, ignoring errors.
      */
     private static void cleanupDirectory(Path dir) {
@@ -282,46 +263,8 @@ class DependencyWorkspace {
                             // Ignore
                         }
                     });
-        } catch (IOException e) {
-            // Ignore cleanup errors
-        }
-    }
-
-    /**
-     * Clears the in-memory cache. Useful for testing.
-     */
-    static void clearCache() {
-        cache.clear();
-    }
-
-    /**
-     * Initializes the cache by discovering existing valid workspaces from disk.
-     * This allows reuse of workspaces across JVM restarts and ensures proper
-     * LRU eviction even for pre-existing workspaces.
-     */
-    private static void initializeCacheFromDisk() {
-        if (!Files.exists(WORKSPACE_BASE)) {
-            return;
-        }
-        try (Stream<Path> entries = Files.list(WORKSPACE_BASE)) {
-            entries.filter(Files::isDirectory)
-                    .filter(dir -> !dir.getFileName().toString().contains(".tmp-")) // Skip temp dirs
-                    .filter(DependencyWorkspace::isWorkspaceValid)
-                    .sorted((a, b) -> {
-                        // Sort by last modified time (oldest first)
-                        // This way oldest workspaces will be evicted first when we hit the limit
-                        try {
-                            return Files.getLastModifiedTime(a).compareTo(Files.getLastModifiedTime(b));
-                        } catch (IOException e) {
-                            return 0;
-                        }
-                    })
-                    .forEach(workspaceDir -> {
-                        String key = workspaceDir.getFileName().toString();
-                        cache.put(key, workspaceDir);
-                    });
-        } catch (IOException e) {
-            // Ignore - cache will be empty and workspaces will be created as needed
+        } catch (IOException | UncheckedIOException e) {
+            // The walk throws the latter when another process deletes the same directory
         }
     }
 }

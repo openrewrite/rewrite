@@ -16,6 +16,8 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
 import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -236,7 +238,7 @@ class RemoveObjectsIsNullTest implements RewriteTest {
     void unwrapReturnedBinary() {
         rewriteRun(
           java(
-            """            
+            """
             import java.util.Objects;
 
             class Foo {
@@ -245,10 +247,197 @@ class RemoveObjectsIsNullTest implements RewriteTest {
               }
             }
             """,
-            """            
+            """
             class Foo {
               boolean foo(Object o) {
                 return o == null;
+              }
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void keepSideEffectOfPrimitiveArgument() {
+        rewriteRun(
+          java(
+            """
+            import java.util.Objects;
+
+            class Foo {
+              int n;
+
+              int next() {
+                return n++;
+              }
+
+              boolean call() {
+                return Objects.isNull(next());
+              }
+
+              boolean increment(int i) {
+                return Objects.nonNull(i++) && i > 0;
+              }
+
+              boolean divide(int a, int b) {
+                return Objects.nonNull(a / b);
+              }
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void nullLiteral() {
+        rewriteRun(
+          java(
+            """
+            import java.util.Objects;
+
+            class Foo {
+              boolean isNull() {
+                return Objects.isNull(null);
+              }
+
+              boolean nonNull() {
+                return Objects.nonNull(null);
+              }
+            }
+            """,
+            """
+            class Foo {
+              boolean isNull() {
+                return null == null;
+              }
+
+              boolean nonNull() {
+                return null != null;
+              }
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void keepCallUsedAsStatement() {
+        rewriteRun(
+          java(
+            """
+            import java.util.Objects;
+
+            class Foo {
+              void foo(Object o, Object[] os) {
+                Objects.isNull(o.toString());
+                if (os.length > 0) Objects.nonNull(o);
+                for (Object p : os) Objects.nonNull(p);
+                Runnable r = () -> Objects.isNull(o);
+                switch (os.length) {
+                  case 1:
+                    Objects.nonNull(o);
+                }
+              }
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void assignmentAndTernaryArguments() {
+        rewriteRun(
+          java(
+            """
+            import java.util.Objects;
+
+            class Foo {
+              boolean foo(Object a, Object b, boolean c) {
+                return Objects.isNull(a = b) || Objects.nonNull(c ? a : b);
+              }
+            }
+            """,
+            """
+            class Foo {
+              boolean foo(Object a, Object b, boolean c) {
+                return ((a = b) == null) || ((c ? a : b) != null);
+              }
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void lambdaReturningTheAnswer() {
+        rewriteRun(
+          java(
+            """
+            import java.util.Objects;
+            import java.util.function.Predicate;
+
+            class Foo {
+              Predicate<Object> isNull = o -> Objects.isNull(o);
+
+              boolean primitive(int i) {
+                return Objects.nonNull(i);
+              }
+            }
+            """,
+            """
+            import java.util.function.Predicate;
+
+            class Foo {
+              Predicate<Object> isNull = o -> (o == null);
+
+              boolean primitive(int i) {
+                return true;
+              }
+            }
+            """
+          )
+        );
+    }
+
+    @EnabledForJreRange(min = JRE.JAVA_21)
+    @Test
+    void switchCases() {
+        rewriteRun(
+          java(
+            """
+            import java.util.Objects;
+
+            class Foo {
+              boolean foo(Object o, Object p) {
+                return switch (o) {
+                  case String s when Objects.nonNull(p) -> Objects.isNull(p);
+                  default -> {
+                    switch (o.hashCode()) {
+                      case 1 -> Objects.isNull(p);
+                      default -> Objects.nonNull(p);
+                    }
+                    yield true;
+                  }
+                };
+              }
+            }
+            """,
+            """
+            import java.util.Objects;
+
+            class Foo {
+              boolean foo(Object o, Object p) {
+                return switch (o) {
+                  case String s when (p != null) -> (p == null);
+                  default -> {
+                    switch (o.hashCode()) {
+                      case 1 -> Objects.isNull(p);
+                      default -> Objects.nonNull(p);
+                    }
+                    yield true;
+                  }
+                };
               }
             }
             """

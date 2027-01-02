@@ -1,0 +1,43 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+patchedDependencies:
+  foo@1.1.0: b6a44f62bfbda8c8feb95176a6f1c6618db8a27e32392b4d63e801e4e20a4987
+
+importers:
+
+  .:
+    dependencies:
+      bar:
+        specifier: 1.0.0
+        version: 1.0.0
+      foo:
+        specifier: ^1.1.0
+        version: 1.1.0
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  bar@1.0.0:
+    resolution: {integrity: sha512-MJDMGnkSNFr1tAnO71ifTfHxDXXnWEIM3VgUw30VmHbwpx56lD22Jgkz9JOXwtzk/Mu8H/08iF7Jn07Yu0X/JA==}
+
+  foo@1.1.0:
+    resolution: {integrity: sha512-DV7IOFnvksC0wDjOJ5gP+oHslSs/TFTBjjEihEwOB6zIT0/33vaj5wyLIye03Zt1sEoTDL+qG9JiBwWi5wsCGw==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  bar@1.0.0:
+    dependencies:
+      foo: 1.1.0(patch_hash=b6a44f62bfbda8c8feb95176a6f1c6618db8a27e32392b4d63e801e4e20a4987)
+
+  foo@1.1.0(patch_hash=b6a44f62bfbda8c8feb95176a6f1c6618db8a27e32392b4d63e801e4e20a4987): {}
+
+  z@1.0.0: {}

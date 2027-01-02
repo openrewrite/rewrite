@@ -133,6 +133,14 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
     }
 
     @Override
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, RpcSendQueue q) {
+        q.getAndSend(positionalPattern, Cs.PositionalPattern::getPattern, el -> visit(el, q));
+        q.getAndSend(positionalPattern, Cs.PositionalPattern::getProperties, el -> visit(el, q));
+        q.getAndSend(positionalPattern, Cs.PositionalPattern::getDesignation, el -> visit(el, q));
+        return positionalPattern;
+    }
+
+    @Override
     public J visitPropertyPattern(Cs.PropertyPattern propertyPattern, RpcSendQueue q) {
         q.getAndSend(propertyPattern, Cs.PropertyPattern::getTypeQualifier, el -> visit(el, q));
         q.getAndSend(propertyPattern, p -> p.getPadding().getSubpatterns(), el -> visitContainer(el, q));
@@ -570,7 +578,7 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
 
     @Override
     public J visitSlicePattern(Cs.SlicePattern slicePattern, RpcSendQueue q) {
-        // No additional fields
+        q.getAndSend(slicePattern, Cs.SlicePattern::getPattern, el -> visit(el, q));
         return slicePattern;
     }
 
@@ -729,6 +737,17 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
         q.getAndSend(delegateDeclaration, d -> d.getPadding().getTypeParameters(), el -> visitContainer(el, q));
         q.getAndSend(delegateDeclaration, d -> d.getPadding().getParameters(), el -> visitContainer(el, q));
         return delegateDeclaration;
+    }
+
+    @Override
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, RpcSendQueue q) {
+        q.getAndSendList(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getAttributeLists, Tree::getId, el -> visit(el, q));
+        q.getAndSendList(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getModifiers, Tree::getId, el -> visit(el, q));
+        q.getAndSend(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getExtensionKeyword, el -> visit(el, q));
+        q.getAndSend(extensionBlockDeclaration, e -> e.getPadding().getTypeParameters(), el -> visitContainer(el, q));
+        q.getAndSend(extensionBlockDeclaration, e -> e.getPadding().getParameters(), el -> visitContainer(el, q));
+        q.getAndSend(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getBody, el -> visit(el, q));
+        return extensionBlockDeclaration;
     }
 
     @Override
@@ -894,12 +913,20 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
                             // A structured doc comment is a proper tree, so it is keyed by its id
                             // (like Javadoc.DocComment on the Java side) and decomposed over RPC.
                             return ((CsDocComment.DocComment) c).getId();
+                        } else if (c instanceof Cs.DirectiveComment) {
+                            return ((Cs.DirectiveComment) c).getId();
                         }
                         throw new IllegalArgumentException("Unexpected comment type " + c.getClass().getName());
                     },
                     c -> {
                         if (c instanceof CsDocComment.DocComment) {
                             new CsDocCommentSender(delegate).visit((CsDocComment.DocComment) c, q);
+                        } else if (c instanceof Cs.DirectiveComment) {
+                            Cs.DirectiveComment dc = (Cs.DirectiveComment) c;
+                            q.getAndSend(dc, Cs.DirectiveComment::getId);
+                            q.getAndSend(dc, d -> asRef(d.getMarkers()));
+                            q.getAndSend(dc, Cs.DirectiveComment::getDirective, d -> delegate.visit(d, q));
+                            q.getAndSend(dc, Cs.DirectiveComment::getSuffix);
                         } else if (c instanceof TextComment) {
                             TextComment tc = (TextComment) c;
                             q.getAndSend(tc, TextComment::isMultiline);

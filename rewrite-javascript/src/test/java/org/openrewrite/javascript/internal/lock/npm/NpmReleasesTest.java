@@ -81,6 +81,9 @@ class NpmReleasesTest {
     void aProjectIsInstalledAsTheReleaseThatBuiltItsLst() {
         assertThat(NpmReleases.installedAs(null)).isEqualTo(NpmRelease.PORTED);
         assertThat(NpmReleases.installedAs("11.17.0")).isEqualTo(NpmRelease.PORTED);
+        for (String latest : asList("11.21.2", "11.21.3", "12.2.2", "12.2.3")) {
+            assertThat(NpmReleases.installedAs(latest)).isEqualTo(NpmRelease.of(latest));
+        }
         for (NpmRelease proven : NpmReleases.proven()) {
             assertThat(NpmReleases.installedAs(proven.toString())).isEqualTo(proven);
         }

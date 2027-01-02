@@ -68,10 +68,12 @@ type conformanceRetract struct {
 }
 
 type conformanceResolvedDep struct {
-	ModulePath string  `json:"modulePath"`
-	Version    string  `json:"version"`
-	ModuleHash *string `json:"moduleHash"`
-	GoModHash  *string `json:"goModHash"`
+	ModulePath     string  `json:"modulePath"`
+	Version        string  `json:"version"`
+	ModuleHash     *string `json:"moduleHash"`
+	GoModHash      *string `json:"goModHash"`
+	ReplacePath    *string `json:"replacePath"`
+	ReplaceVersion *string `json:"replaceVersion"`
 }
 
 func toConformance(mrr *golang.GoResolutionResult) conformanceShape {
@@ -114,10 +116,12 @@ func toConformance(mrr *golang.GoResolutionResult) conformanceShape {
 	}
 	for _, d := range mrr.ResolvedDependencies {
 		out.ResolvedDependencies = append(out.ResolvedDependencies, conformanceResolvedDep{
-			ModulePath: d.ModulePath,
-			Version:    d.Version,
-			ModuleHash: nilIfEmpty(d.ModuleHash),
-			GoModHash:  nilIfEmpty(d.GoModHash),
+			ModulePath:     d.ModulePath,
+			Version:        d.Version,
+			ModuleHash:     nilIfEmpty(d.ModuleHash),
+			GoModHash:      nilIfEmpty(d.GoModHash),
+			ReplacePath:    nilIfEmpty(d.ReplacePath),
+			ReplaceVersion: nilIfEmpty(d.ReplaceVersion),
 		})
 	}
 	return out
@@ -150,7 +154,7 @@ func TestGoModConformanceCorpus(t *testing.T) {
 			mrr, err := parser.ParseGoMod("go.mod", modContent)
 			require.NoError(t, err, "parse")
 			if sumPath := filepath.Join(corpusDir, caseName+".gosum"); fileExists(sumPath) {
-				mrr.ResolvedDependencies = parser.ParseGoSum(mustRead(t, sumPath))
+				mrr.ResolvedDependencies = parser.AttachGoSumHashes(mrr.ResolvedDependencies, parser.ParseGoSum(mustRead(t, sumPath)))
 			}
 			actual := toConformance(mrr)
 
