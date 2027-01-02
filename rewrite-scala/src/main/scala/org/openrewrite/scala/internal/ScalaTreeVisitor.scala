@@ -22,6 +22,7 @@ import dotty.tools.dotc.core.Flags
 import dotty.tools.dotc.core.StdNames.nme
 import dotty.tools.dotc.util.Spans
 import org.openrewrite.Tree
+import org.openrewrite.internal.ListUtils
 import org.openrewrite.java.tree.*
 import org.openrewrite.java.marker.ImplicitReturn
 import org.openrewrite.java.marker.OmitParentheses
@@ -358,6 +359,9 @@ class ScalaTreeVisitor(
       case rtt: Trees.RefinedTypeTree[?] => visitRefinedTypeTree(rtt)
       case ann: Trees.Annotated[?] => visitAnnotated(ann)
       case mac: untpd.MacroTree => visitMacroTree(mac)
+      case quote: Trees.Quote[?] => visitQuote(quote)
+      case splice: Trees.Splice[?] => visitSplice(splice, splice.expr, pattern = false)
+      case splice: Trees.SplicePattern[?] => visitSplice(splice, splice.body, pattern = true)
       case ext: untpd.ExtMethods => visitExtMethods(ext)
       case forYield: untpd.ForYield => visitForYield(forYield)
       case _ => throw unmappedException(tree)
@@ -4946,7 +4950,7 @@ class ScalaTreeVisitor(
     forEachLoop
   }
 
-  private def visitBlock(block: Trees.Block[?]): J.Block = {
+  private def visitBlock(block: Trees.Block[?], visitExpr: Trees.Tree[?] => J = visitTree): J.Block = {
     val blockStart = Math.max(0, block.span.start - offsetAdjustment)
     val blockEndAdj = Math.max(0, block.span.end - offsetAdjustment)
 
@@ -5067,7 +5071,7 @@ class ScalaTreeVisitor(
       }
     }
     if (!block.expr.isEmpty && !isSyntheticExpr && !isSyntheticUnit) {
-      val exprResult = visitTree(block.expr)
+      val exprResult = visitExpr(block.expr)
       // A `;` after the final expression of a braced block belongs to the block —
       // consume it and preserve it via the Semicolon marker. In a braceless block
       // (e.g. a match case body) it is the enclosing construct's separator and is
@@ -8185,43 +8189,104 @@ class ScalaTreeVisitor(
     }
   }
 
+  /** A Scala 2 macro implementation reference, `macro impl`. */
   private def visitMacroTree(mac: untpd.MacroTree): S.Macro = {
-    // Scala 3 inline/macro expressions: ${ ... }, '{ ... }, or 'name
     val startAdj = Math.max(0, mac.span.start - offsetAdjustment)
-    val firstChar = if (startAdj < source.length) source.charAt(startAdj) else ' '
-    val secondChar = if (startAdj + 1 < source.length) source.charAt(startAdj + 1) else ' '
-    val kind: S.Macro.Kind =
-      if (firstChar == '$' && secondChar == '{') S.Macro.Kind.Splice
-      else if (firstChar == '\'' && secondChar == '{') S.Macro.Kind.QuoteBlock
-      else if (firstChar == '\'') S.Macro.Kind.QuoteIdent
-      else S.Macro.Kind.Scala2Macro
-    val macroKeywordStart =
-      if (kind == S.Macro.Kind.Scala2Macro) source.lastIndexOf("macro", Math.max(0, startAdj - 1)) else -1
+    val macroKeywordStart = source.lastIndexOf("macro", Math.max(0, startAdj - 1))
     val prefix =
-      if (kind == S.Macro.Kind.Scala2Macro && macroKeywordStart >= cursor) {
-        ScalaSpace.format(source, cursor, macroKeywordStart)
-      } else {
-        extractPrefix(mac.span)
-      }
-
-    // Advance past the prefix tokens: `${`, `'{`, or `'`
-    cursor = kind match {
-      case S.Macro.Kind.Splice | S.Macro.Kind.QuoteBlock => startAdj + 2
-      case S.Macro.Kind.QuoteIdent => startAdj + 1
-      case S.Macro.Kind.Scala2Macro if macroKeywordStart >= 0 => macroKeywordStart + "macro".length
-      case S.Macro.Kind.Scala2Macro => startAdj
-    }
+      if (macroKeywordStart >= cursor) ScalaSpace.format(source, cursor, macroKeywordStart)
+      else extractPrefix(mac.span)
+    cursor = if (macroKeywordStart >= 0) macroKeywordStart + "macro".length else startAdj
 
     val expr: Expression = visitTree(mac.expr) match {
       case e: Expression => e
-      case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case null => throw new UnsupportedOperationException(
-        s"MacroTree.expr did not produce an Expression: ${mac.expr.getClass.getSimpleName}")
+      case j => new S.StatementExpression(Tree.randomId(), j)
     }
-
     updateCursor(mac.span.end)
-    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, kind, expr, typeAt(mac))
+    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, expr, typeAt(mac))
   }
+
+  private def visitQuote(quote: Trees.Quote[?]): S.Quote = {
+    val prefix = extractPrefix(quote.span)
+    cursor += 1
+    val body = patternContext(pattern = false)(source.charAt(indexOfNextNonWhitespace()) match {
+      case '{' => visitStagedBlock(quote, quote.body)
+      case '[' => visitQuotedType(quote)
+      case _ => quote.body match {
+        // Dotty places the name at its start, without a length
+        case id: Trees.Ident[?] => ident(id.name.toString, typeInfo = typeOfTree(id), fieldType = variableTypeOfTree(id))
+        // The span of `true`, `false` or `null` does not cover its text, which is what the literal is read from
+        case lit: Trees.Literal[?] => visitTree(lit.withSpan(Spans.Span(cursor + offsetAdjustment, quote.span.end)))
+        case body => visitTree(body)
+      }
+    })
+    updateCursor(quote.span.end)
+    new S.Quote(Tree.randomId(), prefix, Markers.EMPTY, body, typeAt(quote))
+  }
+
+  private def visitSplice(splice: Trees.Tree[?], expr: Trees.Tree[?], pattern: Boolean): S.Splice = {
+    val prefix = extractPrefix(splice.span)
+    cursor += 1
+    val body = patternContext(pattern)(
+      if (source.charAt(indexOfNextNonWhitespace()) != '{') visitTree(expr)
+      else if (pattern) withoutImplicitReturn(visitStagedBlock(splice, expr))
+      else visitStagedBlock(splice, expr))
+    updateCursor(splice.span.end)
+    new S.Splice(Tree.randomId(), prefix, Markers.EMPTY, body, typeAt(splice))
+  }
+
+  /**
+   * The braces after the cursor, which belong to the quote or splice. Dotty leaves them out of the body's span, and
+   * has no block at all around a single expression.
+   */
+  private def visitStagedBlock(parent: Trees.Tree[?], body: Trees.Tree[?]): J.Block =
+    visitBlock(blockOf(body).withSpan(Spans.Span(indexOfNextNonWhitespace() + offsetAdjustment, parent.span.end)))
+
+  private def visitQuotedType(quote: Trees.Quote[?]): S.Quote.Type = {
+    val open = indexOfNextNonWhitespace()
+    val prefix = ScalaSpace.format(source, cursor, open)
+    cursor = open + 1
+    val content = visitBlock(blockOf(quote.body).withSpan(Spans.Span(cursor + offsetAdjustment, quote.body.span.end)),
+      visitQuotedTypeBody).getPadding.getStatements
+    val typeExpression = content.get(content.size - 1).getElement match {
+      case ret: J.Return => ret.getExpression.withPrefix[Expression](ret.getPrefix)
+      case _ => throw unmappedException(quote)
+    }
+    val close = Math.max(cursor, quote.span.end - offsetAdjustment - 1)
+    S.Quote.Type.build(Tree.randomId(), prefix, Markers.EMPTY, new util.ArrayList(content.subList(0, content.size - 1)),
+      new JRightPadded(typeExpression, ScalaSpace.format(source, cursor, close), Markers.EMPTY))
+  }
+
+  /** The wildcard `_` maps to an [[S.Wildcard]], which is no `TypeTree`. */
+  private def visitQuotedTypeBody(tree: Trees.Tree[?]): J = {
+    val saved = cursor
+    visitTypeTree(tree) match {
+      case null =>
+        cursor = saved
+        visitTree(tree)
+      case tpe => tpe
+    }
+  }
+
+  private def blockOf(body: Trees.Tree[?]): untpd.Block = body match {
+    case block: Trees.Block[?] if !isBracedBlock(block) => untpd.Block(block.stats.asInstanceOf[List[untpd.Tree]], block.expr.asInstanceOf[untpd.Tree])
+    case _ => untpd.Block(Nil, body.asInstanceOf[untpd.Tree])
+  }
+
+  /** Whether the block has braces of its own, as opposed to starting with a statement that has. */
+  private def isBracedBlock(block: Trees.Block[?]): Boolean = {
+    val start = block.span.start - offsetAdjustment
+    val first = block.stats.headOption.getOrElse(block.expr)
+    block.span.end > block.span.start && source.charAt(start) == '{' &&
+      (first.isEmpty || first.span.start > block.span.start)
+  }
+
+  private def withoutImplicitReturn(block: J.Block): J.Block =
+    block.withStatements(ListUtils.mapLast(block.getStatements, {
+      case ret: J.Return if ret.getMarkers.findFirst(classOf[ImplicitReturn]).isPresent =>
+        new S.ExpressionStatement(Tree.randomId(), ret.getExpression.withPrefix(ret.getPrefix))
+      case statement => statement
+    }: java.util.function.Function[Statement, Statement]))
 
   private def visitExtMethods(ext: untpd.ExtMethods): S.ExtensionMethods = {
     // Scala 3 extension method block: `extension (x: T) { def ... }`

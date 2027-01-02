@@ -2943,23 +2943,11 @@ public interface S extends J {
     }
 
     /**
-     * Represents a Scala 3 inline/macro expression: {@code ${expr}} (splice) or
-     * {@code '{expr}} / {@code 'expr} (quote).
+     * A reference to the implementation of a Scala 2 macro: {@code macro impl}.
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     final class Macro implements S, Expression {
-
-        public enum Kind {
-            /** {@code ${expr}} */
-            Splice,
-            /** {@code '{expr}} */
-            QuoteBlock,
-            /** {@code 'name} (single-token quote) */
-            QuoteIdent,
-            /** Scala 2 macro implementation reference: {@code macro impl} */
-            Scala2Macro
-        }
 
         @With @Getter @EqualsAndHashCode.Include
         UUID id;
@@ -2971,21 +2959,17 @@ public interface S extends J {
         Markers markers;
 
         @With @Getter
-        Kind kind;
-
-        @With @Getter
         Expression expression;
 
         @With @Getter
         @Nullable
         JavaType type;
 
-        public Macro(UUID id, Space prefix, Markers markers, Kind kind, Expression expression,
+        public Macro(UUID id, Space prefix, Markers markers, Expression expression,
                      @Nullable JavaType type) {
             this.id = id;
             this.prefix = prefix;
             this.markers = markers;
-            this.kind = kind;
             this.expression = expression;
             this.type = type;
         }
@@ -2993,6 +2977,197 @@ public interface S extends J {
         @Override
         public <P> J acceptScala(ScalaVisitor<P> v, P p) {
             return v.visitMacro(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+    }
+
+    /**
+     * Quoted code, {@code '{ a + 1 }} or {@code 'a}, or a quoted type, {@code '[Int]}. As an expression it is a value
+     * that represents the code or type. As a pattern it matches such a value.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    final class Quote implements S, Expression {
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        /**
+         * A {@link J.Block} for code in braces, a {@link Type} for a type in brackets, an identifier, or the literal
+         * {@code true}, {@code false} or {@code null}. Any other tree prints in braces.
+         */
+        @With @Getter
+        J body;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public Quote(UUID id, Space prefix, Markers markers, J body, @Nullable JavaType type) {
+            this.id = id;
+            this.prefix = prefix;
+            this.markers = markers;
+            this.body = body;
+            this.type = type;
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitQuote(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+
+        /**
+         * The brackets of a quoted type with what is in them, such as {@code [List[t]]}.
+         */
+        @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+        @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+        @RequiredArgsConstructor
+        @AllArgsConstructor(access = AccessLevel.PRIVATE)
+        public static final class Type implements S {
+
+            @Nullable
+            @NonFinal
+            transient WeakReference<Padding> padding;
+
+            @With @Getter @EqualsAndHashCode.Include
+            UUID id;
+
+            @With @Getter
+            Space prefix;
+
+            @With @Getter
+            Markers markers;
+
+            /**
+             * The type variables defined ahead of the type, as in {@code [type t <: Int; List[t]]}.
+             */
+            List<JRightPadded<Statement>> definitions;
+
+            JRightPadded<Expression> typeExpression;
+
+            public static Type build(UUID id, Space prefix, Markers markers, List<JRightPadded<Statement>> definitions,
+                                     JRightPadded<Expression> typeExpression) {
+                return new Type(null, id, prefix, markers, definitions, typeExpression);
+            }
+
+            public List<Statement> getDefinitions() {
+                return JRightPadded.getElements(definitions);
+            }
+
+            public Type withDefinitions(List<Statement> definitions) {
+                return getPadding().withDefinitions(JRightPadded.withElements(this.definitions, definitions));
+            }
+
+            public Expression getTypeExpression() {
+                return typeExpression.getElement();
+            }
+
+            public Type withTypeExpression(Expression typeExpression) {
+                return getPadding().withTypeExpression(this.typeExpression.withElement(typeExpression));
+            }
+
+            @Override
+            public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+                return v.visitQuoteType(this, p);
+            }
+
+            public Padding getPadding() {
+                Padding p;
+                if (this.padding == null) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                } else {
+                    p = this.padding.get();
+                    if (p == null || p.t != this) {
+                        p = new Padding(this);
+                        this.padding = new WeakReference<>(p);
+                    }
+                }
+                return p;
+            }
+
+            @RequiredArgsConstructor
+            public static class Padding {
+                private final Type t;
+
+                public List<JRightPadded<Statement>> getDefinitions() {
+                    return t.definitions;
+                }
+
+                public Type withDefinitions(List<JRightPadded<Statement>> definitions) {
+                    return t.definitions == definitions ? t :
+                            new Type(null, t.id, t.prefix, t.markers, definitions, t.typeExpression);
+                }
+
+                public JRightPadded<Expression> getTypeExpression() {
+                    return t.typeExpression;
+                }
+
+                public Type withTypeExpression(JRightPadded<Expression> typeExpression) {
+                    return t.typeExpression == typeExpression ? t :
+                            new Type(null, t.id, t.prefix, t.markers, t.definitions, typeExpression);
+                }
+            }
+        }
+    }
+
+    /**
+     * An expression whose value is code that is inserted into the code around it: {@code ${ f(a) }} or {@code $a}.
+     * In a quoted pattern it holds a pattern for the code at that place.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    final class Splice implements S, Expression {
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        /**
+         * A {@link J.Block} for what stands in braces, an identifier, or a {@link Wildcard} for the pattern
+         * {@code $_}. Any other tree prints in braces.
+         */
+        @With @Getter
+        J body;
+
+        /**
+         * The type of the inserted code, so {@code Int} for a body of type {@code Expr[Int]}.
+         */
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public Splice(UUID id, Space prefix, Markers markers, J body, @Nullable JavaType type) {
+            this.id = id;
+            this.prefix = prefix;
+            this.markers = markers;
+            this.body = body;
+            this.type = type;
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitSplice(this, p);
         }
 
         @Override
