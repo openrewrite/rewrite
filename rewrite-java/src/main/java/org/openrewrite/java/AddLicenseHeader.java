@@ -27,6 +27,7 @@ import org.openrewrite.marker.Markers;
 
 import java.util.Calendar;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
@@ -34,6 +35,11 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddLicenseHeader extends Recipe {
+    /**
+     * A backslash before a `u` starts an escape only after an even number of backslashes.
+     */
+    private static final Pattern UNICODE_ESCAPE = Pattern.compile("(?<!\\\\)((?:\\\\\\\\)*)\\\\(?=u)");
+
     /**
      * A method pattern that is used to find matching method declarations/invocations.
      * See {@link  MethodMatcher} for details on the expression's syntax.
@@ -56,13 +62,13 @@ public class AddLicenseHeader extends Recipe {
                     JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
                     if (!hasLeadingComment(cu)) {
                         PropertyPlaceholderHelper propertyPlaceholderHelper = new PropertyPlaceholderHelper("${", "}", null);
-                        String formattedLicenseText = "\n * " + propertyPlaceholderHelper.replacePlaceholders(licenseText,
+                        String formattedLicenseText = "\n * " + commentText(propertyPlaceholderHelper.replacePlaceholders(licenseText,
                                 k -> {
                                     if ("CURRENT_YEAR".equals(k)) {
                                         return Integer.toString(Calendar.getInstance().get(Calendar.YEAR));
                                     }
                                     return System.getProperty(k);
-                                }).replace("\n", "\n * ") + "\n ";
+                                })).replace("\n", "\n * ") + "\n ";
 
                         cu = cu.withComments(singletonList(
                                 new TextComment(true, formattedLicenseText, "\n", Markers.EMPTY)
@@ -85,6 +91,13 @@ public class AddLicenseHeader extends Recipe {
                 return classDecl;
             }
         };
+    }
+
+    /**
+     * @return The text without anything that ends a comment early or that the compiler reads as a unicode escape.
+     */
+    private static String commentText(String text) {
+        return UNICODE_ESCAPE.matcher(text).replaceAll("$1\\\\\\\\").replace("*/", "* /");
     }
 
     /**
