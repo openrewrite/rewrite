@@ -98,7 +98,7 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
             if (isConstant(fieldType)) {
                 JavaSourceFile sf = getCursor().firstEnclosing(JavaSourceFile.class);
                 return replaceFieldAccess(fieldAccess, fieldType, hasNoConflictingImports(sf, newOutermostType) &&
-                        !outermostNameTaken());
+                        !outermostNameTaken() && !hiddenByVariable());
             }
             return super.visitFieldAccess(fieldAccess, ctx);
         }
@@ -284,6 +284,12 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
 
         private boolean hasNoConflictingImports(@Nullable JavaSourceFile sf, JavaType.FullyQualified referencedType) {
             return hasNoConflictingImport(sf, referencedType) && hasNoConflictingImport(sf, newTargetType);
+        }
+
+        /// Whether a variable in scope goes by the new outermost class's simple name, which would then name the variable.
+        private boolean hiddenByVariable() {
+            return Scope.at(getCursor()).lookup(simpleName(newOutermostType.getFullyQualifiedName()), Scope.Namespace.VARIABLE)
+                    .isPresent();
         }
 
         /// Kept on the source file's cursor, as the root cursor is shared by every file of a run.
