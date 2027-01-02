@@ -23,6 +23,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
+/// @deprecated Nothing in OpenRewrite uses this, but stored LSTs may still contain it.
+@Deprecated
 @Value
 @With
 public class FileListing implements Marker, Heavyweight {
