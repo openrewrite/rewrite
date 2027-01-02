@@ -1589,9 +1589,7 @@ class ScalaTreeVisitor(
         val dotStart = Math.max(0, qualifierEnd - offsetAdjustment)
         val nameStartAdjusted = Math.max(0, nameStart - offsetAdjustment)
         if (dotStart < nameStartAdjusted && dotStart >= cursor && nameStartAdjusted <= source.length) {
-          // If the name is backtick-quoted, the opening backtick sits between the dot and
-          // nameSpan.start (nameSpan does not include the backtick). Strip it so that only
-          // whitespace ends up in dotSpace; the backtick is re-attached in nameStr below.
+          // Where nameSpan starts after the opening backtick of a name, that backtick is no space.
           val rawBetween = source.substring(dotStart, nameStartAdjusted)
           val between = if (rawBetween.endsWith("`")) rawBetween.dropRight(1) else rawBetween
           // Check for type projection (#) or member access (.)
@@ -1617,16 +1615,14 @@ class ScalaTreeVisitor(
       // Create the name identifier with type from the Select node.
       // sel.name.toString strips backticks for names with special characters (e.g. text/html(UTF-8)),
       // so we take the raw source slice for the bare name and record quoting with a Quoted marker.
-      // nameSpan covers only the raw name (without backticks); the opening backtick sits at
-      // nameSpan.start-1 and the closing one at nameSpan.end in the source.
+      // nameSpan covers the backticks of a name or only the text between them.
       val (nameStr, nameQuoted) = {
         val ns = sel.nameSpan
         if (ns.exists) {
           val adjStart = Math.max(0, ns.start - offsetAdjustment)
           val adjEnd = Math.max(0, ns.end - offsetAdjustment)
           if (adjStart >= 0 && adjEnd <= source.length && adjEnd > adjStart) {
-            val quoted = adjStart > 0 && source.charAt(adjStart - 1) == '`' && adjEnd < source.length && source.charAt(adjEnd) == '`'
-            (source.substring(adjStart, adjEnd), quoted)
+            (source.substring(adjStart, adjEnd).stripPrefix("`").stripSuffix("`"), isBacktickQuoted(ns))
           } else (sel.name.toString, false)
         } else (sel.name.toString, false)
       }
@@ -6136,7 +6132,7 @@ class ScalaTreeVisitor(
           Markers.EMPTY,
           null,
           typeParams,
-          typedMethodName(ident(name), mt),
+          typedMethodName(ident(name, quoted = isBacktickQuoted(id.span)), mt),
           args,
           mt
         )
@@ -6184,13 +6180,9 @@ class ScalaTreeVisitor(
     if (dotPos >= 0) cursor = dotPos + 1
 
     // Method name (e.g., `newBuilder`)
-    val methodNameStr = sel.name.toString
-    val nameStart = if (sel.nameSpan.exists) Math.max(0, sel.nameSpan.start - offsetAdjustment) else cursor
-    val namePrefix = if (nameStart > cursor && nameStart <= source.length) {
-      ScalaSpace.format(source, cursor, nameStart)
-    } else Space.EMPTY
-    cursor = Math.min(source.length, nameStart + methodNameStr.length)
-    val name = ident(methodNameStr, namePrefix)
+    val namePrefix = ScalaSpace.format(source, cursor, indexOfNextNonWhitespace(cursor))
+    updateCursor(sel.nameSpan.end)
+    val name = ident(sel.name.toString, namePrefix, quoted = isBacktickQuoted(sel.nameSpan))
 
     // Type arguments between `[` and `]`
     val typeParams = parseTypeApplyArgs(ta)
