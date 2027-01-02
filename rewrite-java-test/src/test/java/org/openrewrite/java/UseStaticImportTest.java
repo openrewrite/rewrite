@@ -710,6 +710,89 @@ class UseStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepQualifiedWhereTheImportWouldHideAFieldOrType() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a.Lib *()")),
+          java(
+            """
+              package a;
+
+              public class Lib {
+                  public static int count = 9;
+                  public static int count() { return 1; }
+                  public static int size() { return 2; }
+                  public static int kind() { return 3; }
+                  public static class kind { public static int k = 4; }
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Other {
+                  public static int count = 7;
+                  public static int size = 8;
+                  public static class kind { public static int k = 5; }
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class Hidden {
+                  int n = Lib.count() + count;
+                  int o = Lib.kind() + kind.k;
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class LibHasNoSuchField {
+                  int n = Lib.size() + size;
+              }
+              """,
+            """
+              import static a.Lib.size;
+              import static a.Other.*;
+
+              class LibHasNoSuchField {
+                  int n = size() + size;
+              }
+              """
+          ),
+          java(
+            """
+              import a.Lib;
+
+              import static a.Other.*;
+
+              class FieldOfItsOwn {
+                  int count = 3;
+                  int n = Lib.count() + count + size;
+              }
+              """,
+            """
+              import static a.Lib.count;
+              import static a.Other.*;
+
+              class FieldOfItsOwn {
+                  int count = 3;
+                  int n = count() + count + size;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepYieldQualified() {
         rewriteRun(
           spec -> spec.recipe(new UseStaticImport("java.lang.Thread yield()")),
