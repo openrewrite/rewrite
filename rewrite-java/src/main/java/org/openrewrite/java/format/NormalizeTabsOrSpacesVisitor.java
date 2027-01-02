@@ -54,6 +54,9 @@ public class NormalizeTabsOrSpacesVisitor<P> extends JavaIsoVisitor<P> {
 
     @Override
     public Space visitSpace(Space space, Space.Location loc, P p) {
+        if (holdsCode(space)) {
+            return space;
+        }
         Space s = space.withWhitespace(normalizeAfterFirstNewline(space.getWhitespace()));
 
         return s.withComments(ListUtils.map(s.getComments(), comment -> {
@@ -76,6 +79,33 @@ public class NormalizeTabsOrSpacesVisitor<P> extends JavaIsoVisitor<P> {
 
             return c.withSuffix(normalizeAfterFirstNewline(c.getSuffix()));
         }));
+    }
+
+    /**
+     * A parser puts code that it has no tree element for into the whitespace, such as the annotation in
+     * {@code new int @A("x") [2]}. A tab there can be in a text block.
+     */
+    private static boolean holdsCode(Space space) {
+        if (holdsCode(space.getWhitespace())) {
+            return true;
+        }
+        for (Comment comment : space.getComments()) {
+            if (holdsCode(comment.getSuffix())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean holdsCode(String whitespace) {
+        for (int i = 0; i < whitespace.length(); i++) {
+            char c = whitespace.charAt(i);
+            // some parsers leave a trailing comma or a line continuation here
+            if (c != ',' && c != '\\' && !Character.isWhitespace(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @NonNull

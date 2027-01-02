@@ -24,6 +24,7 @@ import org.openrewrite.java.style.TabsAndIndentsStyle;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -312,6 +313,30 @@ class NormalizeTabsOrSpacesTest implements RewriteTest {
               	public void test() {
               		int n = 1;
               	}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepTextBlockInAnnotationOnArrayDimension() {
+        rewriteRun(
+          spec -> tabsAndIndents().accept(spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true))),
+          java(
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @Retention(RetentionPolicy.RUNTIME)
+              @interface A {
+                  String value();
+              }
+
+              class Test {
+                  int[] a = new int @A(\"""
+              	a
+              \""") [2];
               }
               """
           )
