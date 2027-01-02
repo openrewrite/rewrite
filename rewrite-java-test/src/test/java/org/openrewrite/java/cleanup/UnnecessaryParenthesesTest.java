@@ -692,6 +692,61 @@ class UnnecessaryParenthesesTest implements RewriteTest {
     }
 
     @Test
+    void doNotJoinContentWithPrecedingToken() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              class Test {
+                  int a;
+
+                  int test(int i, boolean b) {
+                      switch (i) {
+                          case 1:
+                              a++;
+                          case(2):
+                              a += i-(-1);
+                      }
+                      assert(b);
+                      if (b) a--;
+                      else(this).test(1, b);
+                      return(b)?1:2;
+                  }
+
+                  String text(Object o, boolean b) {
+                      b = (o)instanceof String;
+                      return(new StringBuilder("a")).append(b).toString();
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int a;
+
+                  int test(int i, boolean b) {
+                      switch (i) {
+                          case 1:
+                              a++;
+                          case 2:
+                              a += i- -1;
+                      }
+                      assert b;
+                      if (b) a--;
+                      else this.test(1, b);
+                      return b?1:2;
+                  }
+
+                  String text(Object o, boolean b) {
+                      b = (o)instanceof String;
+                      return new StringBuilder("a").append(b).toString();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void unwrapSrAssign() {
         rewriteRun(
           unnecessaryParentheses(style -> style.withShiftRightAssign(true)),
