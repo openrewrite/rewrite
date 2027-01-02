@@ -357,3 +357,28 @@ func TestSearchResultWithoutDescriptionSendsNoDescription(t *testing.T) {
 		assert.NotEqual(t, "", message.Value)
 	}
 }
+
+func TestDimensionAnnotationsMarkerRoundTrip(t *testing.T) {
+	sent := java.DimensionAnnotations{
+		Ident: uuid.New(),
+		Annotations: []*java.Annotation{
+			{ID: uuid.New(), Markers: java.EmptyMarkers, AnnotationType: &java.Identifier{ID: uuid.New(), Markers: java.EmptyMarkers, Name: "A"}},
+			{ID: uuid.New(), Markers: java.EmptyMarkers, AnnotationType: &java.Identifier{ID: uuid.New(), Markers: java.EmptyMarkers, Name: "B"}},
+		},
+	}
+	// what follows the annotations is read in its place
+	project := golang.GoProject{Ident: uuid.New(), ProjectName: "example/foo", ModulePath: "example.com/foo"}
+
+	after := roundTripMarkers(t, java.MakeMarkers(uuid.New(), []java.Marker{sent, project}))
+
+	require.Len(t, after.Entries(), 2, "entries")
+	got, ok := after.Entries()[0].(java.DimensionAnnotations)
+	require.Truef(t, ok, "entry is %T, want java.DimensionAnnotations", after.Entries()[0])
+	assert.Equal(t, sent.Ident, got.Ident)
+	require.Len(t, got.Annotations, 2, "annotations")
+	for i, name := range []string{"A", "B"} {
+		assert.Equal(t, sent.Annotations[i].ID, got.Annotations[i].ID)
+		assert.Equal(t, name, got.Annotations[i].AnnotationType.(*java.Identifier).Name)
+	}
+	assert.Equal(t, project, after.Entries()[1])
+}

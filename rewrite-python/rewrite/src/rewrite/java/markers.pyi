@@ -9,6 +9,7 @@ import weakref
 
 from rewrite import Marker
 from rewrite.java.support_types import Space as Space
+from rewrite.java.tree import Annotation
 
 @dataclass(frozen=True)
 class Semicolon(Marker):
