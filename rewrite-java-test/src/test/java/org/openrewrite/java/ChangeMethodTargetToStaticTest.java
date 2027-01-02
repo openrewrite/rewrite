@@ -470,6 +470,67 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
     }
 
     @Test
+    void memberReferenceThatTakesTheObjectAsArgument() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A name()", "b.B", null, null, false)),
+          java(
+            """
+              package a;
+              public class A<T> {
+                 public String name() { return ""; }
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+              public class B {
+                 public static String name() { return ""; }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import java.util.function.Function;
+              import java.util.function.Supplier;
+
+              class Test extends A<String> {
+                 A<String> a = new A<>();
+                 Function<A<String>, String> f = A::name;
+                 Function<A<String>, String> g = A<String>::name;
+                 Supplier<String> s = a::name;
+                 Supplier<String> t = this.a::name;
+                 Supplier<String> u = this::name;
+                 Supplier<String> v = super::name;
+                 Supplier<String> w = Test.super::name;
+                 Supplier<String> x = new A<String>()::name;
+              }
+              """,
+            """
+              import a.A;
+              import b.B;
+
+              import java.util.function.Function;
+              import java.util.function.Supplier;
+
+              class Test extends A<String> {
+                 A<String> a = new A<>();
+                 Function<A<String>, String> f = A::name;
+                 Function<A<String>, String> g = A<String>::name;
+                 Supplier<String> s = B::name;
+                 Supplier<String> t = B::name;
+                 Supplier<String> u = B::name;
+                 Supplier<String> v = B::name;
+                 Supplier<String> w = B::name;
+                 Supplier<String> x = B::name;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void memberReferenceAlreadyOnTargetType() {
         rewriteRun(
           spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A of(..)", "a.A", null, null, false)),
