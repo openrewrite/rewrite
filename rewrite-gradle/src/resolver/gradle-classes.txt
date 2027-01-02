@@ -3560,6 +3560,7 @@ org/gradle/cache/internal/GradleUserHomeCleanupService$1
 org/gradle/cache/internal/GradleUserHomeCleanupServices
 org/gradle/cache/internal/GradleUserHomeCleanupServices$1
 org/gradle/cache/internal/HeapProportionalCacheSizer
+org/gradle/cache/internal/InMemoryCacheController
 org/gradle/cache/internal/InMemoryCacheDecoratorFactory
 org/gradle/cache/internal/LeastRecentlyUsedCacheCleanup
 org/gradle/cache/internal/MultiProcessSafeAsyncPersistentIndexedCache
