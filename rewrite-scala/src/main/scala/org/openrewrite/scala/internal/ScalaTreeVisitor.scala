@@ -9589,10 +9589,11 @@ class ScalaTreeVisitor(
   /** Pads the last element of a comma-separated list, and records a trailing comma with a [[TrailingComma]] marker. */
   private def padLastListElement[T](element: T, elementEnd: Int, closePos: Int): JRightPadded[T] = {
     if (closePos <= elementEnd) return new JRightPadded(element, Space.EMPTY, Markers.EMPTY)
-    val comma = positionOfNextIn(source.substring(elementEnd, closePos), ",", 0)
-    if (comma < 0) new JRightPadded(element, ScalaSpace.format(source, elementEnd, closePos), Markers.EMPTY)
-    else new JRightPadded(element, ScalaSpace.format(source, elementEnd + comma + 1, closePos),
-      Markers.EMPTY.add(TrailingComma.create(ScalaSpace.format(source, elementEnd, elementEnd + comma))))
+    // Unlike positionOfNext, this skips nested block comments, which may hold a comma
+    val comma = indexOfNextNonWhitespace(elementEnd)
+    if (comma >= closePos || source.charAt(comma) != ',') new JRightPadded(element, ScalaSpace.format(source, elementEnd, closePos), Markers.EMPTY)
+    else new JRightPadded(element, ScalaSpace.format(source, comma + 1, closePos),
+      Markers.EMPTY.add(TrailingComma.create(ScalaSpace.format(source, elementEnd, comma))))
   }
 
   /**

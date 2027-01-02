@@ -18,6 +18,7 @@ package org.openrewrite.scala.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.ReorderMethodArguments;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.scala.Assertions.scala;
@@ -58,6 +59,41 @@ class TrailingCommaTest implements RewriteTest {
             import scala.collection.{
               Map,
               Set,
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void commaInNestedCommentIsNotATrailingComma() {
+        rewriteRun(
+          scala(
+            """
+            object A {
+              val x = List(1 /* a /* b */ , c */)
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void keepsCommentBeforeTrailingCommaWhenArgumentIsNoLongerLast() {
+        rewriteRun(
+          spec -> spec.recipe(new ReorderMethodArguments("java.lang.String replace(CharSequence, CharSequence)",
+            new String[]{"b", "a"}, new String[]{"a", "b"}, null, null)),
+          scala(
+            """
+            object A {
+              val x = "s".replace("a", "b" /* why */ ,
+              )
+            }
+            """,
+            """
+            object A {
+              val x = "s".replace("b" /* why */ , "a"
+              )
             }
             """
           )
