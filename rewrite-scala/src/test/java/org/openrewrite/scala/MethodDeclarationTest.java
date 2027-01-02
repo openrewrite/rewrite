@@ -217,6 +217,19 @@ class MethodDeclarationTest implements RewriteTest {
     }
 
     @Test
+    void parameterDefaultThatIsStatement() {
+        rewriteRun(
+          scala(
+            """
+            class A(f: Int => Int = { x => x }, o: Option[String] = { None }, b: Boolean = true) {
+              def m(n: Int = if (b) 1 else 2, g: => Unit = {})(s: String = n match { case _ => "" }): Int = n
+            }
+            """
+          )
+        );
+    }
+
+    @Test
     void scala2MacroImplementation() {
         rewriteRun(
             scala(
