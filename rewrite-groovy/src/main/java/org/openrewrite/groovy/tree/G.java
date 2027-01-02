@@ -341,6 +341,11 @@ public interface G extends J {
                     imports = ListUtils.mapFirst(imports, i -> i.map(imp ->
                             imp.withPrefix(imp.getPrefix().withWhitespace(beforeImports))));
                 }
+                if (insertionIdx == 0 && t.shebang != null && t.packageDeclaration == null) {
+                    // The shebang takes a line of its own
+                    imports = ListUtils.mapFirst(imports, i -> i.map(imp -> imp.getPrefix().getWhitespace().contains("\n") ? imp :
+                            imp.withPrefix(imp.getPrefix().withWhitespace("\n" + imp.getPrefix().getWhitespace()))));
+                }
                 List<JRightPadded<Statement>> statements = t.statements.stream()
                         .filter(s -> !(s.getElement() instanceof J.Import))
                         .collect(toList());
