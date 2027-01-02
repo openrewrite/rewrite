@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java;
 
+import com.sun.source.util.JavacTask;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,13 @@ import org.openrewrite.Recipe;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.ToolProvider;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -759,6 +767,253 @@ class JavaTemplateAnnotationTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void annotateVariableOfLocalClassInLambda() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class Test {
+                  Runnable field = () -> {
+                      class Local {
+                          int target;
+                      }
+                  };
+              }
+              """,
+            """
+              class Test {
+                  Runnable field = () -> {
+                      class Local {
+                          @Deprecated
+                          int target;
+                      }
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotateVariableInLambda() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class Test {
+                  Runnable field = () -> {
+                      int target;
+                  };
+              }
+              """,
+            """
+              class Test {
+                  Runnable field = () -> {
+                      @Deprecated int target;
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotateMethodOfLocalClassInLambdaPassedToConstructor() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class Test {
+                  Thread field = new Thread(() -> {
+                      class Local {
+                          void target() {
+                          }
+                      }
+                  });
+              }
+              """,
+            """
+              class Test {
+                  Thread field = new Thread(() -> {
+                      class Local {
+                          @Deprecated
+                          void target() {
+                          }
+                      }
+                  });
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotateMethodInAnonymousClassNestedInConstructorArgument() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<Object> field = new ArrayList<>(List.of(new Object() {
+                      void target() {
+                      }
+                  }));
+              }
+              """,
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<Object> field = new ArrayList<>(List.of(new Object() {
+                      @Deprecated
+                      void target() {
+                      }
+                  }));
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotateMethodInAnonymousClassAsSecondConstructorArgument() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class Test {
+                  Thread field = new Thread(null, new Runnable() {
+                      public void run() {
+                      }
+
+                      void target() {
+                      }
+                  });
+              }
+              """,
+            """
+              class Test {
+                  Thread field = new Thread(null, new Runnable() {
+                      public void run() {
+                      }
+
+                      @Deprecated
+                      void target() {
+                      }
+                  });
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotateMethodAfterFieldOfAnonymousClass() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class Test {
+                  Object field = new Object() {
+                      int count;
+
+                      void target() {
+                      }
+                  };
+              }
+              """,
+            """
+              class Test {
+                  Object field = new Object() {
+                      int count;
+
+                      @Deprecated
+                      void target() {
+                      }
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotateMethodInEnumConstantBody() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              enum Test {
+                  A {
+                      void target() {
+                      }
+                  }
+              }
+              """,
+            """
+              enum Test {
+                  A {
+                      @Deprecated
+                      void target() {
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    /**
+     * javac recovers from many syntax errors, so a template can work even when its stub isn't valid Java.
+     */
+    private static void assertValidJava(String stub) {
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        JavaFileObject source = new SimpleJavaFileObject(URI.create("string:///Stub.java"), JavaFileObject.Kind.SOURCE) {
+            @Override
+            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+                return stub;
+            }
+        };
+        try {
+            ((JavacTask) ToolProvider.getSystemJavaCompiler()
+              .getTask(null, null, diagnostics, List.of("-proc:none"), null, List.of(source))).parse();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        assertThat(diagnostics.getDiagnostics()).as("syntax errors in template stub:%n%s", stub).isEmpty();
+    }
+
+    private static Recipe annotateTarget() {
+        return toRecipe(() -> new JavaIsoVisitor<>() {
+            private final JavaTemplate deprecated = JavaTemplate.builder("@Deprecated")
+              .doBeforeParseTemplate(JavaTemplateAnnotationTest::assertValidJava)
+              .build();
+
+            @Override
+            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+                J.VariableDeclarations v = super.visitVariableDeclarations(multiVariable, ctx);
+                if ("target".equals(v.getVariables().get(0).getSimpleName()) && v.getLeadingAnnotations().isEmpty()) {
+                    return deprecated.apply(getCursor(), v.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+                }
+                return v;
+            }
+
+            @Override
+            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
+                if ("target".equals(m.getSimpleName()) && m.getLeadingAnnotations().isEmpty()) {
+                    return deprecated.apply(getCursor(), m.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+                }
+                return m;
+            }
+        });
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/5712")

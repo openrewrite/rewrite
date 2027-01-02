@@ -190,7 +190,8 @@ public class AnnotationTemplateGenerator {
                 }
 
                 if (m.getReturnTypeExpression() != null && JavaType.Primitive.Void != m.getReturnTypeExpression().getType()) {
-                    after.append("return ")
+                    // On its own line, since a Kotlin object expression before it doesn't end with a semicolon
+                    after.append("\nreturn ")
                             .append(valueOfType(m.getReturnTypeExpression().getType()))
                             .append(";\n");
                 }
@@ -229,15 +230,15 @@ public class AnnotationTemplateGenerator {
             final J.NewClass n = (J.NewClass) j;
             if (n.getBody() != null && referToSameElement(n.getBody(), prior)) {
                 // prior is the body of this anonymous class - already handled by J.Block case
-                // Check if this J.NewClass is an argument to another constructor - if so, don't add semicolon
-                // The parent will handle closing the statement
-                J parent = next(cursor).getValue();
-                if (!(parent instanceof J.NewClass) ||
-                        ((J.NewClass) parent).getArguments().stream().noneMatch(arg -> referToSameElement(arg, n))) {
-                    // Only add semicolon if this is not an argument to another NewClass
-                    after.append(";");
-                }
+                after.append(";");
             } else if (n.getArguments().stream().anyMatch(arg -> referToSameElement(arg, prior))) {
+                if (!isNewClass(before)) {
+                    template(next(cursor), j, before, after, templated);
+                    return;
+                }
+                // The argument ends with the semicolon of its own J.NewClass
+                after.setLength(after.length() - 1);
+
                 // prior is one of the arguments - wrap in argument list
                 String newClassString;
                 JavaType.Class constructorTypeClass = n.getConstructorType() != null ? TypeUtils.asClass(n.getConstructorType().getReturnType()) : null;
@@ -257,12 +258,12 @@ public class AnnotationTemplateGenerator {
                 for (int i = 0; i < arguments.size(); i++) {
                     Expression arg = arguments.get(i);
                     if (!priorFound) {
+                        if (i > 0) {
+                            beforeArgs.append(", ");
+                        }
                         if (referToSameElement(arg, prior)) {
                             priorFound = true;
                             continue;
-                        }
-                        if (i > 0) {
-                            beforeArgs.append(", ");
                         }
                         beforeArgs.append(valueOfType(arg.getType()));
                     } else {
@@ -280,7 +281,7 @@ public class AnnotationTemplateGenerator {
                 before.insert(0, stripped.printTrimmed(cursor.getParentOrThrow()).trim());
                 after.append("};");
             }
-        } else if (j instanceof J.VariableDeclarations && prior instanceof J.VariableDeclarations.NamedVariable) {
+        } else if (j instanceof J.VariableDeclarations && prior instanceof J.VariableDeclarations.NamedVariable && isNewClass(before)) {
             J.VariableDeclarations v = (J.VariableDeclarations) j;
             StringBuilder varPrefix = new StringBuilder();
             for (J.Modifier modifier : v.getModifiers()) {
@@ -291,9 +292,19 @@ public class AnnotationTemplateGenerator {
             }
             varPrefix.append(((J.VariableDeclarations.NamedVariable) prior).getSimpleName()).append(" = ");
             before.insert(0, varPrefix);
+        } else if (j instanceof J.EnumValue && isNewClass(before)) {
+            before.insert(0, "Object " + ((J.EnumValue) j).getName().getSimpleName() + " = ");
         }
 
         template(next(cursor), j, before, after, templated);
+    }
+
+    /**
+     * Whether the stub so far is a {@code new} expression, which can be assigned to a variable or passed as an argument.
+     * A declaration in the block of a lambda can't, but is as valid in the class or block around it.
+     */
+    private static boolean isNewClass(StringBuilder before) {
+        return before.indexOf("new ") == 0;
     }
 
     private void classDeclaration(StringBuilder before, StringBuilder after, J.ClassDeclaration parent, Set<J> templated, Cursor cursor, J prior, boolean sibling) {
@@ -364,8 +375,6 @@ public class AnnotationTemplateGenerator {
         }
         stubArgs.append(")");
 
-        before.insert(0, newClassString + stubArgs + '{');
-
         J.Block body = nc.getBody();
         if (body != null) {
             for (Statement statement : body.getStatements()) {
@@ -377,6 +386,7 @@ public class AnnotationTemplateGenerator {
                 }
             }
         }
+        before.insert(0, newClassString + stubArgs + '{');
         after.append('}');
     }
 
