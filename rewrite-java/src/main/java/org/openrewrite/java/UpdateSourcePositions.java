@@ -18,6 +18,7 @@ package org.openrewrite.java;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.java.internal.UnicodeEscapeTranslator;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Range;
@@ -51,7 +52,7 @@ public class UpdateSourcePositions extends Recipe {
 
                 J t = (J) tree;
 
-                PositionPrintOutputCapture prefix = new PositionPrintOutputCapture(ppoc.pos, ppoc.line, ppoc.column);
+                PositionPrintOutputCapture prefix = new PositionPrintOutputCapture(ppoc);
                 spacePrinter.visitSpace(t.getPrefix(), Space.Location.ANY, prefix);
 
                 Range.Position startPosition = new Range.Position(prefix.pos, prefix.line, prefix.column);
@@ -72,6 +73,7 @@ public class UpdateSourcePositions extends Recipe {
                     return null;
                 }
                 if (firstVisit) {
+                    ppoc.source = UnicodeEscapeTranslator.of(((J) tree).print(getCursor(), new PrintOutputCapture<>(0)));
                     tree = printer.visitNonNull(tree, ppoc);
                     firstVisit = false;
                 }
@@ -92,19 +94,32 @@ public class UpdateSourcePositions extends Recipe {
         int column = 0;
         private boolean lineBoundary;
 
+        /**
+         * The printer writes unicode escapes after the text of an element, so this is where it is without them.
+         */
+        private int translatedPos = 0;
+        private UnicodeEscapeTranslator source = UnicodeEscapeTranslator.of("");
+
         public PositionPrintOutputCapture() {
             super(new InMemoryExecutionContext());
         }
 
-        public PositionPrintOutputCapture(int pos, int line, int column) {
+        public PositionPrintOutputCapture(PositionPrintOutputCapture other) {
             this();
-            this.pos = pos;
-            this.line = line;
-            this.column = column;
+            this.pos = other.pos;
+            this.line = other.line;
+            this.column = other.column;
+            this.translatedPos = other.translatedPos;
+            this.source = other.source;
         }
 
         @Override
         public PrintOutputCapture<ExecutionContext> append(char c) {
+            int length = source.getOriginal(translatedPos, translatedPos + 1).length();
+            if (length > 1) {
+                return append(String.valueOf(c));
+            }
+            translatedPos++;
             pos++;
             if (lineBoundary) {
                 line++;
@@ -122,6 +137,11 @@ public class UpdateSourcePositions extends Recipe {
         @Override
         public PrintOutputCapture<ExecutionContext> append(@Nullable String text) {
             if (text != null) {
+                int translatedEnd = translatedPos + text.length();
+                if (source.hasEscapes()) {
+                    text = source.getOriginal(translatedPos, translatedEnd);
+                }
+                translatedPos = translatedEnd;
                 if (lineBoundary) {
                     line++;
                     column = 0;

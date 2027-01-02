@@ -33,6 +33,11 @@ import static org.openrewrite.Tree.randomId;
  * written. Escapes within the text of a literal or a comment stay, since the tree holds that text as it is written.
  */
 public class UnicodeEscapeTranslator {
+    /**
+     * Above this, what lies between the first and the last change of an element prints without its own escapes.
+     */
+    private static final int MAX_COMPARISONS = 4_000_000;
+
     private final String original;
     private final String source;
 
@@ -62,6 +67,20 @@ public class UnicodeEscapeTranslator {
      */
     public String getSource() {
         return source;
+    }
+
+    /**
+     * @return Whether the source differs from the original.
+     */
+    public boolean hasEscapes() {
+        return positions != null;
+    }
+
+    /**
+     * @return The original of a part of {@link #getSource()}.
+     */
+    public String getOriginal(int from, int to) {
+        return original.substring(position(Math.min(from, source.length())), position(Math.min(to, source.length())));
     }
 
     /**
@@ -127,21 +146,82 @@ public class UnicodeEscapeTranslator {
         if (written.positions == null) {
             return;
         }
-        int length = Math.min(written.source.length(), printed.source.length());
+        String restored = written.restoreIn(printed);
+        // An escape after a backslash that wasn't there before is none
+        if (of(restored).source.equals(printed.source)) {
+            out.setLength(start);
+            out.append(restored);
+        }
+    }
+
+    private String restoreIn(UnicodeEscapeTranslator printed) {
+        int length = Math.min(source.length(), printed.source.length());
         int before = 0;
-        while (before < length && written.source.charAt(before) == printed.source.charAt(before)) {
+        while (before < length && source.charAt(before) == printed.source.charAt(before)) {
             before++;
         }
         int after = 0;
-        while (after < length - before && written.source.charAt(written.source.length() - 1 - after) ==
+        while (after < length - before && source.charAt(source.length() - 1 - after) ==
                                           printed.source.charAt(printed.source.length() - 1 - after)) {
             after++;
         }
-        String changed = printed.original.substring(printed.position(before), printed.position(printed.source.length() - after));
-        out.setLength(start);
-        out.append(text, 0, written.position(before))
-                .append(written.escapeOtherCharacters(changed))
-                .append(text, written.position(written.source.length() - after), text.length());
+        return original.substring(0, position(before)) +
+               restoreTokens(before, source.length() - after, printed, before, printed.source.length() - after) +
+               original.substring(position(source.length() - after));
+    }
+
+    /**
+     * Writes the tokens that both have, in the longest common order, as the original has them.
+     */
+    private String restoreTokens(int from, int to, UnicodeEscapeTranslator printed, int printedFrom, int printedTo) {
+        int[] a = tokens(source, from, to);
+        int[] b = tokens(printed.source, printedFrom, printedTo);
+        int n = a.length - 1;
+        int m = b.length - 1;
+        if (nextEscape(from) >= to || (long) n * m > MAX_COMPARISONS) {
+            return escapeOtherCharacters(printed.original.substring(printed.position(printedFrom), printed.position(printedTo)));
+        }
+        int[][] common = new int[n + 1][m + 1];
+        for (int i = n - 1; i >= 0; i--) {
+            for (int j = m - 1; j >= 0; j--) {
+                common[i][j] = isSameToken(a, i, printed, b, j) ? common[i + 1][j + 1] + 1 :
+                        Math.max(common[i + 1][j], common[i][j + 1]);
+            }
+        }
+        StringBuilder restored = new StringBuilder();
+        for (int i = 0, j = 0; j < m; ) {
+            if (i < n && isSameToken(a, i, printed, b, j)) {
+                restored.append(original, position(a[i]), position(a[i + 1]));
+                i++;
+                j++;
+            } else if (i < n && common[i + 1][j] >= common[i][j + 1]) {
+                i++;
+            } else {
+                restored.append(escapeOtherCharacters(printed.original.substring(printed.position(b[j]), printed.position(b[j + 1]))));
+                j++;
+            }
+        }
+        return restored.toString();
+    }
+
+    private boolean isSameToken(int[] a, int i, UnicodeEscapeTranslator printed, int[] b, int j) {
+        int length = a[i + 1] - a[i];
+        return length == b[j + 1] - b[j] && source.regionMatches(a[i], printed.source, b[j], length);
+    }
+
+    /**
+     * @return Where each word and each other character starts, and the end of the last one.
+     */
+    private static int[] tokens(String source, int from, int to) {
+        int[] starts = new int[to - from + 1];
+        int n = 0;
+        for (int i = from; i < to; i++) {
+            if (i == from || !Character.isJavaIdentifierPart(source.charAt(i)) || !Character.isJavaIdentifierPart(source.charAt(i - 1))) {
+                starts[n++] = i;
+            }
+        }
+        starts[n++] = to;
+        return Arrays.copyOf(starts, n);
     }
 
     private int position(int i) {
