@@ -26,6 +26,7 @@ import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.table.SearchResults;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
@@ -515,6 +516,29 @@ class FindAnnotationsTest implements RewriteTest {
               class PenetrationTesting {
                   /*~~>*/@JsonTypeInfo(use = Id.CLASS)
                   Object name;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void everyResultOnBracketsIsInTheDataTable() {
+        rewriteRun(
+          spec -> spec.recipe(new FindAnnotations("@java.lang.Deprecated", null))
+            .dataTable(SearchResults.Row.class, rows -> assertThat(rows).extracting(SearchResults.Row::getResult)
+              .containsExactly("@Deprecated", "@Deprecated")),
+          java(
+            """
+              class Test {
+                  Object o = new int @Deprecated [2];
+                  int a @Deprecated [];
+              }
+              """,
+            """
+              class Test {
+                  Object o = new int /*~~>*/@Deprecated [2];
+                  int a /*~~>*/@Deprecated [];
               }
               """
           )
