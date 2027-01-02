@@ -20,7 +20,9 @@ import org.openrewrite.Incubating;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.marker.MemberAccessOperator;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.Marker;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -622,6 +624,25 @@ public class SemanticallyEqual {
             return enums;
         }
 
+        /**
+         * Kotlin marks the access itself and the other languages mark the name.
+         */
+        protected static boolean isSameMemberAccess(J access, J.Identifier name, J otherAccess, J.Identifier otherName) {
+            return memberAccessOperators(access, name).equals(memberAccessOperators(otherAccess, otherName));
+        }
+
+        private static Set<Class<?>> memberAccessOperators(J access, J.Identifier name) {
+            Set<Class<?>> operators = new HashSet<>();
+            for (J tree : new J[]{access, name}) {
+                for (Marker marker : tree.getMarkers().getMarkers()) {
+                    if (marker instanceof MemberAccessOperator) {
+                        operators.add(marker.getClass());
+                    }
+                }
+            }
+            return operators;
+        }
+
         @Override
         public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, J j) {
             if (isEqual.get()) {
@@ -644,6 +665,10 @@ public class SemanticallyEqual {
                 }
 
                 J.FieldAccess compareTo = (J.FieldAccess) j;
+                if (!isSameMemberAccess(fieldAccess, fieldAccess.getName(), compareTo, compareTo.getName())) {
+                    isEqual.set(false);
+                    return fieldAccess;
+                }
                 if (fieldAccess.getType() instanceof JavaType.Unknown && compareTo.getType() instanceof JavaType.Unknown) {
                     if (!fieldAccess.getSimpleName().equals(compareTo.getSimpleName())) {
                         isEqual.set(false);
@@ -1096,6 +1121,7 @@ public class SemanticallyEqual {
                 List<JRightPadded<Expression>> arguments = method.getPadding().getArguments().getPadding().getElements();
                 List<JRightPadded<Expression>> compareToArguments = compareTo.getPadding().getArguments().getPadding().getElements();
                 if (!method.getSimpleName().equals(compareTo.getSimpleName()) ||
+                        !isSameMemberAccess(method, method.getName(), compareTo, compareTo.getName()) ||
                         arguments.size() != compareToArguments.size() ||
                     !(static_ == compareTo.getMethodType().hasFlags(Flag.Static) ||
                       !nullMissMatch(method.getSelect(), compareTo.getSelect())) ||

@@ -93,4 +93,42 @@ class JavaTemplateMatchTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepSafeAndSpreadCalls() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+              private final JavaTemplate before = JavaTemplate.builder("#{s:any(java.lang.String)}.trim()").build();
+              private final JavaTemplate after = JavaTemplate.builder("#{any(java.lang.String)}.intern()").build();
+
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  JavaTemplate.Matcher matcher = before.matcher(getCursor());
+                  return matcher.find() ?
+                    after.apply(getCursor(), method.getCoordinates().replace(), matcher.parameter(0)) :
+                    super.visitMethodInvocation(method, ctx);
+              }
+          })),
+          groovy(
+            """
+              class T {
+                  void test(String s) {
+                      s.trim()
+                      s?.trim()
+                      s*.trim()
+                  }
+              }
+              """,
+            """
+              class T {
+                  void test(String s) {
+                      s.intern()
+                      s?.trim()
+                      s*.trim()
+                  }
+              }
+              """
+          )
+        );
+    }
 }
