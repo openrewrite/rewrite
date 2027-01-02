@@ -454,4 +454,100 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
           )
         );
     }
+
+    /** Adds `@Native` to each class, method and variable whose name starts with `target`. */
+    private static org.openrewrite.Recipe annotateTargets() {
+        return toRecipe(() -> new JavaIsoVisitor<>() {
+            private final JavaTemplate template = JavaTemplate.builder("@Native").imports("java.lang.annotation.Native").build();
+
+            @Override
+            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration type, ExecutionContext ctx) {
+                J.ClassDeclaration c = super.visitClassDeclaration(type, ctx);
+                return !c.getSimpleName().startsWith("Target") || !c.getLeadingAnnotations().isEmpty() ? c :
+                  template.apply(updateCursor(c), c.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
+            }
+
+            @Override
+            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
+                return !m.getSimpleName().startsWith("target") || !m.getLeadingAnnotations().isEmpty() ? m :
+                  template.apply(updateCursor(m), m.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
+            }
+
+            @Override
+            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations variable, ExecutionContext ctx) {
+                return !variable.getVariables().get(0).getSimpleName().startsWith("target") || !variable.getLeadingAnnotations().isEmpty() ? variable :
+                  template.apply(getCursor(), variable.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
+            }
+        });
+    }
+
+    @Test
+    void typeParameterHidesAnnotationOfStaticMembers() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTargets()),
+          java(
+            """
+              class A<Native> {
+                  static int targetField = 1;
+
+                  static void targetMethod() {
+                  }
+                  static class B {
+                      int targetField = 1;
+                  }
+              }
+              """,
+            """
+              class A<Native> {
+                  @java.lang.annotation.Native
+                  static int targetField = 1;
+
+                  @java.lang.annotation.Native
+                  static void targetMethod() {
+                  }
+                  static class B {
+                      @java.lang.annotation.Native
+                      int targetField = 1;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void typeParameterHidesAnnotationOfItsOwnDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTargets()),
+          java(
+            """
+              class Target<Native> {
+              }
+              """,
+            """
+              @java.lang.annotation.Native
+              class Target<Native> {
+              }
+              """
+          ),
+          java(
+            """
+              class B {
+                  <Native> void targetMethod(int targetParameter) {
+                      int targetVariable = 1;
+                  }
+              }
+              """,
+            """
+              class B {
+                  @java.lang.annotation.Native
+                  <Native> void targetMethod(@java.lang.annotation.Native int targetParameter) {
+                      @java.lang.annotation.Native int targetVariable = 1;
+                  }
+              }
+              """
+          )
+        );
+    }
 }
