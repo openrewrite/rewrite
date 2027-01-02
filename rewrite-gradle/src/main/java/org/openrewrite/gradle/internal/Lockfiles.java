@@ -23,7 +23,10 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.scheduling.RecipeRunCycle;
 
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.function.Supplier;
+
+import static java.util.Collections.emptySet;
 
 /**
  * Updates lockfiles through the run's {@link DependencyPlan}, for recipes that change dependencies. The plan comes from
@@ -96,6 +99,39 @@ public final class Lockfiles {
         if (plan != null) {
             plan.unknown(why);
         }
+    }
+
+    /**
+     * @return Whether it matters now if an edit's effect on the dependencies is {@link #unknown}.
+     */
+    public static boolean isWorkingOut(ExecutionContext ctx) {
+        DependencyPlan plan = plan(ctx);
+        return plan != null && plan.isWorkingOut();
+    }
+
+    /**
+     * @return Whether a file of the build writes the name of a dependency. If not, it comes from a plugin.
+     */
+    public static boolean isWritten(String artifactId, ExecutionContext ctx) {
+        DependencyPlan plan = plan(ctx);
+        return plan == null || plan.isWritten(artifactId);
+    }
+
+    /**
+     * @return The versions that the build sets for the tool that an artifact is part of, such as with {@code toolVersion}.
+     * One that isn't written as text is empty.
+     */
+    public static Set<String> toolVersions(String artifactId, ExecutionContext ctx) {
+        DependencyPlan plan = plan(ctx);
+        return plan == null ? emptySet() : plan.getToolVersions(artifactId);
+    }
+
+    /**
+     * @return Whether the build fails for a configuration that it locks but that the lockfile doesn't have.
+     */
+    public static boolean isStrict(ExecutionContext ctx) {
+        DependencyPlan plan = plan(ctx);
+        return plan != null && plan.isLockingStrict();
     }
 
     /**

@@ -98,7 +98,19 @@ class DeclaredProject {
     }
 
     boolean declaresTheSame(DeclaredProject other) {
-        return getDeclaredModules().equals(other.getDeclaredModules()) && getManagedVersions().equals(other.getManagedVersions());
+        return getDeclaredModules().equals(other.getDeclaredModules()) && getManagedVersions().equals(other.getManagedVersions()) &&
+                getResolvableConfigurations().equals(other.getResolvableConfigurations());
+    }
+
+    Set<String> getResolvableConfigurations() {
+        Set<String> names = new HashSet<>();
+        for (DeclaredConfiguration c : configurations) {
+            // Gradle doesn't lock these two
+            if (c.isCanBeResolved() && !"archives".equals(c.getName()) && !"default".equals(c.getName())) {
+                names.add(c.getName());
+            }
+        }
+        return names;
     }
 
     /**

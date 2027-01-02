@@ -69,6 +69,8 @@ public class DependencyPlan {
 
     private static final String CURRENT = DependencyPlan.class.getName();
     private static final Integer AS_SCANNED = -1;
+    // Gradle updates every lock if it isn't told which
+    private static final Set<String> NOTHING = singleton("none:none");
     private static final Comparator<String> BY_VERSION = new LatestRelease(null)::compare;
 
     private final WeakReference<RecipeRunCycle<?>> cycle;
@@ -88,6 +90,7 @@ public class DependencyPlan {
     private final Map<List<@Nullable Object>, Object> answers = new HashMap<>();
 
     private final Set<Path> lockfiles = new LinkedHashSet<>();
+    private final WrittenNames writtenNames = new WrittenNames();
     // The directories of settings scripts, each the root of a build
     private final Set<Path> buildRoots = new HashSet<>();
     // The path of each project, by its build file
@@ -189,6 +192,7 @@ public class DependencyPlan {
                 c.getPreconditions().or(recipe, new ChangedByLocking());
             }
         }
+        writtenNames.scan(file);
         Path path = file.getSourcePath();
         if (file instanceof PlainText && isLockfile(path)) {
             lockfiles.add(path);
@@ -207,6 +211,28 @@ public class DependencyPlan {
 
     public static boolean isLockfile(Path path) {
         return path.endsWith("gradle.lockfile");
+    }
+
+    /**
+     * Whether a file of the build writes the name of a dependency.
+     */
+    public boolean isWritten(String artifactId) {
+        return writtenNames.contains(artifactId);
+    }
+
+    /**
+     * The versions that the build sets for the tool that an artifact is part of, such as with {@code toolVersion}. One that
+     * isn't written as text is empty.
+     */
+    public Set<String> getToolVersions(String artifactId) {
+        return writtenNames.getToolVersions(artifactId);
+    }
+
+    /**
+     * Whether the build fails for a configuration that it locks but that the lockfile doesn't have.
+     */
+    public boolean isLockingStrict() {
+        return writtenNames.isLockingStrict();
     }
 
     /**
@@ -319,7 +345,8 @@ public class DependencyPlan {
         }
         Map<String, DeclaredProject> after = projectsAt(buildFile, position, ctx);
         Set<String> changed = changedModules(projectsAt(buildFile, position - 1, ctx), after);
-        if (changed.isEmpty()) {
+        Set<String> added = addedConfigurations(projectsAt(buildFile, position - 1, ctx), after, lockfile);
+        if (changed.isEmpty() && added.isEmpty()) {
             return lockfile;
         } else if (!dependencies.getMissing().isEmpty()) {
             throw new IllegalStateException("The build file of " + String.join(", ", dependencies.getMissing()) + " was not parsed");
@@ -334,7 +361,27 @@ public class DependencyPlan {
             ignored = ignoredModules(resolution, scanned, lockfileTexts.get(path).firstEntry().getValue(), ctx);
             ignoredModules.put(path, ignored);
         }
-        return updateLocks(resolution, after, lockfile, changed, ignored, ctx);
+        return updateLocks(resolution, after, lockfile, added, changed.isEmpty() ? NOTHING : changed, ignored, ctx);
+    }
+
+    /**
+     * The configurations that a recipe adds to the project of a lockfile, if the build locks them all.
+     */
+    private static Set<String> addedConfigurations(Map<String, DeclaredProject> before, Map<String, DeclaredProject> after, String lockfile) {
+        Set<String> was = before.values().iterator().next().getResolvableConfigurations();
+        Set<String> added = new TreeSet<>(after.values().iterator().next().getResolvableConfigurations());
+        added.removeAll(was);
+        return added.isEmpty() || !lockedConfigurations(lockfile).containsAll(was) ? emptySet() : added;
+    }
+
+    private static Set<String> lockedConfigurations(String lockfile) {
+        Set<String> configurations = new HashSet<>();
+        for (String line : lockfile.split("\\R")) {
+            if (!line.startsWith("#")) {
+                configurations.addAll(Arrays.asList(line.substring(line.indexOf('=') + 1).split(",")));
+            }
+        }
+        return configurations;
     }
 
     private SourceFile read(Path path) {
@@ -521,7 +568,7 @@ public class DependencyPlan {
      */
     private static Set<String> ignoredModules(GradleResolution resolution, Map<String, DeclaredProject> scanned, String lockfile,
                                               ExecutionContext ctx) {
-        String reproduced = updateLocks(resolution, scanned, lockfile, singleton("none:none"), emptySet(), ctx);
+        String reproduced = updateLocks(resolution, scanned, lockfile, emptySet(), NOTHING, emptySet(), ctx);
         Set<String> ignored = lockedModules(reproduced);
         ignored.removeAll(lockedModules(lockfile));
         Set<String> different = locks(reproduced, ignored);
@@ -549,10 +596,10 @@ public class DependencyPlan {
     }
 
     private static String updateLocks(GradleResolution resolution, Map<String, DeclaredProject> projects, String lockfile,
-                                      Set<String> update, Set<String> ignored, ExecutionContext ctx) {
+                                      Set<String> added, Set<String> update, Set<String> ignored, ExecutionContext ctx) {
         Map<String, GradleProject> build = new LinkedHashMap<>();
         projects.forEach((path, project) -> build.put(path, project.toGradleProject()));
-        return resolution.updateLocks(build.values().iterator().next(), build, lockfile, update, ignored, ctx);
+        return resolution.updateLocks(build.values().iterator().next(), build, lockfile, added, update, ignored, ctx);
     }
 
     private static Set<String> lockedModules(String lockfile) {
@@ -693,6 +740,13 @@ public class DependencyPlan {
             unknown = wasUnknown;
         }
         return declared;
+    }
+
+    /**
+     * Whether it matters now if an edit's effect on the dependencies is {@link #unknown}.
+     */
+    public boolean isWorkingOut() {
+        return workingOut;
     }
 
     /**

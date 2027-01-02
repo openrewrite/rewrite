@@ -24,6 +24,7 @@ import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.Lockfiles;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RecordedVersions;
@@ -61,6 +62,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singleton;
 import static java.util.Collections.singletonList;
@@ -157,9 +159,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         Map<String, Set<String>> settingsPluginVersions = new HashMap<>();
 
         /**
-         * By build file, the versions it gives Spring Boot before the upgrade.
+         * The versions that build files give each targeted plugin before the upgrade, by plugin id and build file.
          */
-        Map<Path, Set<String>> bootVersions = new HashMap<>();
+        Map<String, Map<Path, Set<String>>> versionsInBuildFiles = new HashMap<>();
+
+        AppliedPlugins.Classpaths classpaths = new AppliedPlugins.Classpaths();
 
         /**
          * The plugins of each version catalog, and the versions selected for them once a build file needs them.
@@ -263,6 +267,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     }
                     if (gradleProject != null) {
                         acc.recorded.scan((SourceFile) tree, gradleProject);
+                        acc.classpaths.scan((SourceFile) tree, gradleProject);
                     }
                     if (gradleSettings != null) {
                         acc.settingsRepositories.set(ProjectRepositories.of(gradleSettings));
@@ -316,9 +321,10 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 String pluginId = plugin.getPluginId();
                 String currentVersion = plugin.getVersion();
                 if (currentVersion != null) {
-                    if (gradleProject != null && "org.springframework.boot".equals(pluginId)) {
-                        acc.bootVersions.computeIfAbsent(getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath(),
-                                k -> new HashSet<>()).add(currentVersion);
+                    if (gradleProject != null) {
+                        acc.versionsInBuildFiles.computeIfAbsent(pluginId, k -> new HashMap<>())
+                                .computeIfAbsent(getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath(), k -> new HashSet<>())
+                                .add(currentVersion);
                     }
                 } else if (variable != null) {
                     acc.versionPropNameToPluginId.put(variable, pluginId);
@@ -563,7 +569,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             updated = SpringManagedVersions.updateBootVersion(updated, requested.get("org.springframework.boot"), boot, ctx);
         } else if (!requested.containsKey("org.springframework.boot")) {
             String imported = SpringManagedVersions.bootVersion(was);
-            boot = imported == null ? null : movedInParent(before.getSourcePath(), imported, acc, ctx);
+            boot = imported == null ? null : movedInParent("org.springframework.boot", imported, before.getSourcePath(), acc, ctx);
             if (boot != null && !boot.equals(imported)) {
                 updated = SpringManagedVersions.updateBootVersion(updated, imported, boot, ctx);
             }
@@ -572,15 +578,32 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
     }
 
     /**
-     * The version of Spring Boot after the upgrade, for a build file that leaves its version to a parent project.
+     * The version of a plugin after the upgrade, for a build file that leaves its version to a parent project.
      */
-    private @Nullable String movedInParent(Path buildFile, String version, DependencyVersionState acc, ExecutionContext ctx) {
-        for (Map.Entry<Path, Set<String>> parent : acc.bootVersions.entrySet()) {
+    private @Nullable String movedInParent(String pluginId, String version, Path buildFile, DependencyVersionState acc, ExecutionContext ctx) {
+        for (Map.Entry<Path, Set<String>> parent : acc.versionsInBuildFiles.getOrDefault(pluginId, emptyMap()).entrySet()) {
             if (SpringManagedVersions.isParent(parent.getKey(), buildFile) && parent.getValue().contains(version)) {
-                return selectVersion("org.springframework.boot", version, acc, ctx);
+                return selectVersion(pluginId, version, acc, ctx);
             }
         }
-        return movedElsewhere("org.springframework.boot", version, acc, ctx);
+        return movedElsewhere(pluginId, version, acc, ctx);
+    }
+
+    /**
+     * Changes what the upgraded plugins declare in the project of a build file, such as the tools that they run.
+     */
+    private SourceFile followDeclarations(SourceFile before, SourceFile after, DependencyVersionState acc, ExecutionContext ctx) {
+        ProjectRepositories repositories = null;
+        for (String pluginId : acc.versionsInBuildFiles.keySet()) {
+            repositories = repositories == null ? acc.scannedRepositories.get(pluginId) : repositories;
+        }
+        if (repositories == null) {
+            repositories = catalogRepositories(acc);
+        }
+        return AppliedPlugins.follow(before, after, acc.classpaths, (artifact, version) -> {
+            String pluginId = PluginClasspath.pluginId(artifact);
+            return pluginId == null ? null : movedInParent(pluginId, version, before.getSourcePath(), acc, ctx);
+        }, repositories == null ? null : repositories.getClasspathRepositories(), ctx);
     }
 
     private @Nullable String movedElsewhere(String pluginId, String version, DependencyVersionState acc, ExecutionContext ctx) {
@@ -789,6 +812,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     if (gradleVisitor.isAcceptable(sourceFile, ctx)) {
                         t = gradleVisitor.visitNonNull(t, ctx);
                         t = followVersionsWrittenElsewhere(sourceFile, t, acc, ctx);
+                        t = followDeclarations(sourceFile, (SourceFile) t, acc, ctx);
                     }
                 }
                 return t;

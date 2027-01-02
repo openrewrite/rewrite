@@ -34,6 +34,7 @@ import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.internal.ToolVersion;
 import org.openrewrite.gradle.internal.RecordedVersions;
 import org.openrewrite.gradle.internal.VersionRead;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -232,6 +233,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * Where the markers of the build's projects say versions come from.
          */
         RecordedVersions recorded = new RecordedVersions();
+        AppliedPlugins.Classpaths classpaths = new AppliedPlugins.Classpaths();
 
         SharedVersions shared = new SharedVersions();
 
@@ -664,6 +666,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             acc.resolvesTarget.add(((SourceFile) tree).getSourcePath());
                         }
                         acc.recorded.scan((SourceFile) tree, gradleProject);
+                        acc.classpaths.scan((SourceFile) tree, gradleProject);
                         acc.shared.scan((SourceFile) tree, gradleProject);
                     }
                     for (GroupArtifactVersion bom : SpringBomProperty.importedBoms((JavaSourceFile) tree)) {
@@ -1445,6 +1448,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     }
                     t = followVersionsWrittenElsewhere(sf, (SourceFile) t, acc, scope, ctx);
+                    t = AppliedPlugins.follow(sf, (SourceFile) t, acc.classpaths, (artifact, version) ->
+                            movedInParent(sf.getSourcePath(), artifact, version, acc, scope, ctx), null, ctx);
                     if (updateGradle.noLongerManaged != null) {
                         for (GroupArtifact ga : updateGradle.noLongerManaged) {
                             doAfterVisit(new AddExplicitDependencyVersion(ga.getGroupId(), ga.getArtifactId(),
@@ -1633,8 +1638,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return null;
             }
         }
+        return movedInParent(buildFile, plugin, version, acc, scope, ctx);
+    }
+
+    /**
+     * The version after the upgrade of something that is on the classpath of a build file because another one puts it there.
+     */
+    private @Nullable String movedInParent(Path buildFile, GroupArtifact plugin, String version, DependencyVersionState acc,
+                                           UpgradeScope scope, ExecutionContext ctx) {
         for (Declaration declaration : acc.declarations.getOrDefault(plugin, emptySet())) {
-            if (declaration.getBuildFile() == null || !SpringManagedVersions.isParent(declaration.getBuildFile(), buildFile)) {
+            if (declaration.getBuildFile() == null || !acc.classpaths.isInherited(declaration.getBuildFile(), buildFile)) {
                 continue;
             }
             String moved = declaration.getVersion() == null ? movedVariable(declaration, version, acc, scope, ctx) :

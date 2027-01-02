@@ -221,6 +221,7 @@ com/google/common/collect/FluentIterable$1
 com/google/common/collect/FluentIterable$2
 com/google/common/collect/FluentIterable$3
 com/google/common/collect/FluentIterable$3$1
+com/google/common/collect/HashMultimap
 com/google/common/collect/Hashing
 com/google/common/collect/ImmutableAsList
 com/google/common/collect/ImmutableBiMap
@@ -389,6 +390,10 @@ com/google/common/collect/Sets$2$1
 com/google/common/collect/Sets$3
 com/google/common/collect/Sets$3$1
 com/google/common/collect/Sets$4
+com/google/common/collect/Sets$5
+com/google/common/collect/Sets$5$1
+com/google/common/collect/Sets$5$1$1
+com/google/common/collect/Sets$5$1$1$1
 com/google/common/collect/Sets$ImprovedAbstractSet
 com/google/common/collect/Sets$SetView
 com/google/common/collect/SingletonImmutableBiMap
@@ -426,8 +431,6 @@ com/google/common/io/BaseEncoding$SeparatedBaseEncoding
 com/google/common/io/BaseEncoding$StandardBaseEncoding
 com/google/common/io/BaseEncoding$StandardBaseEncoding$1
 com/google/common/io/BaseEncoding$StandardBaseEncoding$2
-com/google/common/io/ByteArrayDataInput
-com/google/common/io/ByteArrayDataOutput
 com/google/common/io/ByteSink
 com/google/common/io/ByteSink$AsCharSink
 com/google/common/io/ByteSource
@@ -436,9 +439,6 @@ com/google/common/io/ByteSource$ByteArrayByteSource
 com/google/common/io/ByteSource$ConcatenatedByteSource
 com/google/common/io/ByteSource$EmptyByteSource
 com/google/common/io/ByteSource$SlicedByteSource
-com/google/common/io/ByteStreams
-com/google/common/io/ByteStreams$1
-com/google/common/io/ByteStreams$LimitedInputStream
 com/google/common/io/CharSink
 com/google/common/io/CharSource
 com/google/common/io/CharSource$AsByteSource
@@ -853,7 +853,6 @@ org/antlr/v4/runtime/Recognizer
 org/apache/commons/compress/archivers/ArchiveInputStream
 org/apache/commons/compress/archivers/tar/TarArchiveInputStream
 org/apache/commons/io/ByteOrderParser
-org/apache/commons/io/Charsets
 org/apache/commons/io/CloseableURLConnection
 org/apache/commons/io/FileExistsException
 org/apache/commons/io/FileSystem
@@ -1614,6 +1613,7 @@ org/gradle/api/internal/CollectionCallbackActionDecorator
 org/gradle/api/internal/CollectionCallbackActionDecorator$1
 org/gradle/api/internal/CompositeDomainObjectSet
 org/gradle/api/internal/CompositeDomainObjectSet$DomainObjectCompositeCollection
+org/gradle/api/internal/CompositeDomainObjectSet$DomainObjectCompositeCollection$ProvidedCollection
 org/gradle/api/internal/CompositeDomainObjectSet$DomainObjectCompositeCollection$RealizedCollection
 org/gradle/api/internal/CompositeDomainObjectSet$DomainObjectCompositeCollection$StoredCollection
 org/gradle/api/internal/CompositeDomainObjectSet$ItemIsUniqueInCompositeSpec
@@ -1650,11 +1650,9 @@ org/gradle/api/internal/DependencyClassPathProvider
 org/gradle/api/internal/DocumentationRegistry
 org/gradle/api/internal/DomainObjectCollectionInternal
 org/gradle/api/internal/DynamicModulesClassPathProvider
-org/gradle/api/internal/DynamicModulesClassPathProvider$1
 org/gradle/api/internal/DynamicObjectAware
 org/gradle/api/internal/DynamicPropertyNamer
 org/gradle/api/internal/ExternalProcessStartedListener
-org/gradle/api/internal/FeaturePreviews
 org/gradle/api/internal/FeaturePreviews$Feature
 org/gradle/api/internal/GeneratedSubclass
 org/gradle/api/internal/GeneratedSubclasses
@@ -1788,7 +1786,9 @@ org/gradle/api/internal/artifacts/cache/ModuleResolutionControl
 org/gradle/api/internal/artifacts/cache/ResolutionControl
 org/gradle/api/internal/artifacts/capability/CapabilitySelectorInternal
 org/gradle/api/internal/artifacts/capability/CapabilitySelectorSerializer
+org/gradle/api/internal/artifacts/capability/DefaultFeatureCapabilitySelector
 org/gradle/api/internal/artifacts/capability/DefaultSpecificCapabilitySelector
+org/gradle/api/internal/artifacts/capability/FeatureCapabilitySelector
 org/gradle/api/internal/artifacts/capability/SpecificCapabilitySelector
 org/gradle/api/internal/artifacts/component/ComponentSelectorInternal
 org/gradle/api/internal/artifacts/configurations/ArtifactCollectionInternal
@@ -1862,6 +1862,7 @@ org/gradle/api/internal/artifacts/dependencies/DefaultDependencyConstraint
 org/gradle/api/internal/artifacts/dependencies/DefaultExternalModuleDependency
 org/gradle/api/internal/artifacts/dependencies/DefaultImmutableVersionConstraint
 org/gradle/api/internal/artifacts/dependencies/DefaultMutableMinimalDependency
+org/gradle/api/internal/artifacts/dependencies/DefaultMutableModuleDependencyCapabilitiesHandler
 org/gradle/api/internal/artifacts/dependencies/DefaultMutableVersionConstraint
 org/gradle/api/internal/artifacts/dependencies/DefaultProjectDependency
 org/gradle/api/internal/artifacts/dependencies/DefaultProjectDependencyConstraint
@@ -1887,14 +1888,11 @@ org/gradle/api/internal/artifacts/dsl/ComponentSelectorParsers$ProjectConverter
 org/gradle/api/internal/artifacts/dsl/ComponentSelectorParsers$StringConverter
 org/gradle/api/internal/artifacts/dsl/DefaultComponentMetadataHandler
 org/gradle/api/internal/artifacts/dsl/DefaultComponentMetadataProcessor
-org/gradle/api/internal/artifacts/dsl/DefaultComponentMetadataProcessor$ExceptionHandler
 org/gradle/api/internal/artifacts/dsl/DefaultComponentMetadataProcessor$Factory
-org/gradle/api/internal/artifacts/dsl/DefaultComponentMetadataProcessor$ShallowComponentMetadataAdapter
 org/gradle/api/internal/artifacts/dsl/DefaultComponentModuleMetadataHandler
 org/gradle/api/internal/artifacts/dsl/DefaultRepositoryHandler
 org/gradle/api/internal/artifacts/dsl/DependencyHandlerInternal
 org/gradle/api/internal/artifacts/dsl/ImmutableComponentMetadataRules
-org/gradle/api/internal/artifacts/dsl/ImmutableComponentMetadataRules$ImmutableRule
 org/gradle/api/internal/artifacts/dsl/ImmutableModuleReplacements
 org/gradle/api/internal/artifacts/dsl/ImmutableModuleReplacements$Replacement
 org/gradle/api/internal/artifacts/dsl/MetadataRuleWrapper
@@ -2008,6 +2006,7 @@ org/gradle/api/internal/artifacts/ivyservice/ivyresolve/CachingModuleComponentRe
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/CachingModuleComponentRepository$LocateInCacheRepositoryAccess
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/CachingModuleComponentRepository$ResolveAndCacheRepositoryAccess
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ChangingValueDependencyResolutionListener
+org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ChangingValueDependencyResolutionListener$1
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ComponentMetaDataResolveState
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ComponentResolvers
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ComponentSelectionRulesProcessor
@@ -2030,6 +2029,9 @@ org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ExternalModuleComponentR
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ExternalModuleComponentResolverFactory$DefaultMetadataResolutionContext
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ExternalModuleComponentResolverFactory$ParentModuleLookupResolver
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/FilteredModuleComponentRepository
+org/gradle/api/internal/artifacts/ivyservice/ivyresolve/LocalModuleComponentRepository
+org/gradle/api/internal/artifacts/ivyservice/ivyresolve/LocalModuleComponentRepository$LocalAccess
+org/gradle/api/internal/artifacts/ivyservice/ivyresolve/LocalModuleComponentRepository$RemoteAccess
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/MetadataProvider
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ModuleComponentGraphSpecificResolveState
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/ModuleComponentRepository
@@ -2087,6 +2089,7 @@ org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/AbstractStringV
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/AbstractVersionSelector
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/AbstractVersionVersionSelector
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/CachingVersionSelectorScheme
+org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/CompositeVersionSelector
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/DefaultVersionComparator
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/DefaultVersionSelectorScheme
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/ExactVersionSelector
@@ -2095,6 +2098,7 @@ org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/LatestVersionSe
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/MavenVersionSelectorScheme
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/StaticVersionComparator
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/SubVersionSelector
+org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/UnionVersionSelector
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/Version
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/VersionComparator
 org/gradle/api/internal/artifacts/ivyservice/ivyresolve/strategy/VersionParser
@@ -2978,6 +2982,7 @@ org/gradle/api/internal/properties/GradlePropertiesListener
 org/gradle/api/internal/properties/GradlePropertyScope
 org/gradle/api/internal/properties/GradlePropertyScope$Build
 org/gradle/api/internal/provider/AbstractCollectingSupplier
+org/gradle/api/internal/provider/AbstractCollectingSupplier$1
 org/gradle/api/internal/provider/AbstractCollectionProperty
 org/gradle/api/internal/provider/AbstractCollectionProperty$CollectingSupplier
 org/gradle/api/internal/provider/AbstractCollectionProperty$EmptySupplier
@@ -3004,6 +3009,7 @@ org/gradle/api/internal/provider/DefaultMapProperty
 org/gradle/api/internal/provider/DefaultMapProperty$1
 org/gradle/api/internal/provider/DefaultMapProperty$CollectingSupplier
 org/gradle/api/internal/provider/DefaultMapProperty$EmptySupplier
+org/gradle/api/internal/provider/DefaultMapProperty$EntryProvider
 org/gradle/api/internal/provider/DefaultMapProperty$KeySetProvider
 org/gradle/api/internal/provider/DefaultMapProperty$NoValueSupplier
 org/gradle/api/internal/provider/DefaultProperty
@@ -3840,6 +3846,7 @@ org/gradle/initialization/BuildRequestMetaData
 org/gradle/initialization/ClassLoaderRegistry
 org/gradle/initialization/ClassLoaderScopeId
 org/gradle/initialization/ClassLoaderScopeOrigin
+org/gradle/initialization/ClassLoaderScopeOrigin$Script
 org/gradle/initialization/ClassLoaderScopeRegistry
 org/gradle/initialization/ClassLoaderScopeRegistryListener
 org/gradle/initialization/ClassLoaderScopeRegistryListenerManager
@@ -4077,7 +4084,6 @@ org/gradle/internal/buildtree/control/InvocationScenarioParameter$Companion
 org/gradle/internal/buildtree/control/InvocationScenarioParameter$Option
 org/gradle/internal/cache/MonitoredCleanupAction
 org/gradle/internal/cc/impl/BuildModelControllerServices
-org/gradle/internal/cc/impl/BuildModelControllerServices$ConfigurationCacheModelProvider
 org/gradle/internal/cc/impl/BuildModelControllerServices$VintageModelProvider
 org/gradle/internal/cc/impl/BuildTreeModelControllerServices
 org/gradle/internal/cc/impl/ConfigurationCacheEntryCollector
@@ -4124,8 +4130,6 @@ org/gradle/internal/classloader/ClassLoaderUtils$ClassDefiner
 org/gradle/internal/classloader/ClassLoaderUtils$ClassLoaderPackagesFetcher
 org/gradle/internal/classloader/ClassLoaderUtils$Java9PackagesFetcher
 org/gradle/internal/classloader/ClassLoaderUtils$LookupClassDefiner
-org/gradle/internal/classloader/ClassLoaderUtils$ReflectionClassDefiner
-org/gradle/internal/classloader/ClassLoaderUtils$ReflectionPackagesFetcher
 org/gradle/internal/classloader/ClassLoaderVisitor
 org/gradle/internal/classloader/ClassNotFoundExceptionNoStackTrace
 org/gradle/internal/classloader/ClasspathHasher
@@ -4161,7 +4165,6 @@ org/gradle/internal/classpath/ClasspathWalker
 org/gradle/internal/classpath/DefaultCachedClasspathTransformer
 org/gradle/internal/classpath/DefaultCachedClasspathTransformer$ParallelTransformExecutor
 org/gradle/internal/classpath/DefaultClassPath
-org/gradle/internal/classpath/DefaultClassPath$1
 org/gradle/internal/classpath/DefaultClassPath$ImmutableUniqueList
 org/gradle/internal/classpath/DefaultClassPath$ImmutableUniqueList$Builder
 org/gradle/internal/classpath/DefaultClasspathBuilder
@@ -4218,6 +4221,7 @@ org/gradle/internal/collect/ArrayCopy
 org/gradle/internal/collect/ArrayIterator
 org/gradle/internal/collect/ChampDeletion
 org/gradle/internal/collect/ChampIterator
+org/gradle/internal/collect/ChampIterator$IteratorState
 org/gradle/internal/collect/ChampLookup
 org/gradle/internal/collect/ChampLookup$LookupResult
 org/gradle/internal/collect/ChampNode
@@ -4534,6 +4538,7 @@ org/gradle/internal/deprecation/LegacyProblemIdentityDeprecationListener
 org/gradle/internal/dispatch/Dispatch
 org/gradle/internal/dispatch/MethodInvocation
 org/gradle/internal/dispatch/ProxyDispatchAdapter
+org/gradle/internal/dispatch/ProxyDispatchAdapter$1
 org/gradle/internal/dispatch/ProxyDispatchAdapter$DispatchingInvocationHandler
 org/gradle/internal/dispatch/ReflectionDispatch
 org/gradle/internal/encryption/EncryptionConfiguration
@@ -4587,6 +4592,7 @@ org/gradle/internal/evaluation/ScopedEvaluation
 org/gradle/internal/event/AbstractBroadcastDispatch
 org/gradle/internal/event/AnonymousListenerBroadcast
 org/gradle/internal/event/BroadcastDispatch
+org/gradle/internal/event/BroadcastDispatch$1
 org/gradle/internal/event/BroadcastDispatch$ActionInvocationHandler
 org/gradle/internal/event/BroadcastDispatch$CompositeDispatch
 org/gradle/internal/event/BroadcastDispatch$EmptyDispatch
@@ -5399,6 +5405,7 @@ org/gradle/internal/reflect/JavaPropertyReflectionUtil
 org/gradle/internal/reflect/JavaPropertyReflectionUtil$1
 org/gradle/internal/reflect/JavaReflectionUtil
 org/gradle/internal/reflect/MethodSet
+org/gradle/internal/reflect/MethodSet$1
 org/gradle/internal/reflect/MethodSet$MethodKey
 org/gradle/internal/reflect/Methods
 org/gradle/internal/reflect/Methods$1
@@ -5524,6 +5531,7 @@ org/gradle/internal/resource/HttpErrorStatusCodeException
 org/gradle/internal/resource/LocalBinaryResource
 org/gradle/internal/resource/ReadableContent
 org/gradle/internal/resource/Resource
+org/gradle/internal/resource/ResourceExceptions
 org/gradle/internal/resource/ResourceIsAFolderException
 org/gradle/internal/resource/ResourceLocation
 org/gradle/internal/resource/TextFileResourceLoader
@@ -5581,6 +5589,7 @@ org/gradle/internal/resource/local/ivy/PatternBasedLocallyAvailableResourceFinde
 org/gradle/internal/resource/local/ivy/PatternBasedLocallyAvailableResourceFinder$1$1
 org/gradle/internal/resource/metadata/DefaultExternalResourceMetaData
 org/gradle/internal/resource/metadata/ExternalResourceMetaData
+org/gradle/internal/resource/metadata/ExternalResourceMetaDataCompare
 org/gradle/internal/resource/transfer/AbstractProgressLoggingHandler
 org/gradle/internal/resource/transfer/AbstractProgressLoggingHandler$LocationDetails
 org/gradle/internal/resource/transfer/AccessorBackedExternalResource
@@ -5605,6 +5614,8 @@ org/gradle/internal/resource/transfer/ProgressLoggingExternalResourceLister
 org/gradle/internal/resource/transfer/ProgressLoggingExternalResourceLister$1
 org/gradle/internal/resource/transfer/ProgressLoggingExternalResourceUploader
 org/gradle/internal/resource/transport/AbstractRepositoryTransport
+org/gradle/internal/resource/transport/FileTransport
+org/gradle/internal/resource/transport/FileTransport$FileCacheAwareExternalResourceAccessor
 org/gradle/internal/resource/transport/RepositoryTransport
 org/gradle/internal/resource/transport/RepositoryTransportFactory
 org/gradle/internal/resource/transport/RepositoryTransportFactory$DefaultResourceConnectorSpecification
@@ -6019,12 +6030,14 @@ org/gradle/internal/typeconversion/MapNotationConverter$ConvertMethodCache
 org/gradle/internal/typeconversion/NotationConvertResult
 org/gradle/internal/typeconversion/NotationConverter
 org/gradle/internal/typeconversion/NotationConverterToNotationParserAdapter
+org/gradle/internal/typeconversion/NotationConverterToNotationParserAdapter$1
 org/gradle/internal/typeconversion/NotationConverterToNotationParserAdapter$ResultImpl
 org/gradle/internal/typeconversion/NotationParser
 org/gradle/internal/typeconversion/NotationParserBuilder
 org/gradle/internal/typeconversion/NotationParserBuilder$LazyDisplayName
 org/gradle/internal/typeconversion/TimeUnitsParser
 org/gradle/internal/typeconversion/TransformingConverter
+org/gradle/internal/typeconversion/TransformingConverter$ResultImpl
 org/gradle/internal/typeconversion/TypeConversionException
 org/gradle/internal/typeconversion/TypeConverter
 org/gradle/internal/typeconversion/TypeFilteringNotationConverter
@@ -6034,6 +6047,7 @@ org/gradle/internal/typeconversion/UnsupportedNotationException
 org/gradle/internal/util/NumberUtil
 org/gradle/internal/verifier/HttpRedirectVerifier
 org/gradle/internal/verifier/HttpRedirectVerifierFactory
+org/gradle/internal/verifier/HttpRedirectVerifierFactory$NoopHttpRedirectVerifier
 org/gradle/internal/versionedcache/CacheVersionMapping
 org/gradle/internal/versionedcache/CacheVersionMapping$Builder
 org/gradle/internal/versionedcache/UnusedVersionsCacheCleanup
@@ -6458,7 +6472,6 @@ org/gradle/plugin/internal/PluginScheme
 org/gradle/plugin/internal/PluginUseServices
 org/gradle/plugin/internal/PluginUseServices$BuildScopeServices
 org/gradle/plugin/internal/PluginUseServices$ProjectScopeServices
-org/gradle/plugin/internal/PluginUseServices$SettingsScopeServices
 org/gradle/plugin/management/PluginRequest
 org/gradle/plugin/management/PluginResolutionStrategy
 org/gradle/plugin/management/internal/DefaultPluginHandler
@@ -6499,6 +6512,7 @@ org/gradle/plugins/ide/internal/configurer/UniqueProjectNameProvider
 org/gradle/plugins/ide/internal/resolver/IdeDependencySet
 org/gradle/plugins/ide/internal/tooling/ToolingModelServices
 org/gradle/plugins/ide/internal/tooling/ToolingModelServices$BuildScopeToolingServices
+org/gradle/problems/Location
 org/gradle/problems/ProblemDiagnostics
 org/gradle/problems/buildtree/ProblemDiagnosticsFactory
 org/gradle/problems/buildtree/ProblemReporter
@@ -6646,6 +6660,11 @@ org/gradle/util/internal/RelativePathUtil
 org/gradle/util/internal/SimpleMapInterner
 org/gradle/util/internal/TextUtil
 org/gradle/util/internal/VersionNumber
+org/gradle/util/internal/VersionNumber$AbstractScheme
+org/gradle/util/internal/VersionNumber$AbstractScheme$Scanner
+org/gradle/util/internal/VersionNumber$DefaultScheme
+org/gradle/util/internal/VersionNumber$Scheme
+org/gradle/util/internal/VersionNumber$SchemeWithPatchVersion
 org/gradle/util/internal/WrapUtil
 org/gradle/vcs/internal/DefaultVcsMappingFactory
 org/gradle/vcs/internal/DefaultVcsMappingsStore
@@ -6673,7 +6692,6 @@ org/gradle/vcs/internal/services/VersionControlServices$VcsResolverFactory
 org/gradle/vcs/internal/services/VersionControlServices$VersionControlBuildServices
 org/gradle/vcs/internal/services/VersionControlServices$VersionControlBuildSessionServices
 org/gradle/vcs/internal/services/VersionControlServices$VersionControlBuildTreeServices
-org/gradle/vcs/internal/services/VersionControlServices$VersionControlSettingsServices
 org/gradle/work/DisableCachingByDefault
 org/gradle/work/Incremental
 org/gradle/work/InputChanges

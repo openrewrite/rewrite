@@ -141,19 +141,19 @@ public final class DefaultGradleResolution implements GradleResolution {
     @Override
     public Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
                                                                           ExecutionContext ctx) {
-        return resolve(project, build, null, Collections.emptyList(), Collections.emptyList(), ctx).configurations;
+        return resolve(project, build, null, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), ctx).configurations;
     }
 
     @Override
     public Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, String lockfile,
                                                               Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
-        return resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx).configurations;
+        return resolve(project, build, lockfile, Collections.emptyList(), new ArrayList<>(update), ignored, ctx).configurations;
     }
 
     @Override
     public String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile,
-                              Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
-        Resolved resolved = resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx);
+                              Collection<String> added, Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
+        Resolved resolved = resolve(project, build, lockfile, added, new ArrayList<>(update), ignored, ctx);
         if (resolved.failure != null) {
             throw new IllegalStateException(resolved.failure);
         }
@@ -209,7 +209,7 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     private Resolved resolve(GradleProject project, Map<String, GradleProject> build, @org.jspecify.annotations.Nullable String lockfile,
-                             List<String> update, Collection<String> ignored, ExecutionContext ctx) {
+                             Collection<String> added, List<String> update, Collection<String> ignored, ExecutionContext ctx) {
         Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
         markers.putAll(build);
         markers.put(project.getPath(), project);
@@ -241,6 +241,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             markConfigured(projects.values());
             Project resolving = projects.get(project.getPath());
             Path lock = resolving.getProjectDir().toPath().resolve("gradle.lockfile");
+            Set<String> lockedConfigurations = lockfile == null ? new LinkedHashSet<>() : lockedConfigurations(lockfile);
+            lockedConfigurations.addAll(added);
             if (lockfile != null) {
                 try {
                     Files.createDirectories(lock.getParent());
@@ -250,7 +252,7 @@ public final class DefaultGradleResolution implements GradleResolution {
                 }
                 // What a locked configuration resolved to without locking it is what the build says to ignore
                 resolving.getDependencyLocking().getIgnoredDependencies().addAll(ignored);
-                for (String locked : lockedConfigurations(lockfile)) {
+                for (String locked : lockedConfigurations) {
                     Configuration c = resolving.getConfigurations().findByName(locked);
                     if (c != null) {
                         c.getResolutionStrategy().activateDependencyLocking();
@@ -266,7 +268,7 @@ public final class DefaultGradleResolution implements GradleResolution {
             if (lockfile == null) {
                 return new Resolved(configurations, null, null);
             }
-            for (String locked : lockedConfigurations(lockfile)) {
+            for (String locked : lockedConfigurations) {
                 GradleDependencyConfiguration c = configurations.get(locked);
                 // Gradle resolves a cycle, such as between a project and its own test fixtures
                 if (c != null && c.getExceptionType() != null && !c.getExceptionType().endsWith(".CyclicDependencyException")) {

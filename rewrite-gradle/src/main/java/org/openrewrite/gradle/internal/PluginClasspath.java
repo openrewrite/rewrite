@@ -15,6 +15,7 @@
  */
 package org.openrewrite.gradle.internal;
 
+import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
@@ -23,6 +24,9 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.ResolvedDependency;
+import org.openrewrite.semver.ExactVersion;
+import org.openrewrite.semver.Semver;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -78,6 +82,46 @@ public final class PluginClasspath {
             }
         }
         return versions;
+    }
+
+    /**
+     * @return the version of everything the classpath requests, a plugin by its marker artifact.
+     */
+    public static Map<GroupArtifact, Requested> requested(GradleProject project) {
+        return requested(project.getBuildscript().getConfiguration(CLASSPATH));
+    }
+
+    public static Map<GroupArtifact, Requested> requested(@Nullable GradleDependencyConfiguration classpath) {
+        Map<GroupArtifact, Requested> versions = new LinkedHashMap<>();
+        if (classpath != null) {
+            for (Dependency requested : classpath.getRequested()) {
+                if (requested.getGroupId() != null && requested.getVersion() != null) {
+                    String version = requested.getVersion();
+                    ResolvedDependency resolved = Semver.validate(version, null).getValue() instanceof ExactVersion ? null :
+                            classpath.findResolvedDependency(requested.getGroupId(), requested.getArtifactId());
+                    versions.put(new GroupArtifact(requested.getGroupId(), requested.getArtifactId()),
+                            new Requested(version, resolved == null ? version : resolved.getVersion()));
+                }
+            }
+        }
+        return versions;
+    }
+
+    @Value
+    public static class Requested {
+        /**
+         * As the build writes it, such as {@code 6.+}.
+         */
+        String version;
+
+        String resolvedVersion;
+    }
+
+    /**
+     * @return the id of the plugin that a marker artifact stands for, or null if it isn't one.
+     */
+    public static @Nullable String pluginId(GroupArtifact artifact) {
+        return artifact.getArtifactId().equals(artifact.getGroupId() + MARKER_SUFFIX) ? artifact.getGroupId() : null;
     }
 
     /**

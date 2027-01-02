@@ -63,11 +63,12 @@ public interface GradleResolution {
      * Updates a project's lockfile as Gradle's {@code --update-locks} does.
      *
      * @param build   The project and every project it depends on, by path.
+     * @param added   Configurations to lock that the lockfile doesn't have yet.
      * @param update  The modules to update, as {@code group:artifact}.
      * @param ignored The modules that the build doesn't lock, as {@code group:artifact}.
      * @throws IllegalStateException If a locked configuration doesn't resolve.
      */
-    String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile, Collection<String> update,
+    String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile, Collection<String> added, Collection<String> update,
                        Collection<String> ignored, ExecutionContext ctx);
 
     /**

@@ -444,6 +444,7 @@ dependencies {
     api(project(":rewrite-toml"))
 
     implementation(project(":rewrite-properties"))
+    implementation("org.ow2.asm:asm:latest.release")
 
     compileOnly(project(":rewrite-test"))
     compileOnly("org.apache.groovy:groovy:4.+")
