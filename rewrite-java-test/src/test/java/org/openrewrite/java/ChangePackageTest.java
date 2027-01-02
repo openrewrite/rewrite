@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
+import org.openrewrite.java.marker.PackageType;
 import org.openrewrite.java.search.FindTypes;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
@@ -73,6 +74,47 @@ class ChangePackageTest implements RewriteTest {
           public void foo() {}
       }
       """;
+
+    @Test
+    void movedFileIgnoresPackageAnnotationsOfItsOldPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.example", "com.moved", null))
+            .parser(JavaParser.fromJavaVersion().classpath("jspecify")),
+          java(
+            """
+              @NullMarked
+              package com.example;
+
+              import org.jspecify.annotations.NullMarked;
+              """,
+            """
+              @NullMarked
+              package com.moved;
+
+              import org.jspecify.annotations.NullMarked;
+              """,
+            spec -> spec.path("com/example/package-info.java")
+          ),
+          java(
+            """
+              package com.example;
+
+              class A {
+              }
+              """,
+            """
+              package com.moved;
+
+              class A {
+              }
+              """,
+            spec -> spec
+              .beforeRecipe(cu -> assertThat(PackageType.find(cu.getPackageDeclaration())).isNotNull())
+              // the marker still describes com.example until the next parse
+              .afterRecipe(cu -> assertThat(PackageType.find(cu.getPackageDeclaration())).isNull())
+          )
+        );
+    }
 
     @DocumentExample
     @Test

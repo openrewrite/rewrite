@@ -152,6 +152,7 @@ func init() {
 	RegisterValueType(reflect.TypeOf((*java.JavaTypeAnnotation)(nil)), "org.openrewrite.java.tree.JavaType$Annotation")
 	RegisterValueType(reflect.TypeOf((*java.JavaTypeMultiCatch)(nil)), "org.openrewrite.java.tree.JavaType$MultiCatch")
 	RegisterValueType(reflect.TypeOf((*java.JavaTypeIntersection)(nil)), "org.openrewrite.java.tree.JavaType$Intersection")
+	RegisterValueType(reflect.TypeOf((*java.JavaTypePackage)(nil)), "org.openrewrite.java.tree.JavaType$Package")
 	RegisterValueType(reflect.TypeOf((*java.JavaTypeUnknown)(nil)), "org.openrewrite.java.tree.JavaType$Unknown")
 
 	// Register factories for creating instances during deserialization.
@@ -311,6 +312,7 @@ func init() {
 	RegisterFactory("org.openrewrite.java.tree.JavaType$Annotation", func() any { return &java.JavaTypeAnnotation{} })
 	RegisterFactory("org.openrewrite.java.tree.JavaType$MultiCatch", func() any { return &java.JavaTypeMultiCatch{} })
 	RegisterFactory("org.openrewrite.java.tree.JavaType$Intersection", func() any { return &java.JavaTypeIntersection{} })
+	RegisterFactory("org.openrewrite.java.tree.JavaType$Package", func() any { return &java.JavaTypePackage{} })
 	RegisterFactory("org.openrewrite.java.tree.JavaType$Unknown", func() any { return &java.JavaTypeUnknown{} })
 }
 

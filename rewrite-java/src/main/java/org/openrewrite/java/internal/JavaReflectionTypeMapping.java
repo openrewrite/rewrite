@@ -23,7 +23,9 @@ import org.openrewrite.java.tree.JavaType;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import static java.util.Collections.emptyList;
@@ -41,6 +43,9 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
     private final JavaReflectionTypeSignatureBuilder signatureBuilder = new JavaReflectionTypeSignatureBuilder();
 
     private final JavaTypeFactory typeFactory;
+
+    // Looking up package-info throws when there is none, so remember each package's result, null included.
+    private final Map<String, JavaType.@Nullable Package> packages = new HashMap<>();
 
     /**
      * Backward-compatible constructor: wraps the provided cache in a {@link DefaultJavaTypeFactory}.
@@ -137,14 +142,7 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
                     "java.lang.Object".equals(clazz.getName()) ?
                             null :
                             (clazz.getDeclaringClass() == null ? null : (JavaType.FullyQualified) type(clazz.getDeclaringClass())));
-            List<JavaType.FullyQualified> annotations = null;
-            if (clazz.getDeclaredAnnotations().length > 0) {
-                annotations = new ArrayList<>(clazz.getDeclaredAnnotations().length);
-                for (Annotation a : clazz.getDeclaredAnnotations()) {
-                    JavaType.FullyQualified type = (JavaType.FullyQualified) type(a.annotationType());
-                    annotations.add(new JavaType.Annotation(type, emptyList()));
-                }
-            }
+            List<JavaType.FullyQualified> annotations = annotations(clazz.getDeclaredAnnotations());
 
             List<JavaType.FullyQualified> interfaces = null;
             if (clazz.getInterfaces().length > 0) {
@@ -198,7 +196,44 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
                 }
             }
             mappedClazz.unsafeSet(typeParameters, supertype, owner, annotations, interfaces, members, methods);
+            mappedClazz.unsafeSetPackage(packageType(clazz));
         });
+    }
+
+    private JavaType.@Nullable Package packageType(Class<?> clazz) {
+        String className = clazz.getName();
+        int lastDot = className.lastIndexOf('.');
+        if (lastDot < 0) {
+            return null;
+        }
+        String packageName = className.substring(0, lastDot);
+        if (packages.containsKey(packageName)) {
+            return packages.get(packageName);
+        }
+        Annotation[] packageAnnotations;
+        try {
+            // Loads package-info directly, since Class.getPackage() can be null or not yet tied to it.
+            packageAnnotations = Class.forName(packageName + ".package-info", false, clazz.getClassLoader())
+                    .getDeclaredAnnotations();
+        } catch (ClassNotFoundException | LinkageError e) {
+            packageAnnotations = new Annotation[0];
+        }
+        Annotation[] finalPackageAnnotations = packageAnnotations;
+        JavaType.Package pkg = packageAnnotations.length == 0 ? null : typeFactory.computePackage(packageName,
+                p -> p.unsafeSet(packageName, annotations(finalPackageAnnotations)));
+        packages.put(packageName, pkg);
+        return pkg;
+    }
+
+    private @Nullable List<JavaType.FullyQualified> annotations(Annotation[] annotations) {
+        if (annotations.length == 0) {
+            return null;
+        }
+        List<JavaType.FullyQualified> types = new ArrayList<>(annotations.length);
+        for (Annotation a : annotations) {
+            types.add(new JavaType.Annotation((JavaType.FullyQualified) type(a.annotationType()), emptyList()));
+        }
+        return types;
     }
 
     private JavaType generic(TypeVariable<?> typeParameter, String signature) {
@@ -262,14 +297,7 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
         return typeFactory.variableFor(signature, () -> {
             JavaType.Variable mappedVariable = new JavaType.Variable(
                     null, field.getModifiers(), field.getName(), null, null, null);
-            List<JavaType.FullyQualified> annotations = null;
-            if (field.getDeclaredAnnotations().length > 0) {
-                annotations = new ArrayList<>(field.getDeclaredAnnotations().length);
-                for (Annotation a : field.getDeclaredAnnotations()) {
-                    JavaType.FullyQualified type = (JavaType.FullyQualified) type(a.annotationType());
-                    annotations.add(new JavaType.Annotation(type, emptyList()));
-                }
-            }
+            List<JavaType.FullyQualified> annotations = annotations(field.getDeclaredAnnotations());
 
             mappedVariable.unsafeSet(type(field.getDeclaringClass()), type(field.getGenericType()), annotations);
             return mappedVariable;
@@ -328,14 +356,7 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
                 }
             }
 
-            List<JavaType.FullyQualified> annotations = new ArrayList<>();
-            if (method.getDeclaredAnnotations().length > 0) {
-                annotations = new ArrayList<>(method.getDeclaredAnnotations().length);
-                for (Annotation a : method.getDeclaredAnnotations()) {
-                    JavaType.FullyQualified fullyQualified = (JavaType.FullyQualified) type(a.annotationType());
-                    annotations.add(new JavaType.Annotation(fullyQualified, emptyList()));
-                }
-            }
+            List<JavaType.FullyQualified> annotations = annotations(method.getDeclaredAnnotations());
 
             List<JavaType> parameterTypes = emptyList();
             if (method.getParameters().length > 0) {
@@ -435,14 +456,7 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
                 }
             }
 
-            List<JavaType.FullyQualified> annotations = new ArrayList<>();
-            if (method.getDeclaredAnnotations().length > 0) {
-                annotations = new ArrayList<>(method.getDeclaredAnnotations().length);
-                for (Annotation a : method.getDeclaredAnnotations()) {
-                    JavaType.FullyQualified fullyQualified = (JavaType.FullyQualified) type(a.annotationType());
-                    annotations.add(new JavaType.Annotation(fullyQualified, emptyList()));
-                }
-            }
+            List<JavaType.FullyQualified> annotations = annotations(method.getDeclaredAnnotations());
 
             List<JavaType> parameterTypes = emptyList();
             if (method.getParameters().length > 0) {

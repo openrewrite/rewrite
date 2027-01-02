@@ -44,6 +44,7 @@ const (
 	JavaTypeAnnotationArrayElementValueKind  = "org.openrewrite.java.tree.JavaType$Annotation$ArrayElementValue"
 	JavaTypeMultiCatchKind                   = "org.openrewrite.java.tree.JavaType$MultiCatch"
 	JavaTypeIntersectionKind                 = "org.openrewrite.java.tree.JavaType$Intersection"
+	JavaTypePackageKind                      = "org.openrewrite.java.tree.JavaType$Package"
 	JavaTypeUnknownKind                      = "org.openrewrite.java.tree.JavaType$Unknown"
 )
 
@@ -64,9 +65,20 @@ type JavaTypeClass struct {
 	Interfaces         []FullyQualified
 	Members            []*JavaTypeVariable
 	Methods            []*JavaTypeMethod
+	// Package is set only when the package declares annotations, such as JSpecify's @NullMarked.
+	Package *JavaTypePackage
 }
 
 func (*JavaTypeClass) isJavaType() {}
+
+// JavaTypePackage mirrors Java's JavaType.Package: a package and the
+// annotations its package-info declares.
+type JavaTypePackage struct {
+	FullyQualifiedName string
+	Annotations        []FullyQualified
+}
+
+func (*JavaTypePackage) isJavaType() {}
 
 func (c *JavaTypeClass) GetFullyQualifiedName() string {
 	if c == nil {
@@ -146,6 +158,15 @@ type JavaTypeAnnotation struct {
 }
 
 func (*JavaTypeAnnotation) isJavaType() {}
+
+// GetFullyQualifiedName makes an annotation a FullyQualified, as Java's
+// JavaType.Annotation is, so it can sit in a class's or package's annotations.
+func (a *JavaTypeAnnotation) GetFullyQualifiedName() string {
+	if a == nil || a.Type == nil {
+		return ""
+	}
+	return a.Type.GetFullyQualifiedName()
+}
 
 // One of *JavaTypeAnnotationSingleElementValue or *JavaTypeAnnotationArrayElementValue.
 type JavaTypeAnnotationElementValue interface {
@@ -264,6 +285,8 @@ func TypeSignature(t JavaType) string {
 		return typeListSignature(v.ThrowableTypes)
 	case *JavaTypeIntersection:
 		return typeListSignature(v.Bounds)
+	case *JavaTypePackage:
+		return "<package> " + v.FullyQualifiedName
 	case *JavaTypeUnknown:
 		return "*"
 	default:

@@ -37,6 +37,7 @@ type JavaTypeVisitorI interface {
 	VisitIntersection(intersection *java.JavaTypeIntersection, p any) java.JavaType
 	VisitMethod(method *java.JavaTypeMethod, p any) java.JavaType
 	VisitMultiCatch(multiCatch *java.JavaTypeMultiCatch, p any) java.JavaType
+	VisitPackage(pkg *java.JavaTypePackage, p any) java.JavaType
 	VisitParameterized(parameterized *java.JavaTypeParameterized, p any) java.JavaType
 	VisitPrimitive(primitive *java.JavaTypePrimitive, p any) java.JavaType
 	VisitUnknown(unknown *java.JavaTypeUnknown, p any) java.JavaType
@@ -73,6 +74,8 @@ func (v *JavaTypeVisitor) Visit(javaType java.JavaType, p any) java.JavaType {
 		return v.self().VisitMethod(t, p)
 	case *java.JavaTypeMultiCatch:
 		return v.self().VisitMultiCatch(t, p)
+	case *java.JavaTypePackage:
+		return v.self().VisitPackage(t, p)
 	case *java.JavaTypeParameterized:
 		return v.self().VisitParameterized(t, p)
 	case *java.JavaTypePrimitive:
@@ -129,6 +132,10 @@ func (v *JavaTypeVisitor) VisitMethod(method *java.JavaTypeMethod, p any) java.J
 
 func (v *JavaTypeVisitor) VisitMultiCatch(multiCatch *java.JavaTypeMultiCatch, p any) java.JavaType {
 	return multiCatch
+}
+
+func (v *JavaTypeVisitor) VisitPackage(pkg *java.JavaTypePackage, p any) java.JavaType {
+	return pkg
 }
 
 func (v *JavaTypeVisitor) VisitParameterized(parameterized *java.JavaTypeParameterized, p any) java.JavaType {

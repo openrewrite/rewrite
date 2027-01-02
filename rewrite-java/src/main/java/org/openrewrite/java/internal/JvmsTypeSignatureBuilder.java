@@ -74,6 +74,8 @@ public class JvmsTypeSignatureBuilder implements JavaTypeSignatureBuilder {
             return intersectionSignature(type);
         } else if (type instanceof JavaType.Annotation) {
             return annotationSignature(type);
+        } else if (type instanceof JavaType.Package) {
+            return "<package> " + ((JavaType.Package) type).getFullyQualifiedName();
         } else if (type instanceof JavaType.MultiCatch) {
             return multiCatchSignature(type);
         }

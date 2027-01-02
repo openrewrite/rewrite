@@ -776,6 +776,14 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
                     t => (JavaType.Variable)VisitType(t, q)!);
                 cls.Methods = (IList<JavaType.Method>?)q.ReceiveList(cls.Methods,
                     t => (JavaType.Method)VisitType(t, q)!);
+                cls.Package = (JavaType.Package?)q.Receive(
+                    (JavaType?)cls.Package, t => VisitType(t, q)!);
+                break;
+
+            case JavaType.Package pkg:
+                pkg.FullyQualifiedName = q.Receive(pkg.FullyQualifiedName)!;
+                pkg.Annotations = (IList<JavaType.FullyQualified>?)q.ReceiveList(pkg.Annotations,
+                    t => (JavaType.FullyQualified)VisitType(t, q)!);
                 break;
 
             case JavaType.Parameterized parameterized:

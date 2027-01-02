@@ -296,6 +296,8 @@ class JavaType:
         _interfaces: Optional[List[JavaType.FullyQualified]] = None
         _members: Optional[List[JavaType.Variable]] = None
         _methods: Optional[List[JavaType.Method]] = None
+        # Set only when the package declares annotations, such as JSpecify's `@NullMarked`.
+        _package: Optional[JavaType.Package] = None
 
         __repr__ = _fully_qualified_repr
 
@@ -307,8 +309,26 @@ class JavaType:
         def fully_qualified_name(self) -> str:
             return self._fully_qualified_name
 
+        @property
+        def package(self) -> Optional[JavaType.Package]:
+            return self._package
+
     class ShallowClass(Class):
         __slots__ = ()
+
+    @lst_dataclass
+    class Package(JavaType):
+        """A package and the annotations its `package-info` declares."""
+        _fully_qualified_name: str = ''
+        _annotations: Optional[List[JavaType.FullyQualified]] = None
+
+        @property
+        def fully_qualified_name(self) -> str:
+            return self._fully_qualified_name
+
+        @property
+        def annotations(self) -> List[JavaType.FullyQualified]:
+            return self._annotations or []
 
     @lst_dataclass
     class Parameterized(FullyQualified):

@@ -76,6 +76,23 @@ class JavaReflectionTypeMappingTest implements JavaTypeMappingTest {
     }
 
     @Test
+    void packageAnnotationsOfAClassFromAJar() {
+        // junit-jupiter-api's package-info.class is annotated with JSpecify's @NullMarked
+        JavaType.Package pkg = TypeUtils.asFullyQualified(typeMapping.type(Test.class)).getPackage();
+        assertThat(pkg).isNotNull();
+        assertThat(pkg.getFullyQualifiedName()).isEqualTo("org.junit.jupiter.api");
+        assertThat(pkg.getAnnotations())
+          .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+          .contains("org.jspecify.annotations.NullMarked");
+        assertThat(TypeUtils.asFullyQualified(typeMapping.type(Disabled.class)).getPackage()).isSameAs(pkg);
+    }
+
+    @Test
+    void noPackageWithoutPackageAnnotations() {
+        assertThat(TypeUtils.asFullyQualified(typeMapping.type(java.util.ArrayList.class)).getPackage()).isNull();
+    }
+
+    @Test
     void syntheticEnumConstructorParametersAreExcluded() {
         JavaType.FullyQualified roundingMode = TypeUtils.asFullyQualified(typeMapping.type(java.math.RoundingMode.class));
         JavaType.Method constructor = null;

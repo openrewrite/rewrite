@@ -113,7 +113,7 @@ func (s *JavaTypeSender) VisitIntersection(is *java.JavaTypeIntersection, p any)
 }
 
 // flagsBitMap, kind, fullyQualifiedName, typeParameters, supertype, owningClass,
-// annotations, interfaces, members, methods
+// annotations, interfaces, members, methods, package
 func (s *JavaTypeSender) VisitClass(c *java.JavaTypeClass, p any) java.JavaType {
 	s.visitClassFields(c, p.(*SendQueue))
 	return c
@@ -173,6 +173,19 @@ func (s *JavaTypeSender) visitClassFields(parent any, q *SendQueue) {
 		func(v any) []any { return methodSlice(toClassFields(v).Methods) },
 		func(v any) any { return java.TypeSignature(v.(java.JavaType)) },
 		func(v any) { s.Visit(v.(java.JavaType), q) })
+	q.GetAndSend(parent, func(v any) any { return AsRef(toClassFields(v).Package) },
+		func(v any) { s.Visit(GetValueNonNull(v).(java.JavaType), q) })
+}
+
+// VisitPackage mirrors JavaTypeSender.visitPackage: fullyQualifiedName, annotations
+func (s *JavaTypeSender) VisitPackage(pkg *java.JavaTypePackage, p any) java.JavaType {
+	q := p.(*SendQueue)
+	q.GetAndSend(pkg, func(v any) any { return v.(*java.JavaTypePackage).FullyQualifiedName }, nil)
+	q.GetAndSendListAsRef(pkg,
+		func(v any) []any { return classSlice(v.(*java.JavaTypePackage).Annotations) },
+		func(v any) any { return java.TypeSignature(v.(java.JavaType)) },
+		func(v any) { s.Visit(v.(java.JavaType), q) })
+	return pkg
 }
 
 func (s *JavaTypeSender) VisitParameterized(pt *java.JavaTypeParameterized, p any) java.JavaType {

@@ -37,6 +37,7 @@ func init() {
 	RegisterFactory(java.JavaTypeAnnotationArrayElementValueKind, func() any { return &java.JavaTypeAnnotationArrayElementValue{} })
 	RegisterFactory(java.JavaTypeMultiCatchKind, func() any { return &java.JavaTypeMultiCatch{} })
 	RegisterFactory(java.JavaTypeIntersectionKind, func() any { return &java.JavaTypeIntersection{} })
+	RegisterFactory(java.JavaTypePackageKind, func() any { return &java.JavaTypePackage{} })
 	RegisterFactory(java.JavaTypeUnknownKind, func() any { return java.UnknownType })
 
 	// Register Go types -> Java class name mappings for send queue
@@ -53,5 +54,6 @@ func init() {
 	RegisterValueType(reflect.TypeOf(&java.JavaTypeAnnotationArrayElementValue{}), java.JavaTypeAnnotationArrayElementValueKind)
 	RegisterValueType(reflect.TypeOf(&java.JavaTypeMultiCatch{}), java.JavaTypeMultiCatchKind)
 	RegisterValueType(reflect.TypeOf(&java.JavaTypeIntersection{}), java.JavaTypeIntersectionKind)
+	RegisterValueType(reflect.TypeOf(&java.JavaTypePackage{}), java.JavaTypePackageKind)
 	RegisterValueType(reflect.TypeOf(&java.JavaTypeUnknown{}), java.JavaTypeUnknownKind)
 }

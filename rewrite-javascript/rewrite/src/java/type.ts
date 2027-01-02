@@ -38,6 +38,7 @@ export namespace Type {
         GenericTypeVariable: "org.openrewrite.java.tree.JavaType$GenericTypeVariable",
         Intersection: "org.openrewrite.java.tree.JavaType$Intersection",
         Method: "org.openrewrite.java.tree.JavaType$Method",
+        Package: "org.openrewrite.java.tree.JavaType$Package",
         Parameterized: "org.openrewrite.java.tree.JavaType$Parameterized",
         Primitive: "org.openrewrite.java.tree.JavaType$Primitive",
         ShallowClass: "org.openrewrite.java.tree.JavaType$ShallowClass",
@@ -58,8 +59,16 @@ export namespace Type {
         interfaces: Type.Class[];
         members: Type.Variable[];
         methods: Type.Method[];
+        /** Set only when the package declares annotations, such as JSpecify's `@NullMarked`. */
+        package?: Type.Package;
 
         toJSON?(): string;
+    }
+
+    export interface Package extends Type {
+        readonly kind: typeof Kind.Package,
+        fullyQualifiedName: string;
+        annotations: Type.Annotation[];
     }
 
     export namespace Class {
@@ -367,6 +376,9 @@ export namespace Type {
             case Type.Kind.ShallowClass: {
                 const clazz = type as Type.Class;
                 return clazz.fullyQualifiedName;
+            }
+            case Type.Kind.Package: {
+                return "<package> " + (type as Type.Package).fullyQualifiedName;
             }
             case Type.Kind.GenericTypeVariable: {
                 const generic = type as Type.GenericTypeVariable;
