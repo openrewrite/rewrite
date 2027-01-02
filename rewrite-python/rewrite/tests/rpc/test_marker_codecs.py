@@ -31,8 +31,8 @@ import pytest
 
 import rewrite
 from rewrite import random_id
-from rewrite.java import Space
-from rewrite.java.markers import OmitParentheses, Semicolon, TrailingComma
+from rewrite.java import Annotation, Identifier, Space
+from rewrite.java.markers import DimensionAnnotations, OmitParentheses, Semicolon, TrailingComma
 from rewrite.markers import (
     Marker, Markers, MarkupDebug, MarkupError, MarkupInfo, MarkupWarn, ParseExceptionResult,
     RecipesThatMadeChanges, RecipeThatMadeChanges, SearchResult, UnknownJavaMarker,
@@ -53,6 +53,10 @@ _CU_TYPE = 'org.openrewrite.python.tree.Py$CompilationUnit'
 
 # One of every marker type that travels, with no field left at a value a lost field would also have.
 _SAMPLES = [
+    DimensionAnnotations(random_id(), [
+        Annotation(random_id(), Space([], ' '), Markers.EMPTY,
+                   Identifier(random_id(), Space.EMPTY, Markers.EMPTY, [], 'A', None, None), None),
+    ]),
     OmitParentheses(random_id()),
     Semicolon(random_id()),
     TrailingComma(random_id(), Space([], ' ')),
@@ -133,7 +137,9 @@ def _round_trip(marker):
 def _content(value):
     """What a marker holds, laid out so that nested values compare by their fields."""
     if is_dataclass(value):
-        return type(value), {field.name: _content(getattr(value, field.name)) for field in fields(value)}
+        # a tree's padding is a cached view of the other fields
+        return type(value), {field.name: _content(getattr(value, field.name)) for field in fields(value)
+                             if field.name != '_padding'}
     if isinstance(value, (list, tuple)):
         return [_content(item) for item in value]
     if isinstance(value, dict):

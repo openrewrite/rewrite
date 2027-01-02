@@ -40,6 +40,7 @@ import org.openrewrite.java.JavadocParser;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.internal.UnicodeEscapeTranslator;
 import org.openrewrite.java.marker.CompactConstructor;
+import org.openrewrite.java.marker.DimensionAnnotations;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.marker.TrailingComma;
 import org.openrewrite.java.tree.*;
@@ -1107,25 +1108,13 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
         }
 
         List<J.Annotation> returnTypeAnnotations = collectAnnotations(annotationPosTable);
-        boolean cStyleArrayReturn = false;
         TypeTree returnType;
-        if (node.getReturnType() instanceof JCArrayTypeTree) {
-            JCExpression elementType = (JCExpression) node.getReturnType();
-            while (elementType instanceof JCArrayTypeTree || elementType instanceof JCAnnotatedType) {
-                if (elementType instanceof JCAnnotatedType) {
-                    elementType = ((JCAnnotatedType) elementType).underlyingType;
-                }
-                if (elementType instanceof JCArrayTypeTree) {
-                    elementType = ((JCArrayTypeTree) elementType).elemtype;
-                }
-            }
+        JCExpression elementType = arrayElementType((JCExpression) node.getReturnType(), new HashMap<>());
+        if (elementType != node.getReturnType()) {
             int idx = indexOfNextNonWhitespace(elementType.getEndPosition(endPosTable), source);
-            if (idx != -1 && (source.charAt(idx) == '[' || source.charAt(idx) == '@')) {
-                returnType = convert(node.getReturnType());
-            } else {
-                returnType = convert(elementType);
-                cStyleArrayReturn = true;
-            }
+            returnType = idx != -1 && (source.charAt(idx) == '[' || source.charAt(idx) == '@') ? convert(node.getReturnType()) :
+                    // we'll capture the array dimensions in a bit, just convert the element type
+                    convert(elementType);
         } else {
             returnType = convert(node.getReturnType());
         }
@@ -1171,7 +1160,7 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                             Markers.EMPTY), EMPTY)), Markers.EMPTY);
         }
 
-        List<JLeftPadded<Space>> cStyleDimensions = cStyleArrayReturn ? arrayDimensions() : emptyList();
+        List<JLeftPadded<Space>> cStyleDimensions = arrayDimensions((JCExpression) node.getReturnType());
 
         JContainer<NameTree> throws_ = node.getThrows().isEmpty() ? null :
                 JContainer.build(sourceBefore("throws"), convertAll(node.getThrows(), commaDelim, noDelim),
@@ -1195,36 +1184,33 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
         skip("new");
 
         JCExpression jcVarType = ((JCNewArray) node).elemtype;
-        TypeTree typeExpr;
-        if (jcVarType instanceof JCArrayTypeTree) {
-            // we'll capture the array dimensions in a bit, just convert the element type
-            JCExpression elementType = ((JCArrayTypeTree) jcVarType).elemtype;
-            while (elementType instanceof JCArrayTypeTree) {
-                elementType = ((JCArrayTypeTree) elementType).elemtype;
-            }
-            typeExpr = convert(elementType);
-        } else {
-            typeExpr = convert(jcVarType);
+        Map<Integer, JCAnnotation> dimensionAnnotations = mapAnnotations(((JCNewArray) node).annotations, new HashMap<>());
+        for (List<JCAnnotation> annotations : ((JCNewArray) node).dimAnnotations) {
+            mapAnnotations(annotations, dimensionAnnotations);
         }
+        // we'll capture the array dimensions in a bit, just convert the element type
+        TypeTree typeExpr = convert(arrayElementType(jcVarType, dimensionAnnotations));
 
         List<? extends ExpressionTree> nodeDimensions = node.getDimensions();
         List<J.ArrayDimension> dimensions = new ArrayList<>(nodeDimensions.size());
         for (ExpressionTree dim : nodeDimensions) {
+            Markers markers = dimensionMarkers(dimensionAnnotations);
             dimensions.add(new J.ArrayDimension(
                     randomId(),
                     sourceBefore("["),
-                    Markers.EMPTY,
+                    markers,
                     convert(dim, t -> sourceBefore("]"))));
         }
 
         while (true) {
+            Markers markers = dimensionMarkers(dimensionAnnotations);
             int beginBracket = indexOfNextNonWhitespace(cursor, source);
             if (source.charAt(beginBracket) == '[') {
                 int endBracket = indexOfNextNonWhitespace(beginBracket + 1, source);
                 dimensions.add(new J.ArrayDimension(
                         randomId(),
                         format(source, cursor, beginBracket),
-                        Markers.EMPTY,
+                        markers,
                         padRight(new J.Empty(randomId(), format(source, beginBracket + 1, endBracket), Markers.EMPTY), EMPTY)));
                 cursor = endBracket + 1;
             } else {
@@ -1753,16 +1739,8 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                         typeMapping.type(vartype),
                         null);
             }
-        } else if (vartype instanceof JCArrayTypeTree) {
-            JCExpression elementType = vartype;
-            while (elementType instanceof JCArrayTypeTree || elementType instanceof JCAnnotatedType) {
-                if (elementType instanceof JCAnnotatedType) {
-                    elementType = ((JCAnnotatedType) elementType).underlyingType;
-                }
-                if (elementType instanceof JCArrayTypeTree) {
-                    elementType = ((JCArrayTypeTree) elementType).elemtype;
-                }
-            }
+        } else if (arrayElementType(vartype, new HashMap<>()) != vartype) {
+            JCExpression elementType = arrayElementType(vartype, new HashMap<>());
             int idx = indexOfNextNonWhitespace(elementType.getEndPosition(endPosTable), source);
             typeExpr = idx != -1 && (source.charAt(idx) == '[' || source.charAt(idx) == '@' || source.startsWith("...", idx)) ? convert(vartype) :
                     // we'll capture the array dimensions in a bit, just convert the element type
@@ -1794,7 +1772,7 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
             J.Identifier name = new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), varName,
                     type != null ? type.getType() : null,
                     type);
-            List<JLeftPadded<Space>> dimensionsAfterName = arrayDimensions();
+            List<JLeftPadded<Space>> dimensionsAfterName = arrayDimensions(n.vartype);
 
             vars.add(
                     padRight(
@@ -1828,9 +1806,37 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
         return source.substring(receiver.nameexpr.getStartPosition(), receiver.nameexpr.getEndPosition(endPosTable));
     }
 
-    private List<JLeftPadded<Space>> arrayDimensions() {
+    /**
+     * @return The type without its brackets. Adds the annotations on them to the map.
+     */
+    private @Nullable JCExpression arrayElementType(@Nullable JCExpression type, Map<Integer, JCAnnotation> dimensionAnnotations) {
+        JCExpression elementType = type;
+        while (true) {
+            if (elementType instanceof JCArrayTypeTree) {
+                elementType = ((JCArrayTypeTree) elementType).elemtype;
+            } else if (elementType instanceof JCAnnotatedType && ((JCAnnotatedType) elementType).underlyingType instanceof JCArrayTypeTree) {
+                mapAnnotations(((JCAnnotatedType) elementType).annotations, dimensionAnnotations);
+                elementType = ((JCAnnotatedType) elementType).underlyingType;
+            } else {
+                return elementType;
+            }
+        }
+    }
+
+    private Markers dimensionMarkers(Map<Integer, JCAnnotation> dimensionAnnotations) {
+        if (dimensionAnnotations.isEmpty()) {
+            return Markers.EMPTY;
+        }
+        List<J.Annotation> annotations = leadingAnnotations(dimensionAnnotations);
+        return annotations.isEmpty() ? Markers.EMPTY : Markers.build(singletonList(new DimensionAnnotations(randomId(), annotations)));
+    }
+
+    private List<JLeftPadded<Space>> arrayDimensions(@Nullable JCExpression type) {
+        Map<Integer, JCAnnotation> dimensionAnnotations = new HashMap<>();
+        arrayElementType(type, dimensionAnnotations);
         List<JLeftPadded<Space>> dims = null;
         while (true) {
+            Markers markers = dimensionMarkers(dimensionAnnotations);
             int beginBracket = indexOfNextNonWhitespace(cursor, source);
             if (source.charAt(beginBracket) == '[') {
                 int endBracket = indexOfNextNonWhitespace(beginBracket + 1, source);
@@ -1838,7 +1844,7 @@ public class ReloadableJava17ParserVisitor extends TreePathScanner<J, Space> {
                     dims = new ArrayList<>(2);
                 }
                 dims.add(padLeft(format(source, cursor, beginBracket),
-                        format(source, beginBracket + 1, endBracket)));
+                        format(source, beginBracket + 1, endBracket)).withMarkers(markers));
                 cursor = endBracket + 1;
             } else {
                 break;

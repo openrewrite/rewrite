@@ -26,6 +26,7 @@ declare module "./tree" {
             readonly Semicolon: "org.openrewrite.java.marker.Semicolon";
             readonly TrailingComma: "org.openrewrite.java.marker.TrailingComma";
             readonly OmitParentheses: "org.openrewrite.java.marker.OmitParentheses";
+            readonly DimensionAnnotations: "org.openrewrite.java.marker.DimensionAnnotations";
         };
     }
 }
@@ -34,7 +35,8 @@ declare module "./tree" {
 (J as any).Markers = {
     Semicolon: "org.openrewrite.java.marker.Semicolon",
     TrailingComma: "org.openrewrite.java.marker.TrailingComma",
-    OmitParentheses: "org.openrewrite.java.marker.OmitParentheses"
+    OmitParentheses: "org.openrewrite.java.marker.OmitParentheses",
+    DimensionAnnotations: "org.openrewrite.java.marker.DimensionAnnotations"
 } as const;
 
 export interface Semicolon extends Marker {
@@ -50,6 +52,14 @@ export interface OmitParentheses extends Marker {
     readonly kind: typeof J.Markers.OmitParentheses;
 }
 
+/**
+ * The annotations in front of an array's brackets that aren't part of a type, as in `new int @A [2]` in Java.
+ */
+export interface DimensionAnnotations extends Marker {
+    readonly kind: typeof J.Markers.DimensionAnnotations;
+    readonly annotations: J.Annotation[];
+}
+
 // Register codecs for all Java markers with additional properties
 RpcCodecs.registerCodec(J.Markers.TrailingComma, {
     rpcReceive(before: TrailingComma, q: RpcReceiveQueue): TrailingComma {
@@ -62,6 +72,20 @@ RpcCodecs.registerCodec(J.Markers.TrailingComma, {
     rpcSend(after: TrailingComma, q: RpcSendQueue): void {
         q.getAndSend(after, a => a.id);
         q.getAndSend(after, a => spaceRef(a.suffix));
+    }
+});
+
+RpcCodecs.registerCodec(J.Markers.DimensionAnnotations, {
+    rpcReceive(before: DimensionAnnotations, q: RpcReceiveQueue): DimensionAnnotations {
+        return updateIfChanged(before, {
+            id: q.receive(before.id),
+            annotations: q.receiveListDefined(before.annotations),
+        });
+    },
+
+    rpcSend(after: DimensionAnnotations, q: RpcSendQueue): void {
+        q.getAndSend(after, a => a.id);
+        q.getAndSendList(after, a => a.annotations, a => a.id);
     }
 });
 

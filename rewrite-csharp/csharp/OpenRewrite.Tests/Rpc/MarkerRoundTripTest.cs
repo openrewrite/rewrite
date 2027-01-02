@@ -208,6 +208,11 @@ public class MarkerRoundTripTest : RpcRewriteTest
         if (type == typeof(long)) return 7L;
         if (type == typeof(Space)) return Space.SingleSpace;
         if (type == typeof(Marker)) return new SearchResult(Guid.NewGuid(), "sample");
+        if (type == typeof(Annotation))
+        {
+            var name = new Identifier(Guid.NewGuid(), Space.Empty, Markers.Empty, [], "Sample", null, null);
+            return new Annotation(Guid.NewGuid(), Space.SingleSpace, Markers.Empty, name, null);
+        }
         if (typeof(JavaType).IsAssignableFrom(type)) return SampleType(type);
         if (type.IsEnum) return Enum.GetValues(type).Cast<object>().Last();
         if (type.IsGenericType && type.GetGenericArguments() is [var element] &&

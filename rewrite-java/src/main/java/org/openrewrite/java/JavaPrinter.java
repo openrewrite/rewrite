@@ -211,11 +211,20 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
 
     @Override
     public J visitArrayDimension(ArrayDimension arrayDimension, PrintOutputCapture<P> p) {
+        visitDimensionAnnotations(arrayDimension.getMarkers(), p);
         beforeSyntax(arrayDimension, Space.Location.DIMENSION_PREFIX, p);
         p.append('[');
         visitRightPadded(arrayDimension.getPadding().getIndex(), JRightPadded.Location.ARRAY_INDEX, "]", p);
         afterSyntax(arrayDimension, p);
         return arrayDimension;
+    }
+
+    private void visitDimensionAnnotations(Markers markers, PrintOutputCapture<P> p) {
+        for (Marker marker : markers.getMarkers()) {
+            if (marker instanceof DimensionAnnotations) {
+                visit(((DimensionAnnotations) marker).getAnnotations(), p);
+            }
+        }
     }
 
     @Override
@@ -873,6 +882,7 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         //noinspection ConstantValue
         if (method.getDimensionsAfterName() != null) {
             for (JLeftPadded<Space> dimension : method.getDimensionsAfterName()) {
+                visitDimensionAnnotations(dimension.getMarkers(), p);
                 visitSpace(dimension.getBefore(), Space.Location.DIMENSION_PREFIX, p);
                 p.append('[');
                 visitSpace(dimension.getElement(), Space.Location.DIMENSION, p);
@@ -1241,6 +1251,7 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         beforeSyntax(variable, Space.Location.VARIABLE_PREFIX, p);
         visit(variable.getName(), p);
         for (JLeftPadded<Space> dimension : variable.getDimensionsAfterName()) {
+            visitDimensionAnnotations(dimension.getMarkers(), p);
             visitSpace(dimension.getBefore(), Space.Location.DIMENSION_PREFIX, p);
             p.append('[');
             visitSpace(dimension.getElement(), Space.Location.DIMENSION, p);
