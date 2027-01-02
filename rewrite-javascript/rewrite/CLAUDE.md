@@ -249,6 +249,8 @@ with the name its binding carries after the move, whether or not the cursor reac
 A member joins an import, or a moved re-export an `export {…} from`, only where both carry the same
 import attributes (`with {type: "json"}`); `with` and the legacy `assert` count as different. A moved
 binding keeps the attributes of the import it leaves, and a `maybeBind` request carries none.
+A member joins no import below a `// @ts-ignore` or `// @ts-expect-error` comment: the directive
+would hide the member's errors too, such as the module not exporting it.
 
 ### Which name a rebind binds
 
