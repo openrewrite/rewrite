@@ -211,6 +211,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
             J.MemberReference m = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
             Expression containing = memberRef.getContaining();
             if (!isAlreadyStaticCallOnTargetType(containing, memberRef) &&
+                !takesTargetAsArgument(memberRef) &&
                 methodMatcher.matches(memberRef)) {
                 JavaType.Method transformedType = null;
                 if (memberRef.getMethodType() != null) {
@@ -221,6 +222,29 @@ public class ChangeMethodTargetToStatic extends Recipe {
                 m = m.withMethodType(transformedType);
             }
             return m;
+        }
+
+        /**
+         * In `A::foo`, where `foo` isn't static, the function's first argument is the object that `foo` is called on.
+         * The static method has no parameter for it.
+         */
+        private boolean takesTargetAsArgument(J.MemberReference memberRef) {
+            return memberRef.getMethodType() != null &&
+                   !memberRef.getMethodType().hasFlags(Flag.Static) &&
+                   isTypeName(memberRef.getContaining());
+        }
+
+        private boolean isTypeName(Expression expression) {
+            if (expression instanceof J.FieldAccess) {
+                return isTypeName(((J.FieldAccess) expression).getName());
+            }
+            if (expression instanceof J.Identifier) {
+                J.Identifier identifier = (J.Identifier) expression;
+                return identifier.getFieldType() == null &&
+                       !"this".equals(identifier.getSimpleName()) &&
+                       !"super".equals(identifier.getSimpleName());
+            }
+            return expression instanceof J.ParameterizedType || expression instanceof J.AnnotatedType;
         }
 
         @Override
