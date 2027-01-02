@@ -596,6 +596,27 @@ class CompilationUnitTest implements RewriteTest {
     }
 
     @Test
+    void spaceBeforePackageName() {
+        rewriteRun(
+          scala(
+            """
+            package  a
+            package /* b */ b
+
+            object First
+
+            package /* c */ c:
+              class C
+
+            package  d {
+              class D
+            }
+            """
+          )
+        );
+    }
+
+    @Test
     void nestedBracedPackages() {
         rewriteRun(
           scala(

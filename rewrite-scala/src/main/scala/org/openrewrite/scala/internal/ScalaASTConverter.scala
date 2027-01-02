@@ -200,7 +200,7 @@ class ScalaASTConverter {
       Tree.randomId(),
       Space.EMPTY,
       Markers.EMPTY,
-      packageExpr.withPrefix(Space.build(" ", Collections.emptyList())),
+      packageExpr.withPrefix(beforePackageName(pkgDef, visitor)),
       Collections.emptyList()
     )
 
@@ -243,6 +243,7 @@ class ScalaASTConverter {
   private def createPackageDeclaration(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): (J.Package, Trees.PackageDef[?]) = {
     // Extract the prefix (whitespace before 'package' keyword)
     val prefix = visitor.extractPrefix(pkgDef.span)
+    val beforeFirstName = beforePackageName(pkgDef, visitor)
 
     var clause: Trees.PackageDef[?] = pkgDef
     var packageExpr: Expression = TypeTree.build(packageNameFromSource(clause, visitor), '`')
@@ -251,8 +252,7 @@ class ScalaASTConverter {
     while (chained.isDefined) {
       clause = chained.get
       val beforeKeyword = visitor.extractPrefix(clause.span)
-      val beforeName = ScalaSpace.format(visitor.getSourceText, visitor.getCursor + "package".length,
-        clause.pid.span.start - visitor.getOffsetAdjustment)
+      val beforeName = beforePackageName(clause, visitor)
       val markers = new util.ArrayList[org.openrewrite.marker.Marker]()
       markers.add(ChainedPackage(Tree.randomId()))
       if (end == ';') {
@@ -274,11 +274,16 @@ class ScalaASTConverter {
       Tree.randomId(),
       prefix,
       markers,
-      packageExpr.withPrefix(Space.build(" ", Collections.emptyList())),
+      packageExpr.withPrefix(beforeFirstName),
       Collections.emptyList()
     )
     (declaration, clause)
   }
+
+  /** The space between the `package` keyword, where the cursor is, and the name after it. */
+  private def beforePackageName(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): Space =
+    ScalaSpace.format(visitor.getSourceText, visitor.getCursor + "package".length,
+      pkgDef.pid.span.start - visitor.getOffsetAdjustment)
 
   /**
    * The clause that directly follows `clause` and holds the rest of the file. A braced package is a statement, and an
