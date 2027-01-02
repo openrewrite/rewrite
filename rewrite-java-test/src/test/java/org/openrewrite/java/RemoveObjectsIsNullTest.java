@@ -170,6 +170,36 @@ class RemoveObjectsIsNullTest implements RewriteTest {
     }
 
     @Test
+    void doNotSimplifyGuardOfCase() {
+        rewriteRun(
+          java(
+            """
+              import java.util.Objects;
+
+              class Hello {
+                  boolean hello(Object o, boolean b) {
+                      return switch (o) {
+                          case String s when !(true || b) -> Objects.isNull(s);
+                          default -> b;
+                      };
+                  }
+              }
+              """,
+            """
+              class Hello {
+                  boolean hello(Object o, boolean b) {
+                      return switch (o) {
+                          case String s when !(true || b) -> (s == null);
+                          default -> b;
+                      };
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotMakeLoopConditionConstant() {
         rewriteRun(
           java(
