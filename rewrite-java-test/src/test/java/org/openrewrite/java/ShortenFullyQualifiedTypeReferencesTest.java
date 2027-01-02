@@ -26,7 +26,9 @@ import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.java.Assertions.addTypesToSourceSet;
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.java.Assertions.srcMainJava;
 import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -974,6 +976,77 @@ class ShortenFullyQualifiedTypeReferencesTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @Test
+    void inheritedMemberTypeHidesImport() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(addTypesToSourceSet("main")),
+          srcMainJava(java("package a; public class Entry { public static int v() { return 1; } }")),
+          // `Entry` in the body is `Map.Entry`, which `AbstractMap` inherits
+          srcMainJava(java(
+            """
+              import java.util.AbstractMap;
+
+              abstract class T extends AbstractMap<String, String> {
+                  int v = a.Entry.v();
+                  Runnable r = new Runnable() {
+                      a.Entry e;
+
+                      @Override
+                      public void run() {
+                      }
+                  };
+              }
+              """
+          )),
+          srcMainJava(java(
+            """
+              import java.util.AbstractMap;
+
+              class U {
+                  int v = a.Entry.v();
+                  AbstractMap<String, String> m;
+              }
+              """,
+            """
+              import a.Entry;
+
+              import java.util.AbstractMap;
+
+              class U {
+                  int v = Entry.v();
+                  AbstractMap<String, String> m;
+              }
+              """
+          ))
+        );
+    }
+
+    @Test
+    void inheritedMemberTypeInAnonymousClass() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(addTypesToSourceSet("main")),
+          // the raw `Set` keeps the file from naming the inherited type
+          srcMainJava(java("package a; public class Entry {}")),
+          srcMainJava(java(
+            """
+              import java.util.AbstractMap;
+              import java.util.Set;
+
+              class T {
+                  Object m = new AbstractMap<String, String>() {
+                      a.Entry e;
+
+                      @Override
+                      public Set entrySet() {
+                          return null;
+                      }
+                  };
+              }
+              """
+          ))
         );
     }
 }

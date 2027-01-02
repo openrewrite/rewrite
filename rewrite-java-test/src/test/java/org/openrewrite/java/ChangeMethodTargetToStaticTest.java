@@ -224,7 +224,6 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
               }
               """,
             """
-              import java.nio.file.Path;
               import java.util.function.Function;
 
               class Test {
