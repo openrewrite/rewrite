@@ -155,6 +155,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<String, Map<GroupArtifact, Set<String>>> versionPropNameToGA = new HashMap<>();
 
         /**
+         * The build files of projects that resolve a targeted dependency directly, whether or not a script declares it.
+         */
+        Set<Path> resolvesTarget = new HashSet<>();
+
+        /**
          * The value is either a String representing the resolved version
          * or a MavenDownloadingException representing an error during resolution.
          */
@@ -655,6 +660,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         acc.subprojectRepositories.addAll(gradleProject.getMavenRepositories());
                     }
                     if (gradleProject != null) {
+                        if (resolvesTarget(gradleProject)) {
+                            acc.resolvesTarget.add(((SourceFile) tree).getSourcePath());
+                        }
                         acc.recorded.scan((SourceFile) tree, gradleProject);
                         acc.shared.scan((SourceFile) tree, gradleProject);
                     }
@@ -668,6 +676,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     recordVariableAliases((JavaSourceFile) tree);
                 }
                 return super.visit(tree, ctx);
+            }
+
+            private boolean resolvesTarget(GradleProject project) {
+                DependencyMatcher target = new DependencyMatcher(groupId, artifactId, null);
+                return project.getConfigurations().stream()
+                        .filter(GradleDependencyConfiguration::isCanBeResolved)
+                        .flatMap(c -> c.getDirectResolved().stream())
+                        .anyMatch(resolved -> target.matches(resolved.getGroupId(), resolved.getArtifactId()));
             }
 
             private void recordVariableAliases(JavaSourceFile script) {
@@ -2694,12 +2710,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
 
         /**
+         * Tells without having to resolve a project again that an earlier recipe changed.
+         */
+        private boolean mayResolveTarget(SourceFile buildFile, GradleProject project) {
+            return acc.resolvesTarget.contains(buildFile.getSourcePath()) || project.getConfigurations().stream()
+                    .flatMap(c -> c.getPluginDeclared().stream())
+                    .anyMatch(added -> dependencyMatcher.matches(added.getGroupId(), added.getArtifactId()));
+        }
+
+        /**
          * Scans for and applies plugin-provided direct dependencies that are not declared in the build script.
          * A dependency is considered plugin-provided if it appears in resolved dependencies but was not
          * found during the AST scan (not in acc.configurationPerGAPerModule).
          */
         private JavaSourceFile applyPluginProvidedDependencies(JavaSourceFile sourceFile, ExecutionContext ctx) {
-            if (gradleProject == null || !scope.isApplicable()) {
+            if (gradleProject == null || !scope.isApplicable() || !mayResolveTarget(sourceFile, gradleProject)) {
                 return sourceFile;
             }
 

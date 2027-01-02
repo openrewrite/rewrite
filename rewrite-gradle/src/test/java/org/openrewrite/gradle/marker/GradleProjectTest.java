@@ -21,6 +21,8 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.HttpSenderExecutionContextView;
+import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
@@ -28,18 +30,23 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Fail.fail;
 import static org.openrewrite.gradle.Assertions.buildGradle;
@@ -95,6 +102,39 @@ class GradleProjectTest implements RewriteTest {
           .hasSize(78)
           .doesNotHaveDuplicates()
           .doesNotContain("layer39Left", "layer39Right");
+    }
+
+    @Test
+    void readingWhatIsDeclaredDoesNotResolve() {
+        AtomicInteger requests = new AtomicInteger();
+        ExecutionContext ctx = HttpSenderExecutionContextView.view(new InMemoryExecutionContext()).setHttpSender(request -> {
+            requests.incrementAndGet();
+            throw new UncheckedIOException(new IOException("No requests expected"));
+        });
+        GradleProject project = GradleProject.builder()
+          .path(":")
+          .mavenRepositories(List.of(MavenRepository.builder().id("test").uri("https://repository.test/maven").build()))
+          .nameToConfiguration(Map.of("classpath", GradleDependencyConfiguration.builder()
+            .name("classpath")
+            .isCanBeResolved(true)
+            .isTransitive(true)
+            .extendsFrom(new ArrayList<>())
+            .requested(List.of(Dependency.builder().gav(new GroupArtifactVersion("org.test", "a", "1")).build()))
+            .directResolved(List.of())
+            .constraints(List.of())
+            .attributes(Map.of())
+            .build()))
+          .build()
+          .upgradeDirectDependencyVersions(List.of(new GroupArtifactVersion("org.test", "a", "2")), ctx);
+        GradleDependencyConfiguration classpath = requireNonNull(project.getConfiguration("classpath"));
+
+        assertThat(classpath.getRequested()).extracting(Dependency::getVersion).containsExactly("2");
+        assertThat(classpath.getConstraints()).isEmpty();
+        assertThat(classpath.getAttributes()).isEmpty();
+        assertThat(requests).hasValue(0);
+
+        assertThat(classpath.getDirectResolved()).isEmpty();
+        assertThat(requests).hasPositiveValue();
     }
 
     @Test
