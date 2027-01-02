@@ -102,9 +102,10 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             JRightPadded<? extends J> node = nodes.get(i);
             visit(node.getElement(), p);
             boolean isLast = i == nodes.size() - 1;
-            Optional<TrailingComma> trailingComma = isLast ? node.getMarkers().findFirst(TrailingComma.class) : Optional.empty();
-            if (trailingComma.isPresent()) {
-                visitSpace(trailingComma.get().getPrefix(), location.getAfterLocation(), p);
+            Optional<TrailingComma> trailingComma = node.getMarkers().findFirst(TrailingComma.class);
+            // An element that a recipe moved off the last position still owns the comments in the marker
+            trailingComma.ifPresent(t -> visitSpace(t.getPrefix(), location.getAfterLocation(), p));
+            if (isLast && trailingComma.isPresent()) {
                 p.append(suffixBetween);
                 visitSpace(node.getAfter(), location.getAfterLocation(), p);
                 visitMarkers(node.getMarkers(), p);
@@ -125,9 +126,9 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
      * that don't go through {@link #visitRightPadded}.
      */
     private void visitListElementSuffix(JRightPadded<? extends J> node, boolean isLast, Space.Location afterLocation, PrintOutputCapture<P> p) {
-        Optional<TrailingComma> trailingComma = isLast ? node.getMarkers().findFirst(TrailingComma.class) : Optional.empty();
-        if (trailingComma.isPresent()) {
-            visitSpace(trailingComma.get().getPrefix(), afterLocation, p);
+        Optional<TrailingComma> trailingComma = node.getMarkers().findFirst(TrailingComma.class);
+        trailingComma.ifPresent(t -> visitSpace(t.getPrefix(), afterLocation, p));
+        if (isLast && trailingComma.isPresent()) {
             p.append(',');
             visitSpace(node.getAfter(), afterLocation, p);
         } else {
@@ -2250,10 +2251,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         for (int i = 0; i < elements.size(); i++) {
             JRightPadded<TypeTree> element = elements.get(i);
             visit(element.getElement(), p);
-            visitSpace(element.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
-            if (i < elements.size() - 1) {
-                p.append(',');
-            }
+            visitListElementSuffix(element, i == elements.size() - 1, Space.Location.LANGUAGE_EXTENSION, p);
         }
         if (functionType.isParenthesized()) {
             p.append(')');
@@ -2279,10 +2277,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         for (int i = 0; i < padded.size(); i++) {
             JRightPadded<TypeTree> element = padded.get(i);
             visit(element.getElement(), p);
-            visitSpace(element.getAfter(), Space.Location.LANGUAGE_EXTENSION, p);
-            if (i < padded.size() - 1) {
-                p.append(',');
-            }
+            visitListElementSuffix(element, i == padded.size() - 1, Space.Location.LANGUAGE_EXTENSION, p);
         }
         p.append(')');
         afterSyntax(tupleType, p);
