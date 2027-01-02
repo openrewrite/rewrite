@@ -49,43 +49,6 @@ class SingleLineCommentsTest implements RewriteTest {
     }
 
     @Test
-    void emptyCommentLineDoesNotGetTrailingBlank() {
-        rewriteRun(
-          java(
-            """
-              // Copyright
-              //
-              // Some long license text
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepMarkdownDocumentationComments() {
-        rewriteRun(
-          java(
-            """
-              /// Old.
-              /// @deprecated use B
-              class Test {
-                  //hi
-                  int a;
-              }
-              """,
-            """
-              /// Old.
-              /// @deprecated use B
-              class Test {
-                  // hi
-                  int a;
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void annotationsOnBrackets() {
         rewriteRun(
           java(
@@ -119,6 +82,43 @@ class SingleLineCommentsTest implements RewriteTest {
                   int m() @A("//a") [] {
                       return null;
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void emptyCommentLineDoesNotGetTrailingBlank() {
+        rewriteRun(
+          java(
+            """
+              // Copyright
+              //
+              // Some long license text
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepMarkdownDocumentationComments() {
+        rewriteRun(
+          java(
+            """
+              /// Old.
+              /// @deprecated use B
+              class Test {
+                  //hi
+                  int a;
+              }
+              """,
+            """
+              /// Old.
+              /// @deprecated use B
+              class Test {
+                  // hi
+                  int a;
               }
               """
           )

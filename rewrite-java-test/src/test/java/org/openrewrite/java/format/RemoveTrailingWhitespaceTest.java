@@ -56,24 +56,6 @@ class RemoveTrailingWhitespaceTest implements RewriteTest {
         );
     }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1053")
-    @Test
-    void doNotRemoveTrailingComma() {
-        rewriteRun(
-          java(
-            """
-              public class Test {
-                  Integer[] integerArray = new Integer[] {
-                      1,
-                      2,
-                      4,
-                  };
-              }
-              """
-          )
-        );
-    }
-
     @Test
     void annotationsOnBrackets() {
         rewriteRun(
@@ -110,6 +92,24 @@ class RemoveTrailingWhitespaceTest implements RewriteTest {
                   int i @A(\"""
                       a\s\s
                       b\""") [];
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/1053")
+    @Test
+    void doNotRemoveTrailingComma() {
+        rewriteRun(
+          java(
+            """
+              public class Test {
+                  Integer[] integerArray = new Integer[] {
+                      1,
+                      2,
+                      4,
+                  };
               }
               """
           )
