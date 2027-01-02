@@ -667,6 +667,105 @@ class JavaTemplateAnnotationTest implements RewriteTest {
     }
 
     @Test
+    void annotateClassAndFieldInLambdaOfInitializer() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+                  J.ClassDeclaration cd = super.visitClassDeclaration(classDecl, ctx);
+                  if ("Local".equals(cd.getSimpleName()) && cd.getLeadingAnnotations().isEmpty()) {
+                      return JavaTemplate.apply("@Deprecated(since = \"class\")", updateCursor(cd),
+                        cd.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+                  }
+                  return cd;
+              }
+
+              @Override
+              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+                  J.VariableDeclarations mv = super.visitVariableDeclarations(multiVariable, ctx);
+                  if ("field".equals(mv.getVariables().get(0).getSimpleName()) && mv.getLeadingAnnotations().isEmpty()) {
+                      return JavaTemplate.apply("@Deprecated(since = \"field\")", updateCursor(mv),
+                        mv.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+                  }
+                  return mv;
+              }
+          })),
+          java(
+            """
+              import java.util.function.Supplier;
+
+              class A {
+                  Supplier<Object> s = () -> {
+                      class Local {
+                          int field;
+                      }
+                      return new Local();
+                  };
+              }
+              """,
+            """
+              import java.util.function.Supplier;
+
+              class A {
+                  Supplier<Object> s = () -> {
+                      @Deprecated(since = "class")
+                      class Local {
+                          @Deprecated(since = "field")
+                          int field;
+                      }
+                      return new Local();
+                  };
+              }
+              """
+          ),
+          java(
+            """
+              class B {
+                  void test() {
+                      Runnable r = () -> {
+                          class Local {
+                              int field;
+                          }
+                      };
+                  }
+              }
+              """,
+            """
+              class B {
+                  void test() {
+                      Runnable r = () -> {
+                          @Deprecated(since = "class")
+                          class Local {
+                              @Deprecated(since = "field")
+                              int field;
+                          }
+                      };
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class C {
+                  static class Local {
+                      int field;
+                  }
+              }
+              """,
+            """
+              class C {
+                  @Deprecated(since = "class")
+                  static class Local {
+                      @Deprecated(since = "field")
+                      int field;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void annotateMethodInAnonymousClassAsFieldInitializerArgument() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {

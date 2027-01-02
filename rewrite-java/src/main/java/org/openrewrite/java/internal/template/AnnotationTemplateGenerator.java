@@ -280,7 +280,9 @@ public class AnnotationTemplateGenerator {
                 before.insert(0, stripped.printTrimmed(cursor.getParentOrThrow()).trim());
                 after.append("};");
             }
-        } else if (j instanceof J.VariableDeclarations && prior instanceof J.VariableDeclarations.NamedVariable) {
+        } else if (j instanceof J.VariableDeclarations && prior instanceof J.VariableDeclarations.NamedVariable &&
+                before.indexOf("new ") == 0) {
+            // The initializer is stubbed only where an anonymous class is in it, and not in a lambda for instance
             J.VariableDeclarations v = (J.VariableDeclarations) j;
             StringBuilder varPrefix = new StringBuilder();
             for (J.Modifier modifier : v.getModifiers()) {
