@@ -152,6 +152,9 @@ public class InlineMethodCalls extends Recipe {
                         !canReplaceConstructorCall(((J.MethodInvocation) methodCall).getSimpleName())) {
                     return null;
                 }
+                if (methodCall instanceof J.MethodInvocation && isQualifiedSuper(((J.MethodInvocation) methodCall).getSelect())) {
+                    return null;
+                }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
                 if (templateString == null ||
                         !evaluatesOnce(templateString, methodCall, methodType, arguments, spreadVarargs)) {
@@ -704,13 +707,33 @@ public class InlineMethodCalls extends Recipe {
                 }.reduce(expression, new AtomicBoolean()).get();
             }
 
+            private boolean isSuper(@Nullable Expression select) {
+                return select instanceof J.Identifier && "super".equals(((J.Identifier) select).getSimpleName());
+            }
+
+            private boolean isQualifiedSuper(@Nullable Expression select) {
+                return select instanceof J.FieldAccess && "super".equals(((J.FieldAccess) select).getSimpleName());
+            }
+
+            /// `super.m()` runs the body of the superclass on this object, and a call in that body runs the override of
+            /// a subclass. So `this` in the replacement is this object, and `super` would skip the override.
+            private J.Identifier thisOfSuper(J.Identifier superName) {
+                J enclosing = getCursor().dropParentUntil(v -> v instanceof J.ClassDeclaration ||
+                        v instanceof J.NewClass && ((J.NewClass) v).getBody() != null).getValue();
+                JavaType type = enclosing instanceof J.ClassDeclaration ?
+                        ((J.ClassDeclaration) enclosing).getType() : ((J.NewClass) enclosing).getType();
+                JavaType.Variable variable = superName.getFieldType();
+                return superName.withSimpleName("this").withType(type)
+                        .withFieldType(variable == null ? null : variable.withName("this").withType(type));
+            }
+
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
                                               List<Expression> arguments, int spreadVarargs) {
                 Map<String, Expression> lookup = new HashMap<>();
                 if (original instanceof J.MethodInvocation) {
                     Expression select = ((J.MethodInvocation) original).getSelect();
                     if (select != null) {
-                        lookup.put("this", select);
+                        lookup.put("this", isSuper(select) ? thisOfSuper((J.Identifier) select) : select);
                     }
                 }
                 List<String> originalParameterNames = methodType.getParameterNames();
