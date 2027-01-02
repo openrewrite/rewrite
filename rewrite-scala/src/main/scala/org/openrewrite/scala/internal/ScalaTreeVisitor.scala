@@ -58,6 +58,7 @@ import org.openrewrite.scala.marker.TypeAscription
 import org.openrewrite.scala.marker.UnderscorePlaceholderLambda
 import org.openrewrite.scala.marker.PartialFunctionLiteral
 import org.openrewrite.scala.marker.ProcedureSyntax
+import org.openrewrite.scala.marker.CommaSeparatedParents
 import org.openrewrite.scala.marker.ContextFunctionArrow
 import org.openrewrite.scala.marker.Curried
 import org.openrewrite.scala.marker.InfixNotation
@@ -4267,16 +4268,18 @@ class ScalaTreeVisitor(
         if (tmpl.parents.size > 1) {
           val implementsList = new util.ArrayList[JRightPadded[TypeTree]]()
 
-          // Find space before first "with"
+          val (separator, separatorMarkers) = parentSeparator()
+
+          // Find space before the first separator
           var containerSpace = Space.format(" ")
           if (cursor < source.length && tmpl.parents(1).span.exists) {
-            val firstWithParentStart = Math.max(0, tmpl.parents(1).span.start - offsetAdjustment)
-            if (cursor < firstWithParentStart) {
-              val beforeFirstWith = source.substring(cursor, firstWithParentStart)
-              val withIdx = positionOfNextIn(beforeFirstWith, "with", 0)
-              if (withIdx >= 0) {
-                containerSpace = Space.format(beforeFirstWith.substring(0, withIdx))
-                cursor = cursor + withIdx + "with".length
+            val secondParentStart = Math.max(0, tmpl.parents(1).span.start - offsetAdjustment)
+            if (cursor < secondParentStart) {
+              val beforeSecondParent = source.substring(cursor, secondParentStart)
+              val separatorIdx = positionOfNextIn(beforeSecondParent, separator, 0)
+              if (separatorIdx >= 0) {
+                containerSpace = Space.format(beforeSecondParent.substring(0, separatorIdx))
+                cursor = cursor + separatorIdx + separator.length
               }
             }
           }
@@ -4298,11 +4301,10 @@ class ScalaTreeVisitor(
               val nextStart = Math.max(0, tmpl.parents(i + 1).span.start - offsetAdjustment)
               if (thisEnd < nextStart && nextStart <= source.length) {
                 val between = source.substring(thisEnd, nextStart)
-                val withIdx = positionOfNextIn(between, "with", 0)
-                if (withIdx >= 0) {
-                  trailingSpace = Space.format(between.substring(0, withIdx))
-                  // Update cursor past "with"
-                  cursor = thisEnd + withIdx + "with".length
+                val separatorIdx = positionOfNextIn(between, separator, 0)
+                if (separatorIdx >= 0) {
+                  trailingSpace = Space.format(between.substring(0, separatorIdx))
+                  cursor = thisEnd + separatorIdx + separator.length
                 } else {
                   trailingSpace = Space.format(between)
                 }
@@ -4311,7 +4313,7 @@ class ScalaTreeVisitor(
 
             implementsList.add(new JRightPadded(implType, trailingSpace, Markers.EMPTY))
           }
-          implementings = JContainer.build(containerSpace, implementsList, Markers.EMPTY)
+          implementings = JContainer.build(containerSpace, implementsList, separatorMarkers)
         }
 
       case _ =>
@@ -5842,7 +5844,8 @@ class ScalaTreeVisitor(
         if (sourceParents.size > 1) {
           val implementsList = new util.ArrayList[JRightPadded[TypeTree]]()
 
-          val containerSpace = sourceBefore("with")
+          val (separator, separatorMarkers) = parentSeparator()
+          val containerSpace = sourceBefore(separator)
 
           for (i <- 1 until sourceParents.size) {
             val parent = sourceParents(i)
@@ -5857,8 +5860,8 @@ class ScalaTreeVisitor(
 
             // Build the right-padded element
             val rightPadded = if (i < sourceParents.size - 1) {
-              // Not the last element, look for space before next "with"
-              val afterSpace = sourceBefore("with")
+              // Not the last element, look for space before the next separator
+              val afterSpace = sourceBefore(separator)
               new JRightPadded(implType, afterSpace, Markers.EMPTY)
             } else {
               // Last element, no trailing space needed
@@ -5872,7 +5875,7 @@ class ScalaTreeVisitor(
             implementings = JContainer.build(
               containerSpace,
               implementsList,
-              Markers.EMPTY
+              separatorMarkers
             )
           }
         }
@@ -9586,6 +9589,14 @@ class ScalaTreeVisitor(
     } else {
       ""
     }
+  }
+
+  /** What separates the parent types of a definition, read after the first one: a comma, which is marked, or `with`. */
+  private def parentSeparator(): (String, Markers) = {
+    val next = indexOfNextNonWhitespace(cursor)
+    if (next < source.length && source.charAt(next) == ',') {
+      (",", Markers.build(Collections.singletonList(CommaSeparatedParents.create())))
+    } else ("with", Markers.EMPTY)
   }
 
   /**
