@@ -97,7 +97,8 @@ public class UseStaticImport extends Recipe {
                     return m;
                 }
 
-                if (m.getSelect() != null && canDrop(m.getSelect())) {
+                if (m.getSelect() != null && canDrop(m.getSelect()) &&
+                        !isArgument(m.getSelect(), m.getMethodType().getDeclaringType(), getCursor())) {
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
                     // One file can import a method of a name from one type only, so the first type to have it keeps it
                     Map<String, String> importedFrom = getCursor().dropParentUntil(JavaSourceFile.class::isInstance)
@@ -180,6 +181,22 @@ public class UseStaticImport extends Recipe {
     private static boolean canDrop(Expression receiver) {
         return receiver instanceof J.Identifier ||
                receiver instanceof J.FieldAccess && ((J.FieldAccess) receiver).getName().getFieldType() == null;
+    }
+
+    /**
+     * Whether the receiver is an argument of the call. Groovy and Kotlin compile an extension method to a static method
+     * that takes the receiver as its first argument. There, only a name of the declaring type is no argument.
+     */
+    private static boolean isArgument(Expression receiver, JavaType.FullyQualified declaringType, Cursor cursor) {
+        if (cursor.firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit) {
+            return false;
+        }
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(receiver.getType());
+        if (type == null || !TypeUtils.isAssignableTo(declaringType.getFullyQualifiedName(), type)) {
+            return true;
+        }
+        String name = receiver instanceof J.FieldAccess ? ((J.FieldAccess) receiver).getSimpleName() : ((J.Identifier) receiver).getSimpleName();
+        return !name.equals(type.getClassName().substring(type.getClassName().lastIndexOf('.') + 1));
     }
 
     /**
