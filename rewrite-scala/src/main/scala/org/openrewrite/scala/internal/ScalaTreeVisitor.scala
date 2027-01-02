@@ -7407,16 +7407,17 @@ class ScalaTreeVisitor(
       if (tryIdx >= 0) cursor = cursor + tryIdx + 3
     }
 
-    val body = buildTryBody(parsedTry.expr)
+    val body = asBlock(parsedTry.expr)
 
-    // The handler is a synthetic Match whose case clauses are the catch patterns.
     val catches: JLeftPadded[J.Block] =
       if (!parsedTry.handler.isEmpty && parsedTry.handler.span.exists) {
-        val cases: List[Trees.CaseDef[?]] = parsedTry.handler match {
-          case matchTree: Trees.Match[?] => matchTree.cases
-          case _ => Nil
+        parsedTry.handler match {
+          // Case clauses are parsed as a Match without a selector.
+          case matchTree: Trees.Match[?] if !matchTree.selector.span.exists => buildCatchBlock(matchTree.cases)
+          case handler =>
+            val beforeCatch = consumeCatchKeyword()
+            JLeftPadded.build(withoutImplicitReturn(asBlock(handler))).withBefore(beforeCatch)
         }
-        buildCatchBlock(cases)
       } else null
 
     val finallyBlock = buildTryFinalizer(parsedTry.finalizer)
@@ -7430,7 +7431,7 @@ class ScalaTreeVisitor(
     val tryStart = Math.max(0, tryTree.span.start - offsetAdjustment)
     if (tryStart >= cursor && tryStart + 3 <= source.length) cursor = tryStart + 3
 
-    val body = buildTryBody(tryTree.expr)
+    val body = asBlock(tryTree.expr)
 
     val catches: JLeftPadded[J.Block] =
       if (tryTree.cases.nonEmpty) buildCatchBlock(tryTree.cases.toList) else null
@@ -7441,8 +7442,8 @@ class ScalaTreeVisitor(
     buildTryNode(prefix, body, catches, finallyBlock)
   }
 
-  /** Visit the `try` body, wrapping a bare statement/expression in an OmitBraces block. */
-  private def buildTryBody(expr: Trees.Tree[?]): J.Block = {
+  /** Visit a `try` body or catch handler, wrapping a bare statement/expression in an OmitBraces block. */
+  private def asBlock(expr: Trees.Tree[?]): J.Block = {
     val omitBracesMarkers = Markers.build(Collections.singletonList(new OmitBraces(Tree.randomId())))
     visitTree(expr) match {
       case block: J.Block => block
@@ -7455,8 +7456,16 @@ class ScalaTreeVisitor(
         stmts.add(JRightPadded.build(new S.ExpressionStatement(Tree.randomId(), e)))
         new J.Block(Tree.randomId(), Space.EMPTY, omitBracesMarkers, JRightPadded.build(false), stmts, Space.EMPTY)
       case other => throw new IllegalStateException(
-        s"try body must map to a Block, Statement, or Expression, got: ${if (other == null) "null" else other.getClass.getName}")
+        s"try body or catch handler must map to a Block, Statement, or Expression, got: ${if (other == null) "null" else other.getClass.getName}")
     }
+  }
+
+  /** Moves the cursor past `catch` and returns the space before it. */
+  private def consumeCatchKeyword(): Space = {
+    val catchAbs = positionOfNext("catch")
+    val beforeCatch = if (catchAbs > cursor) ScalaSpace.format(source, cursor, catchAbs) else Space.EMPTY
+    if (catchAbs >= cursor) cursor = catchAbs + 5
+    beforeCatch
   }
 
   /**
@@ -7467,9 +7476,7 @@ class ScalaTreeVisitor(
    * brace-less `catch case` form).
    */
   private def buildCatchBlock(cases: List[Trees.CaseDef[?]]): JLeftPadded[J.Block] = {
-    val catchAbs = positionOfNext("catch")
-    val beforeCatch = if (catchAbs > cursor) ScalaSpace.format(source, cursor, catchAbs) else Space.EMPTY
-    if (catchAbs >= cursor) cursor = catchAbs + 5
+    val beforeCatch = consumeCatchKeyword()
     // Scala 3 `catch case ... =>` (no braces) — only consume `{` if it appears before the first `case`.
     val braceSearch = if (cursor < source.length) source.substring(cursor, Math.min(cursor + 200, source.length)) else ""
     val braceIdx = positionOfNextIn(braceSearch, "{", 0)
