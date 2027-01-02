@@ -23,6 +23,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaVisitor;
+import org.openrewrite.java.marker.DimensionAnnotations;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.WrappingAndBracesStyle;
 import org.openrewrite.java.tree.*;
@@ -62,6 +63,17 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
             return super.visit((J.Block) o, o);
         }
         return super.visit(tree, o);
+    }
+
+    @Override
+    public DimensionAnnotations visitDimensionAnnotations(DimensionAnnotations dimension, @Nullable Object ctx) {
+        DimensionAnnotations formatted = ctx instanceof Markers ?
+                ((Markers) ctx).findFirst(DimensionAnnotations.class).orElse(null) : null;
+        if (formatted == null || formatted.getAnnotations().size() != dimension.getAnnotations().size()) {
+            return dimension;
+        }
+        return dimension.withAnnotations(ListUtils.map(dimension.getAnnotations(),
+                (index, a) -> visitAndCast(a, formatted.getAnnotations().get(index))));
     }
 
     @Override
@@ -1469,6 +1481,7 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
                 ListUtils.map(v.getDimensionsAfterName(),
                         (index, dim) -> dim.withBefore(visitSpace(dim.getBefore(), Space.Location.DIMENSION_PREFIX, newVariable.getDimensionsAfterName().get(index).getBefore()))
                                 .withElement(visitSpace(dim.getElement(), Space.Location.DIMENSION, newVariable.getDimensionsAfterName().get(index).getElement()))
+                                .withMarkers(visitMarkers(dim.getMarkers(), newVariable.getDimensionsAfterName().get(index).getMarkers()))
                 )
         );
         if (v.getPadding().getInitializer() != null) {

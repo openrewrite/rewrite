@@ -68,9 +68,20 @@ public class AnnotationTemplateGenerator {
                     StringBuilder before = new StringBuilder();
                     StringBuilder after = new StringBuilder();
 
+                    J j = cursor.getValue();
+                    Cursor enclosing = j instanceof J.Annotation ? enclosingOfTypeAnnotation(cursor) : null;
+                    if (enclosing != null) {
+                        template(next(enclosing), enclosing.getValue(), before, after, newSetFromMap(new IdentityHashMap<>()));
+                        if (enclosing.getValue() instanceof J.ClassDeclaration) {
+                            addDummyClass(enclosing, after);
+                        } else {
+                            addDummyVariable(after);
+                        }
+                        return before + "/*" + TEMPLATE_COMMENT + "*/" + template + "\n" + after;
+                    }
+
                     template(next(cursor), cursor.getValue(), before, after, newSetFromMap(new IdentityHashMap<>()));
 
-                    J j = cursor.getValue();
                     J annotationParent = j instanceof J.Annotation && cursor.getParent() != null ? cursor.getParent().firstEnclosing(J.class) : null;
 
                     int level = 1;
@@ -95,6 +106,35 @@ public class AnnotationTemplateGenerator {
                     }
                     return before + "/*" + TEMPLATE_COMMENT + "*/" + template + "\n" + after;
                 });
+    }
+
+    /**
+     * An annotation on a type or on the brackets of an array can be anywhere in a declaration or statement, as in
+     * {@code Object o = new int @A [2]}, where no declaration can follow it. It is parsed in front of the declaration or
+     * statement instead.
+     *
+     * @return the cursor of that declaration or statement, or null if the annotation isn't on a type or on brackets
+     */
+    private @Nullable Cursor enclosingOfTypeAnnotation(Cursor annotation) {
+        Cursor parent = next(annotation);
+        if (!(parent.getValue() instanceof J.AnnotatedType ||
+              parent.getValue() instanceof J.ArrayDimension ||
+              parent.getValue() instanceof J.VariableDeclarations.NamedVariable)) {
+            return null;
+        }
+        Cursor enclosing = null;
+        for (Cursor c = parent; !(c.getValue() instanceof JavaSourceFile) && !c.isRoot(); c = next(c)) {
+            if (c.getValue() instanceof J.Lambda || c.getValue() instanceof J.SwitchExpression) {
+                // the statements in it can't be separated from the expression it is a part of
+                enclosing = null;
+            } else if (enclosing == null && (c.getValue() instanceof J.ClassDeclaration ||
+                                             c.getValue() instanceof J.MethodDeclaration ||
+                                             next(c).getValue() instanceof J.Block ||
+                                             next(c).getValue() instanceof JavaSourceFile)) {
+                enclosing = c;
+            }
+        }
+        return enclosing;
     }
 
     protected void addDummyClass(Cursor cursor, StringBuilder after) {

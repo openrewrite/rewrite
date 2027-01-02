@@ -326,15 +326,22 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         return a.withAnnotationType(visitTypeName(a.getAnnotationType(), p));
     }
 
+    /**
+     * Visits the annotations in a {@link DimensionAnnotations} here and not in {@link #visitMarker}, since a visitor of any
+     * tree that overrides {@code visitMarker} doesn't get to the override in this class when it is adapted to Java.
+     */
     @Override
-    public <M extends Marker> M visitMarker(Marker marker, P p) {
-        Marker m = super.visitMarker(marker, p);
-        if (m instanceof DimensionAnnotations) {
-            DimensionAnnotations dimension = (DimensionAnnotations) m;
-            m = dimension.withAnnotations(ListUtils.map(dimension.getAnnotations(), a -> visitAndCast(a, p)));
+    public Markers visitMarkers(@Nullable Markers markers, P p) {
+        Markers m = super.visitMarkers(markers, p);
+        if (m.getMarkers().isEmpty()) {
+            return m;
         }
-        //noinspection unchecked
-        return (M) m;
+        return m.withMarkers(ListUtils.map(m.getMarkers(), marker ->
+                marker instanceof DimensionAnnotations ? visitDimensionAnnotations((DimensionAnnotations) marker, p) : marker));
+    }
+
+    public DimensionAnnotations visitDimensionAnnotations(DimensionAnnotations dimension, P p) {
+        return dimension.withAnnotations(ListUtils.map(dimension.getAnnotations(), a -> visitAndCast(a, p)));
     }
 
     public J visitArrayAccess(J.ArrayAccess arrayAccess, P p) {
