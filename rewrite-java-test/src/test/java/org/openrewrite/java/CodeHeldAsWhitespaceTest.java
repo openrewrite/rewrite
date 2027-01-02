@@ -51,6 +51,7 @@ class CodeHeldAsWhitespaceTest {
       "class T { /* \\u0041 \\\\u002a\\u002f */ int a; } // \\u0041 \\\\u000a",
       "/** {@code \\u0041} */ class T { /** k **/ int a; /***/ }",
       "class T { char c = '\\u000b'; } /* k\\u002a */",
+      "class T { // line feed \\u000A\n int a; }",
       "class T { String s = \"/*\\u002a\\u002f\"; /*\\*/ }"
     })
     void keepFileWithHarmlessEscapes(String source) {

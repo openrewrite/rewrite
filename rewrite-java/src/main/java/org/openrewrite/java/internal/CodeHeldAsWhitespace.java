@@ -90,7 +90,9 @@ public class CodeHeldAsWhitespace extends JavaIsoVisitor<String[]> {
                     next = digits + 4;
                 }
             }
-            if (multiline ? last == '*' && c == '/' && next < comment.length() : c == '\n' || c == '\r') {
+            // Nothing is lost where only whitespace comes after the end of a line comment, as in `// line feed \u005cu000A`
+            if (multiline ? last == '*' && c == '/' && next < comment.length() :
+                    (c == '\n' || c == '\r') && !StringUtils.isBlank(comment.substring(next))) {
                 return true;
             }
             last = c;
