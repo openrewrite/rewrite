@@ -79,6 +79,7 @@ import java.util.stream.Stream;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class Scope implements Trait<J> {
     private static final String BINDINGS = Scope.class.getName() + ".bindings";
+    private static final String MEMBER_TYPES = Scope.class.getName() + ".memberTypes";
     private static final String REFERENCES = Scope.class.getName() + ".references";
     private static final String SPELLED = Scope.class.getName() + ".spelled";
 
@@ -153,8 +154,8 @@ public class Scope implements Trait<J> {
 
     /**
      * The innermost binding of a simple name in a namespace that is visible at the position. A type of the same
-     * package, a type an on-demand import brings in, and an inherited member type the file never names are not
-     * bound, so no type binding does not mean the name is free.
+     * package, a type an on-demand import brings in, and an inherited member type of a class in another file that
+     * this file never names are not bound, so no type binding does not mean the name is free.
      */
     public Optional<Binding> lookup(String name, Namespace namespace) {
         for (Scope scope = this; scope != null; scope = scope.enclosing().orElse(null)) {
@@ -727,7 +728,7 @@ public class Scope implements Trait<J> {
      * The names the scope at the cursor binds, wherever in it they become visible. A local declared in a colon-style
      * case belongs to the whole switch block, so the switch block binds it and the case does not. A class, method or
      * local class binds its name in the scope around it. Attribution does not list a supertype's member types, so
-     * the inherited ones bound are those the source file uses.
+     * the inherited ones bound are those the source file uses or declares.
      */
     private static List<Binding> bindings(Cursor scope) {
         J scopeTree = scope.getValue();
@@ -1225,6 +1226,39 @@ public class Scope implements Trait<J> {
                 }
             }
         }
+        if (supertypes.size() == 1 && supertypes.contains("java.lang.Object")) {
+            return;
+        }
+        for (JavaType.FullyQualified member : declaredMemberTypes(scope, sourceFile)) {
+            //noinspection DataFlowIssue
+            if (supertypes.contains(member.getOwningClass().getFullyQualifiedName())) {
+                String raw = member.getRawClassName();
+                String name = raw.substring(raw.lastIndexOf('$') + 1);
+                if (declared.add(name)) {
+                    bindings.add(new Binding(scope, name, Namespace.TYPE, scope, member));
+                }
+            }
+        }
+    }
+
+    /**
+     * The member types that the source file declares and that a subclass in it inherits.
+     */
+    private static List<JavaType.FullyQualified> declaredMemberTypes(Cursor scope, JavaSourceFile sourceFile) {
+        return perSourceFile(scope).computeMessageIfAbsent(MEMBER_TYPES, k -> {
+            List<JavaType.FullyQualified> members = new ArrayList<>();
+            new JavaIsoVisitor<List<JavaType.FullyQualified>>() {
+                @Override
+                public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, List<JavaType.FullyQualified> found) {
+                    JavaType.FullyQualified type = classDecl.getType();
+                    if (type != null && type.getOwningClass() != null && !type.hasFlags(Flag.Private)) {
+                        found.add(type);
+                    }
+                    return super.visitClassDeclaration(classDecl, found);
+                }
+            }.visit(sourceFile, members);
+            return members;
+        });
     }
 
     /**

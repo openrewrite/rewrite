@@ -22,6 +22,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
+import org.openrewrite.java.QualifyHiddenTypeReferences;
 import org.openrewrite.java.internal.LineStart;
 import org.openrewrite.java.marker.Varargs;
 import org.openrewrite.java.service.SourceFileStatementService;
@@ -776,9 +777,22 @@ public class JavaTemplateJavaExtension extends JavaTemplateLanguageExtension {
                 return !substituted && test.isScope(insertionPoint);
             }
 
+            /**
+             * Where the template's code goes, a type that it names may be hidden. The code still has its placeholders
+             * here, so names that the parameters bring stay as their author wrote them.
+             */
+            private <J2 extends J> J2 qualifyHiddenTypes(J2 j) {
+                //noinspection unchecked
+                return (J2) new QualifyHiddenTypeReferences<Integer>().visitNonNull(j, 0, getCursor());
+            }
+
+            private <J2 extends J> List<J2> qualifyHiddenTypes(List<J2> js) {
+                return ListUtils.map(js, this::qualifyHiddenTypes);
+            }
+
             private <J2 extends J> @Nullable J2 unsubstitute(J2 j) {
                 try {
-                    return substitutions.unsubstitute(substitutions.resolveTypeVariables(j));
+                    return substitutions.unsubstitute(substitutions.resolveTypeVariables(qualifyHiddenTypes(j)));
                 } finally {
                     substituted = true;
                 }
@@ -786,7 +800,7 @@ public class JavaTemplateJavaExtension extends JavaTemplateLanguageExtension {
 
             private <J2 extends J> List<J2> unsubstituteStatements(List<J2> js) {
                 try {
-                    return substitutions.unsubstituteStatements(substitutions.resolveTypeVariables(js));
+                    return substitutions.unsubstituteStatements(substitutions.resolveTypeVariables(qualifyHiddenTypes(js)));
                 } finally {
                     substituted = true;
                 }
@@ -794,7 +808,7 @@ public class JavaTemplateJavaExtension extends JavaTemplateLanguageExtension {
 
             private <J2 extends J> List<J2> unsubstitute(List<J2> js) {
                 try {
-                    return substitutions.unsubstitute(substitutions.resolveTypeVariables(js));
+                    return substitutions.unsubstitute(substitutions.resolveTypeVariables(qualifyHiddenTypes(js)));
                 } finally {
                     substituted = true;
                 }
