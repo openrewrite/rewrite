@@ -223,8 +223,6 @@ class DependencyLockingTest implements RewriteTest {
         SourceSpecs libLock = nettyLockfile("lib/gradle.lockfile", ":lib");
         SourceSpecs appLock = nettyLockfile("app/gradle.lockfile", ":app");
         rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
           lockfilesFirst ? new SourceSpecs[]{appLock, libLock, settings, app, lib} :
           new SourceSpecs[]{settings, lib, app, libLock, appLock});
     }
@@ -232,8 +230,6 @@ class DependencyLockingTest implements RewriteTest {
     @Test
     void unrelatedLockedVersionsStay() {
         rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .beforeRecipe(notComparedWithRealGradle("A marker resolves again without its project's lockfile")),
           buildGradle(
             """
               plugins {
@@ -464,7 +460,7 @@ class DependencyLockingTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-common", "4.1.142.Final", null))
             .beforeRecipe(withToolingApi())
-            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
+            .beforeRecipe(notComparedWithRealGradle("A model records what a project or its test fixtures bring in, not both")),
           settingsGradle(directory.isEmpty() ? "include 'app'" : "include 'lib', 'app'"),
           buildGradle(
             """
@@ -587,8 +583,6 @@ class DependencyLockingTest implements RewriteTest {
     @Test
     void coverageReportAggregatedFromOtherProjects() {
         rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
           settingsGradle("include 'lib'"),
           buildGradle(
             """

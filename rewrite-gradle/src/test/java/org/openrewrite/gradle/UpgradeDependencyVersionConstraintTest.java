@@ -28,7 +28,6 @@ import org.openrewrite.test.RewriteTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
-import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 
@@ -167,8 +166,7 @@ class UpgradeDependencyVersionConstraintTest implements RewriteTest {
     @Test
     void constraintInPlatformWithoutRepositories() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre"))
-            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre")),
           settingsGradle(
             """
               include 'platform', 'app'

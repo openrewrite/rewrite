@@ -145,9 +145,18 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     @Override
+    public Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, String lockfile,
+                                                              Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
+        return resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx).configurations;
+    }
+
+    @Override
     public String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile,
                               Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
         Resolved resolved = resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx);
+        if (resolved.failure != null) {
+            throw new IllegalStateException(resolved.failure);
+        }
         String updated = withoutHeader(Objects.requireNonNull(resolved.lockfile));
         // Gradle doesn't write these, but a checkout or a formatter can have changed them
         if (!lockfile.endsWith("\n") && updated.endsWith("\n")) {
@@ -160,9 +169,16 @@ public final class DefaultGradleResolution implements GradleResolution {
         final Map<String, GradleDependencyConfiguration> configurations;
         final @org.jspecify.annotations.Nullable String lockfile;
 
-        Resolved(Map<String, GradleDependencyConfiguration> configurations, @org.jspecify.annotations.Nullable String lockfile) {
+        /**
+         * Why a locked configuration doesn't resolve.
+         */
+        final @org.jspecify.annotations.Nullable String failure;
+
+        Resolved(Map<String, GradleDependencyConfiguration> configurations, @org.jspecify.annotations.Nullable String lockfile,
+                 @org.jspecify.annotations.Nullable String failure) {
             this.configurations = configurations;
             this.lockfile = lockfile;
+            this.failure = failure;
         }
     }
 
@@ -219,7 +235,8 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
             Map<String, String> rejected = new HashMap<>();
             for (GradleProject marker : markers.values()) {
-                configure(projects.get(marker.getPath()), marker, marker == project, projects, rejected);
+                configure(projects.get(marker.getPath()), marker, marker == project,
+                        marker != project || isDependency(project, markers.values()), projects, rejected);
             }
             markConfigured(projects.values());
             Project resolving = projects.get(project.getPath());
@@ -247,19 +264,19 @@ public final class DefaultGradleResolution implements GradleResolution {
                     resolving.getConfigurations()), rejected), project.getNameToConfiguration());
             configurations.values().removeIf(c -> !c.isCanBeResolved());
             if (lockfile == null) {
-                return new Resolved(configurations, null);
+                return new Resolved(configurations, null, null);
             }
             for (String locked : lockedConfigurations(lockfile)) {
                 GradleDependencyConfiguration c = configurations.get(locked);
                 // Gradle resolves a cycle, such as between a project and its own test fixtures
                 if (c != null && c.getExceptionType() != null && !c.getExceptionType().endsWith(".CyclicDependencyException")) {
-                    throw new IllegalStateException(locked + " of " + project.getPath() + " did not resolve: " +
-                                                    causeOfFailure(resolving.getConfigurations().getByName(locked), c));
+                    return new Resolved(configurations, null, locked + " of " + project.getPath() + " did not resolve: " +
+                                                              causeOfFailure(resolving.getConfigurations().getByName(locked), c));
                 }
             }
             ((ProjectInternal) resolving).getServices().get(DependencyLockingProvider.class).buildFinished();
             try {
-                return new Resolved(configurations, new String(Files.readAllBytes(lock), StandardCharsets.UTF_8));
+                return new Resolved(configurations, new String(Files.readAllBytes(lock), StandardCharsets.UTF_8), null);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -537,9 +554,9 @@ public final class DefaultGradleResolution implements GradleResolution {
 
     /**
      * Gives a project the repositories and configurations of its marker. The project being resolved gets its resolvable
-     * configurations; the others, and one that depends on itself, get the configurations other projects consume.
+     * configurations; the others, and one that a project depends on, get the configurations other projects consume.
      */
-    private static void configure(Project p, GradleProject marker, boolean resolving, Map<String, Project> projects,
+    private static void configure(Project p, GradleProject marker, boolean resolving, boolean consumed, Map<String, Project> projects,
                                   Map<String, String> rejected) {
         // The JVM ecosystem's attribute rules, such as which Java versions a consumer accepts
         p.getPluginManager().apply(JvmEcosystemPlugin.class);
@@ -553,7 +570,6 @@ public final class DefaultGradleResolution implements GradleResolution {
             p.setVersion(marker.getVersion());
         }
         repositories(p.getRepositories(), marker.getMavenRepositories());
-        boolean consumed = !resolving || dependsOnItself(marker);
         for (GradleDependencyConfiguration c : marker.getConfigurations()) {
             boolean resolvable = resolving && c.isCanBeResolved();
             boolean consumable = consumed && c.isCanBeConsumed() && !c.isCanBeResolved();
@@ -571,13 +587,16 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
-     * Plugins do this, such as the one that aggregates the coverage of a project with that of others.
+     * A project can depend on itself. Plugins do this, such as the one that aggregates the coverage of a project with
+     * that of others.
      */
-    private static boolean dependsOnItself(GradleProject marker) {
-        for (GradleDependencyConfiguration c : marker.getConfigurations()) {
-            for (Dependency d : requests(c)) {
-                if (marker.getPath().equals(d.getAttributes().get(PROJECT_DEPENDENCY))) {
-                    return true;
+    private static boolean isDependency(GradleProject project, Collection<GradleProject> build) {
+        for (GradleProject marker : build) {
+            for (GradleDependencyConfiguration c : marker.getConfigurations()) {
+                for (Dependency d : requests(c)) {
+                    if (project.getPath().equals(d.getAttributes().get(PROJECT_DEPENDENCY))) {
+                        return true;
+                    }
                 }
             }
         }

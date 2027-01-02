@@ -17,6 +17,7 @@ package org.openrewrite.gradle.marker;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.GradleResolution;
 
 import java.util.ArrayList;
@@ -48,9 +49,12 @@ final class ProjectResolution {
     static ProjectResolution of(GradleProject project, ExecutionContext ctx) {
         // A marker built without a path, as in tests, is the root project
         String path = project.getPath().isEmpty() ? ":" : project.getPath();
+        DependencyPlan plan = DependencyPlan.current(ctx);
+        DependencyPlan.RestOfBuild restOfBuild = plan == null ? null : plan.restOfBuild(project, ctx);
         return new ProjectResolution("project " + path, resolution -> {
             GradleProject requested = project.withPath(path).withNameToConfiguration(requestedSide(project.getNameToConfiguration()));
-            return resolution.resolve(requested, singletonMap(requested.getPath(), requested), ctx);
+            return restOfBuild == null ? resolution.resolve(requested, singletonMap(requested.getPath(), requested), ctx) :
+                    restOfBuild.resolve(requested, resolution, ctx);
         });
     }
 

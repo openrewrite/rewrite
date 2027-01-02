@@ -52,6 +52,14 @@ public interface GradleResolution {
     Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, ExecutionContext ctx);
 
     /**
+     * Resolves a project with its lockfile, updated for some modules as Gradle's {@code --update-locks} does.
+     *
+     * @param ignored The modules that the build doesn't lock, as {@code group:artifact}.
+     */
+    Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, String lockfile,
+                                                       Collection<String> update, Collection<String> ignored, ExecutionContext ctx);
+
+    /**
      * Updates a project's lockfile as Gradle's {@code --update-locks} does.
      *
      * @param build   The project and every project it depends on, by path.

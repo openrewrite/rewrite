@@ -19,6 +19,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.gradle.attributes.ProjectAttribute;
 import org.openrewrite.gradle.marker.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
@@ -58,23 +59,48 @@ class DeclaredProject {
                 spring == null ? null : new SpringManagement(spring.getImportedBoms(), spring.getImportedProperties(), spring.getManagedVersions()));
     }
 
-    Set<String> getProjectDependencies() {
+    static Set<String> projectDependencies(GradleProject project) {
         Set<String> paths = new LinkedHashSet<>();
-        for (DeclaredConfiguration c : configurations) {
-            for (Dependency requested : c.getRequested()) {
-                String path = requested.getAttributes().get(ProjectAttribute.key());
-                if (path != null) {
-                    paths.add(path);
-                }
+        for (GradleDependencyConfiguration c : project.getConfigurations()) {
+            paths.addAll(projectDependencies(c));
+        }
+        return paths;
+    }
+
+    static Set<String> projectDependencies(GradleDependencyConfiguration configuration) {
+        Set<String> paths = new LinkedHashSet<>();
+        for (Dependency requested : configuration.getRequested()) {
+            String path = requested.getAttributes().get(ProjectAttribute.key());
+            if (path != null) {
+                paths.add(path);
             }
         }
         return paths;
     }
 
     /**
+     * Whether projects that depend on this one get the same from it.
+     */
+    boolean offersTheSame(DeclaredProject other) {
+        return declaredModules(offered()).equals(declaredModules(other.offered()));
+    }
+
+    private List<DeclaredConfiguration> offered() {
+        return ListUtils.filter(configurations, c -> c.isCanBeConsumed() && !c.isCanBeResolved());
+    }
+
+    boolean declaresTheSame(DeclaredProject other) {
+        return getDeclaredModules().equals(other.getDeclaredModules()) && getManagedVersions().equals(other.getManagedVersions());
+    }
+
+    /**
      * How each module is declared, by configuration.
      */
     Map<String, Set<List<Object>>> getDeclaredModules() {
+        return declaredModules(configurations);
+    }
+
+    private static Map<String, Set<List<Object>>> declaredModules(Collection<DeclaredConfiguration> configurations) {
         Map<String, Set<List<Object>>> declared = new HashMap<>();
         for (DeclaredConfiguration c : configurations) {
             for (List<Dependency> dependencies : Arrays.asList(c.getRequested(), c.getPluginDeclared())) {
@@ -120,10 +146,8 @@ class DeclaredProject {
             for (GradleDependencyConfiguration extended : c.getExtendsFrom()) {
                 extendsFrom.add(extended.getName());
             }
-            // A copy, as reading the constraints of one that an edit has changed would resolve it
-            GradleDependencyConfiguration copy = c.withDirectResolved(new ArrayList<>(0));
             declared.add(new DeclaredConfiguration(c.getName(), c.isTransitive(), c.isCanBeResolved(), c.isCanBeConsumed(),
-                    c.isCanBeDeclared(), extendsFrom, c.getRequested(), copy.getConstraints(), copy.getAttributes(),
+                    c.isCanBeDeclared(), extendsFrom, c.getRequested(), c.getConstraints(), c.getAttributes(),
                     c.getExclusions(), c.getPluginDeclared()));
         }
         return declared;
