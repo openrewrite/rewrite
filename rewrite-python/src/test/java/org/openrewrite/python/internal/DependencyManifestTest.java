@@ -252,6 +252,20 @@ class DependencyManifestTest {
     }
 
     @Test
+    void setupCfgIsReadAsSetuptoolsReadsIt() {
+        // an indented option line, a dash-separated key, and a value on the line below its key, where
+        // a ';' starts an environment marker rather than another requirement
+        Requirements requirements = ofSetupCfg("""
+          [options]
+            install-requires =
+                colorama; sys_platform == "win32"
+            python_requires = >=3.9
+          """, null);
+        assertThat(requirements.getRoots()).containsExactly("colorama; sys_platform == \"win32\"");
+        assertThat(requirements.getRequiresPython()).containsExactly(">=3.9");
+    }
+
+    @Test
     void envPythonIsTheLowestFrom312ThatTheProjectAllows() {
         assertThat(pythonVersion(emptyList())).isEqualTo("3.12");
         assertThat(pythonVersion(asList(">=3.9", ">=3.13"))).isEqualTo("3.13");
