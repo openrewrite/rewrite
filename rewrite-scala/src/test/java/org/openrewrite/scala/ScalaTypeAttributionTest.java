@@ -832,6 +832,34 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
+    void expressionExpectedAsContextFunctionKeepsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+              class Ctx
+              object O {
+                def run(f: Ctx ?=> String): Int = 1
+                def nested(f: Ctx ?=> Int ?=> String): Int = 1
+                def test(s: String) = {
+                  run(s)
+                  run(s.trim)
+                  nested(s)
+                  val f: Ctx ?=> String = s
+                }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(collect(cu, J.Identifier.class, i -> i.getSimpleName().equals("s")))
+                  .hasSize(5)
+                  .allMatch(s -> TypeUtils.isString(s.getType()));
+                J.MethodInvocation trim = find(cu, J.MethodInvocation.class, m -> m.getSimpleName().equals("trim"));
+                assertThat(TypeUtils.isString(trim.getType())).isTrue();
+            })
+          )
+        );
+    }
+
+    @Test
     void importsAreAttributedWithTheImportedDefinition() {
         rewriteRun(
           scala(
