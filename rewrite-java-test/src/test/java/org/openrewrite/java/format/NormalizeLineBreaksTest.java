@@ -145,4 +145,23 @@ class NormalizeLineBreaksTest implements RewriteTest {
           java(linux)
         );
     }
+
+    @Test
+    void carriageReturnThatKeepsACommentOpen() {
+        rewriteRun(
+          normalizeLineBreaks(false),
+          java(
+            "class Test {\r\n" +
+            "    /* *\r/ int a; */\r\r\n" +
+            "    /* one\r\n" +
+            "     *\r/ int b; */\r\n" +
+            "}",
+            "class Test {\n" +
+            "    /* *\r/ int a; */\n" +
+            "    /* one\n" +
+            "     *\r/ int b; */\n" +
+            "}"
+          )
+        );
+    }
 }
