@@ -161,6 +161,16 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         MaybeDoAfterVisit(new AddUsing<P>(fullyQualifiedTypeName, onlyIfReferenced));
     }
 
+    /// <summary>
+    /// Registers a <see cref="RemoveUsing{P}"/> after-visitor (once per type) that removes the usings
+    /// <paramref name="fullyQualifiedTypeName"/> needed when nothing else in the current source file
+    /// needs them once it has been fully visited, the C# counterpart of Java's <c>maybeRemoveImport</c>.
+    /// </summary>
+    public void MaybeRemoveUsing(string fullyQualifiedTypeName)
+    {
+        MaybeDoAfterVisit(new RemoveUsing<P>(fullyQualifiedTypeName));
+    }
+
     public override Marker VisitMarker(Marker marker, P p)
     {
         if (marker is TrailingComma trailingComma)
