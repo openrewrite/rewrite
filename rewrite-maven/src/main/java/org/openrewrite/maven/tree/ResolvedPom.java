@@ -37,7 +37,7 @@ import static java.util.Collections.*;
 // make sure `dependencyManagement` is serialized before `dependencyManagementSorted`
 @JsonPropertyOrder({"requested", "activeProfiles", "mavenVersion", "properties", "dependencyManagement",
         "dependencyManagementSorted", "initialRepositories", "repositories",
-        "pluginRepositories", "requestedDependencies", "plugins", "pluginManagement", "subprojects"})
+        "pluginRepositories", "requestedDependencies", "plugins", "pluginManagement", "subprojects", "scm"})
 @Getter
 @Builder
 public class ResolvedPom implements Heavyweight {
@@ -75,11 +75,11 @@ public class ResolvedPom implements Heavyweight {
     String mavenVersion;
 
     public ResolvedPom(Pom requested, Iterable<String> activeProfiles) {
-        this(requested, activeProfiles, null, emptyMap(), emptyList(), true, null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList());
+        this(requested, activeProfiles, null, emptyMap(), emptyList(), true, null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null);
     }
 
     @JsonCreator
-    ResolvedPom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion, Map<String, String> properties, List<ResolvedManagedDependency> dependencyManagement, boolean dependencyManagementSorted, @Nullable List<MavenRepository> initialRepositories, List<MavenRepository> repositories, List<MavenRepository> pluginRepositories, List<Dependency> requestedDependencies, List<Plugin> plugins, List<Plugin> pluginManagement, List<String> subprojects) {
+    ResolvedPom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion, Map<String, String> properties, List<ResolvedManagedDependency> dependencyManagement, boolean dependencyManagementSorted, @Nullable List<MavenRepository> initialRepositories, List<MavenRepository> repositories, List<MavenRepository> pluginRepositories, List<Dependency> requestedDependencies, List<Plugin> plugins, List<Plugin> pluginManagement, List<String> subprojects, @Nullable Scm scm) {
         this.requested = requested;
         this.activeProfiles = activeProfiles;
         this.mavenVersion = mavenVersion;
@@ -95,6 +95,7 @@ public class ResolvedPom implements Heavyweight {
         this.plugins = plugins;
         this.pluginManagement = pluginManagement;
         this.subprojects = subprojects;
+        this.scm = scm;
     }
 
     @NonFinal
@@ -139,6 +140,26 @@ public class ResolvedPom implements Heavyweight {
     @Builder.Default
     @Nullable // on older LSTs, this field is not yet present
     List<String> subprojects = emptyList();
+
+    /**
+     * The effective {@code <scm>}. Each of its four values comes from the nearest POM that declares it, starting at
+     * this one and going up the parent chain, with property placeholders resolved against this POM, so that
+     * {@code ${project.artifactId}} in a parent's value is the child's.
+     * <p>
+     * Unlike Maven's own inheritance, the child's artifactId is <em>not</em> appended to a value inherited from a
+     * parent. What is wanted here is the repository an artifact was built from, and a path appended by inheritance
+     * cannot be told apart from one that is part of the repository's address, as on hosts with nested groups.
+     * <p>
+     * {@link Scm#getInheritedFrom()} says whether the address of the repository is this POM's own or an ancestor's,
+     * and which ancestor's. An inherited one can be the repository of the parent rather than of this artifact.
+     * <p>
+     * {@code null} when no POM in the chain declares an {@code <scm>}, and on models serialized before this
+     * field existed.
+     */
+    @With
+    @NonFinal
+    @Nullable
+    Scm scm;
 
     // Annotation present to ensure that serialized data is always sorted
     // TO-BE-REMOVED(2025-11-30): Remove this method and instead do simpler eager sorting in `resolveParentDependenciesRecursively()`.
@@ -202,6 +223,11 @@ public class ResolvedPom implements Heavyweight {
                 .effectivePom(requested, activeProfiles, mavenVersion, downloader, ctx);
 
         if (!getVersion().equals(resolved.getVersion())) {
+            return resolved;
+        }
+
+        // A POM that declares an <scm> and nothing else that is compared below is otherwise taken for unchanged
+        if (!Objects.equals(scm, resolved.getScm())) {
             return resolved;
         }
 
