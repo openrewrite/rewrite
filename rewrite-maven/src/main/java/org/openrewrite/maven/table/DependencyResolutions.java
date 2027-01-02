@@ -21,9 +21,11 @@ import org.openrewrite.Column;
 import org.openrewrite.DataTable;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
+import org.openrewrite.internal.ToBeRemoved;
 
 /// @deprecated Nothing in OpenRewrite uses this.
 @Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 @JsonIgnoreType
 public class DependencyResolutions extends DataTable<DependencyResolutions.Row> {
 

@@ -15,6 +15,7 @@
  */
 package org.openrewrite.xml;
 
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
@@ -22,6 +23,7 @@ import java.util.List;
 
 /// @deprecated Nothing in OpenRewrite uses this.
 @Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 public class ChangeTagContentVisitor<P> extends XmlVisitor<P> {
     private final Xml.Tag scope;
     private final List<Content> content;

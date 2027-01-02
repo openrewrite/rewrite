@@ -17,12 +17,14 @@ package org.openrewrite.kotlin.marker;
 
 import lombok.Value;
 import lombok.With;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Marker;
 
 import java.util.UUID;
 
 @Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused, but check whether stored LSTs still contain it")
 @Value
 @With
 public class AnnotationUseSite implements Marker {

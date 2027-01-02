@@ -16,6 +16,7 @@
 package org.openrewrite.gradle.attributes;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.maven.attributes.Attribute;
 
 /**
@@ -24,6 +25,7 @@ import org.openrewrite.maven.attributes.Attribute;
  * @deprecated Nothing in OpenRewrite uses this.
  */
 @Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 public enum DocsType implements Attribute {
     /**
      * The typical documentation for Java APIs

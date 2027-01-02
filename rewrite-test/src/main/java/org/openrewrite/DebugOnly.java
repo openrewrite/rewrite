@@ -16,6 +16,7 @@
 package org.openrewrite;
 
 import org.junit.jupiter.api.Tag;
+import org.openrewrite.internal.ToBeRemoved;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -29,6 +30,7 @@ import java.lang.annotation.Target;
  * @deprecated Nothing in OpenRewrite uses this.
  */
 @Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 @Tag("debug")
