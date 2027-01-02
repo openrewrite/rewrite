@@ -2361,6 +2361,108 @@ class ChangePackageTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/10648")
+    @Test
+    void keepUnresolvedNestedClassImport() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("org.example.a", "org.example.b", null))
+            .typeValidationOptions(TypeValidation.none()),
+          java(
+            """
+              package org.example.a;
+
+              import org.example.a.Outer.Inner;
+
+              class OuterTest {
+                  Inner inner = Inner.ONE;
+              }
+              """,
+            """
+              package org.example.b;
+
+              import org.example.b.Outer.Inner;
+
+              class OuterTest {
+                  Inner inner = Inner.ONE;
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10648")
+    @Test
+    void keepNestedClassStarImport() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("org.example.a", "org.example.b", null)),
+          java(
+            """
+              package org.example.a;
+
+              public class Outer {
+                  public static class Inner {
+                  }
+              }
+              """,
+            """
+              package org.example.b;
+
+              public class Outer {
+                  public static class Inner {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package org.example.a;
+
+              import org.example.a.Outer.*;
+
+              class OuterTest {
+                  Inner inner;
+              }
+              """,
+            """
+              package org.example.b;
+
+              import org.example.b.Outer.*;
+
+              class OuterTest {
+                  Inner inner;
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10648")
+    @Test
+    void removeUnresolvedTopLevelClassImportFromSamePackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("org.example.a", "org.example.b", null))
+            .typeValidationOptions(TypeValidation.none()),
+          java(
+            """
+              package org.example.a;
+
+              import org.example.a.Other;
+
+              class OtherTest {
+                  Other other;
+              }
+              """,
+            """
+              package org.example.b;
+
+              class OtherTest {
+                  Other other;
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/2537")
     @Test
     void javadocLinkFullyQualifiedReferenceUpdated() {
