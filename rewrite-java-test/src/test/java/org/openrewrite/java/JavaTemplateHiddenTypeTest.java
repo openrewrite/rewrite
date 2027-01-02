@@ -1,0 +1,315 @@
+/*
+ * Copyright 2024 the original author or authors.
+ * <p>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.java;
+
+import org.junit.jupiter.api.Test;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.test.RewriteTest;
+
+import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.test.RewriteTest.toRecipe;
+
+class JavaTemplateHiddenTypeTest implements RewriteTest {
+
+    /** Replaces each call of `old` with the template. */
+    private static org.openrewrite.Recipe replaceOld(String code, String... imports) {
+        return toRecipe(() -> new JavaVisitor<>() {
+            @Override
+            public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                if (!"old".equals(method.getSimpleName())) {
+                    return super.visitMethodInvocation(method, ctx);
+                }
+                for (String i : imports) {
+                    maybeAddImport(i);
+                }
+                return JavaTemplate.builder(code).imports(imports).build()
+                  .apply(getCursor(), method.getCoordinates().replace());
+            }
+        });
+    }
+
+    @Test
+    void inheritedFromClassInSameFile() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("new StringBuilder()")),
+          java(
+            """
+              class Base {
+                  static class StringBuilder {
+                  }
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class A extends Base {
+                  Object o = old();
+              }
+              class B {
+                  Object o = Base.old();
+              }
+              """,
+            """
+              class Base {
+                  static class StringBuilder {
+                  }
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class A extends Base {
+                  Object o = new java.lang.StringBuilder();
+              }
+              class B {
+                  Object o = new StringBuilder();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void memberOfClassItself() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("new StringBuilder()")),
+          java(
+            """
+              class A {
+                  static class StringBuilder {
+                  }
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """,
+            """
+              class A {
+                  static class StringBuilder {
+                  }
+                  Object o = new java.lang.StringBuilder();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fieldHidesTypeBeforeStaticCall() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("String.valueOf(1)")),
+          java(
+            """
+              class A {
+                  static Integer String = 1;
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """,
+            """
+              class A {
+                  static Integer String = 1;
+                  Object o = java.lang.String.valueOf(1);
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    // AddImport still adds an import that nothing needs here
+    @Test
+    void importedTypeInheritedInSameFile() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("Duration.ofMillis(1)", "java.time.Duration")),
+          java(
+            """
+              interface Base {
+                  class Duration {
+                  }
+              }
+              class A implements Base {
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """,
+            """
+              import java.time.Duration;
+
+              interface Base {
+                  class Duration {
+                  }
+              }
+              class A implements Base {
+                  Object o = java.time.Duration.ofMillis(1);
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void privateMemberTypeIsNotInherited() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("new StringBuilder()")),
+          java(
+            """
+              class Base {
+                  private static class StringBuilder {
+                  }
+              }
+              class A extends Base {
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """,
+            """
+              class Base {
+                  private static class StringBuilder {
+                  }
+              }
+              class A extends Base {
+                  Object o = new StringBuilder();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void inheritedByAnonymousClass() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("new StringBuilder()")),
+          java(
+            """
+              class Base {
+                  static class StringBuilder {
+                  }
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class A {
+                  Object o = new Base() {
+                      Object p = old();
+                  };
+              }
+              """,
+            """
+              class Base {
+                  static class StringBuilder {
+                  }
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class A {
+                  Object o = new Base() {
+                      Object p = new java.lang.StringBuilder();
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void inheritedByClassAround() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("new StringBuilder()")),
+          java(
+            """
+              class Base {
+                  static class StringBuilder {
+                  }
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class Middle extends Base {
+              }
+              class A extends Middle {
+                  class Inner {
+                      Object o = old();
+                  }
+              }
+              """,
+            """
+              class Base {
+                  static class StringBuilder {
+                  }
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class Middle extends Base {
+              }
+              class A extends Middle {
+                  class Inner {
+                      Object o = new java.lang.StringBuilder();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nameWithAndWithoutHiding() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("new StringBuilder().append(new StringBuffer()).append(String.class)")),
+          java(
+            """
+              class A {
+                  static class StringBuilder {
+                  }
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """,
+            """
+              class A {
+                  static class StringBuilder {
+                  }
+                  Object o = new java.lang.StringBuilder().append(new StringBuffer()).append(String.class);
+                  static Object old() {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
+}
