@@ -353,6 +353,11 @@ public class RemoveUnusedImports extends Recipe {
                 J.Import withoutComments = (J.Import) new JavaIsoVisitor<Void>() {
                     @Override
                     public Space visitSpace(Space space, Space.Location loc, Void unused) {
+                        if (!space.getComments().isEmpty() && space.getWhitespace().isEmpty() &&
+                                (loc == Space.Location.STATIC_IMPORT || loc == Space.Location.FIELD_ACCESS_PREFIX)) {
+                            // the comment was all that separated a keyword from the next word
+                            return Space.SINGLE_SPACE;
+                        }
                         return space.withComments(Collections.emptyList());
                     }
                 }.visitNonNull(anImport.getElement(), null);
