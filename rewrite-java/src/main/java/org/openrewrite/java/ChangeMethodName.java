@@ -27,6 +27,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
 import javax.lang.model.SourceVersion;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -385,11 +386,135 @@ public class ChangeMethodName extends Recipe {
                 if (methodMatcher.matches(m.getMethodType()) && !m.getReference().getSimpleName().equals(newMethodName)) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
+                        if (isTypedByItsOnlyMethod(m, type)) {
+                            return m;
+                        }
                         type = type.withName(newMethodName);
                     }
                     m = m.withReference(m.getReference().withSimpleName(newMethodName)).withMethodType(type);
                 }
                 return m;
+            }
+
+            /**
+             * A method reference to a name with one method has the types of that method. javac uses them to choose
+             * between the overloads that take the reference, and to infer the type variables of a generic method. Where
+             * the new name has several methods it can do neither, and the code around the reference may not compile.
+             */
+            private boolean isTypedByItsOnlyMethod(J.MemberReference reference, JavaType.Method type) {
+                JavaType.FullyQualified containing = TypeUtils.asFullyQualified(reference.getContaining().getType());
+                if (containing == null || getCursor().firstEnclosing(J.CompilationUnit.class) == null ||
+                    CalledMethod.named(containing, type.getName()).size() != 1 ||
+                    CalledMethod.named(containing, newMethodName).size() < 2) {
+                    return false;
+                }
+                Cursor argument = getCursor();
+                Cursor parent = argument.getParentTreeCursor();
+                while (parent.getValue() instanceof J.Parentheses || parent.getValue() instanceof J.Ternary) {
+                    argument = parent;
+                    parent = argument.getParentTreeCursor();
+                }
+                Object call = parent.getValue();
+                List<Expression> arguments;
+                JavaType.Method called;
+                if (call instanceof J.MethodInvocation) {
+                    arguments = ((J.MethodInvocation) call).getArguments();
+                    called = ((J.MethodInvocation) call).getMethodType();
+                } else if (call instanceof J.NewClass) {
+                    arguments = ((J.NewClass) call).getArguments();
+                    called = ((J.NewClass) call).getMethodType();
+                } else {
+                    return false;
+                }
+                int index = -1;
+                for (int i = 0; i < arguments.size(); i++) {
+                    if (arguments.get(i).isScope(argument.getValue())) {
+                        index = i;
+                    }
+                }
+                if (called == null || index < 0) {
+                    return false;
+                }
+                List<JavaType.Method> functional = new ArrayList<>();
+                for (JavaType.Method candidate : CalledMethod.candidates(called.getDeclaringType(), called.getName(), arguments)) {
+                    List<JavaType> parameterTypes = candidate.getParameterTypes();
+                    if (functionOf(parameterTypes.get(Math.min(index, parameterTypes.size() - 1))) != null) {
+                        functional.add(candidate);
+                    }
+                }
+                if (functional.size() != 1) {
+                    return functional.size() > 1;
+                }
+                JavaType.Method declared = functional.get(0);
+                Object user = parent.getParentTreeCursor().getValue();
+                boolean hasTargetType = !(user instanceof J.MethodInvocation && ((J.MethodInvocation) user).getSelect() == call ||
+                                          user instanceof J.FieldAccess || isVar(parent));
+                return !hasTargetType && index < declared.getParameterTypes().size() &&
+                       takesVariableOf(declared, declared.getParameterTypes().get(index));
+            }
+
+            private boolean isVar(Cursor initializer) {
+                J.VariableDeclarations declarations = initializer.getParentTreeCursor().getValue() instanceof J.VariableDeclarations.NamedVariable ?
+                        initializer.firstEnclosing(J.VariableDeclarations.class) : null;
+                return declarations != null && declarations.getTypeExpression() instanceof J.Identifier &&
+                       "var".equals(((J.Identifier) declarations.getTypeExpression()).getSimpleName());
+            }
+
+            /**
+             * Whether the function that {@code parameter} stands for takes a type variable of {@code method} itself,
+             * as in {@code <T> comparing(Function<T, ?>)}. javac then infers that variable from the reference.
+             */
+            private boolean takesVariableOf(JavaType.Method method, JavaType parameter) {
+                JavaType.Method function = functionOf(parameter);
+                if (function == null || !(parameter instanceof JavaType.Parameterized)) {
+                    return false;
+                }
+                JavaType.Parameterized functionalInterface = (JavaType.Parameterized) parameter;
+                List<JavaType> variables = functionalInterface.getType().getTypeParameters();
+                for (int i = 0; i < variables.size() && i < functionalInterface.getTypeParameters().size(); i++) {
+                    if (variables.get(i) instanceof JavaType.GenericTypeVariable) {
+                        String name = ((JavaType.GenericTypeVariable) variables.get(i)).getName();
+                        JavaType argument = functionalInterface.getTypeParameters().get(i);
+                        if (function.getParameterTypes().stream().anyMatch(taken -> names(taken, name)) &&
+                            method.getDeclaredFormalTypeNames().stream().anyMatch(own -> names(argument, own))) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            private boolean names(JavaType type, String variable) {
+                if (type instanceof JavaType.GenericTypeVariable) {
+                    JavaType.GenericTypeVariable generic = (JavaType.GenericTypeVariable) type;
+                    return variable.equals(generic.getName()) || "?".equals(generic.getName()) &&
+                            generic.getBounds().stream().anyMatch(bound -> names(bound, variable));
+                }
+                return type instanceof JavaType.Parameterized ?
+                        ((JavaType.Parameterized) type).getTypeParameters().stream().anyMatch(t -> names(t, variable)) :
+                        type instanceof JavaType.Array && names(((JavaType.Array) type).getElemType(), variable);
+            }
+
+            /**
+             * The one abstract method of a functional interface.
+             */
+            private JavaType.@Nullable Method functionOf(JavaType type) {
+                JavaType.FullyQualified functionalInterface = TypeUtils.asFullyQualified(type);
+                if (functionalInterface == null || functionalInterface.getKind() != JavaType.FullyQualified.Kind.Interface) {
+                    return null;
+                }
+                JavaType.Method function = null;
+                for (JavaType.Method method : CalledMethod.named(functionalInterface, null)) {
+                    // a default method has both flags
+                    if (method.hasFlags(Flag.Abstract) && !method.hasFlags(Flag.Default) &&
+                        !CalledMethod.isMethodOfObject(method)) {
+                        if (function != null) {
+                            return null;
+                        }
+                        function = method;
+                    }
+                }
+                return function;
             }
 
             /**

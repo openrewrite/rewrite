@@ -1089,6 +1089,73 @@ class ChangeMethodNameTest implements RewriteTest {
     }
 
     @Test
+    void methodReferenceKeepsItsNameWhereAnOverloadedOneWouldNotCompile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(char)", "neu", null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                  public static boolean old(char c) { return true; }
+                  public static boolean neu(char c) { return true; }
+                  public static boolean neu(int i) { return true; }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import java.util.Comparator;
+              import java.util.function.Predicate;
+              import java.util.stream.Stream;
+
+              class Test {
+                  interface OfChar { boolean test(char c); }
+                  interface OfInt { boolean test(int i); }
+                  void overloaded(OfChar f) { }
+                  void overloaded(OfInt f) { }
+                  void single(OfChar f) { }
+                  void single(String s) { }
+
+                  Stream<Boolean> test(Stream<Character> s) {
+                      overloaded(A::old);
+                      single(A::old);
+                      Comparator<Character> c = Comparator.comparing(A::old);
+                      c = Comparator.comparing(A::old).reversed();
+                      Predicate<Character> p = A::old;
+                      return s.sorted(c).filter(A::old).map(A::old).distinct();
+                  }
+              }
+              """,
+            """
+              import a.A;
+              import java.util.Comparator;
+              import java.util.function.Predicate;
+              import java.util.stream.Stream;
+
+              class Test {
+                  interface OfChar { boolean test(char c); }
+                  interface OfInt { boolean test(int i); }
+                  void overloaded(OfChar f) { }
+                  void overloaded(OfInt f) { }
+                  void single(OfChar f) { }
+                  void single(String s) { }
+
+                  Stream<Boolean> test(Stream<Character> s) {
+                      overloaded(A::old);
+                      single(A::neu);
+                      Comparator<Character> c = Comparator.comparing(A::neu);
+                      c = Comparator.comparing(A::old).reversed();
+                      Predicate<Character> p = A::neu;
+                      return s.sorted(c).filter(A::neu).map(A::neu).distinct();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void renamedCallOnARawTypeKeepsItsType() {
         rewriteRun(
           // javac has these calls return a `List`, the erasure of `neu()`'s type, where they keep the type of `old()`

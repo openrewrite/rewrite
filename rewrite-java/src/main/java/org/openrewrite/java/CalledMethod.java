@@ -91,6 +91,26 @@ final class CalledMethod {
     }
 
     /**
+     * @return The methods named {@code name}, or all methods where that is {@code null}, that {@code type} declares
+     * and inherits. A method that another one overrides is not among them.
+     */
+    static List<JavaType.Method> named(JavaType.FullyQualified type, @Nullable String name) {
+        List<JavaType.Method> methods = new ArrayList<>();
+        collect(type, false, name, methods, new HashSet<>());
+        return methods;
+    }
+
+    /**
+     * Whether {@code method} has the name and the number of parameters of a public method of {@code Object}, which an
+     * interface may declare again.
+     */
+    static boolean isMethodOfObject(JavaType.Method method) {
+        int parameters = method.getParameterTypes().size();
+        return parameters == 1 ? "equals".equals(method.getName()) :
+                parameters == 0 && ("hashCode".equals(method.getName()) || "toString".equals(method.getName()));
+    }
+
+    /**
      * @return {@code declared} with the types that a call on a receiver of {@code type} has, such as
      * {@code List<String>} for a {@code List<T>} called on a {@code Box<String>}, or {@code null} when {@code type}
      * has no argument for one of their type variables. A raw type and a wildcard are no argument, and javac infers a
@@ -240,7 +260,7 @@ final class CalledMethod {
         return false;
     }
 
-    private static void collect(JavaType.@Nullable FullyQualified type, boolean supertype, String name,
+    private static void collect(JavaType.@Nullable FullyQualified type, boolean supertype, @Nullable String name,
                                 List<JavaType.Method> candidates, Set<String> visited) {
         if (type == null || !visited.add(type.getFullyQualifiedName())) {
             return;
@@ -248,7 +268,7 @@ final class CalledMethod {
         // a subtype inherits neither a private method nor a static method of an interface
         boolean staticMethods = !supertype || type.getKind() != JavaType.FullyQualified.Kind.Interface;
         for (JavaType.Method method : type.getMethods()) {
-            if (method.getName().equals(name) && (!supertype || !method.hasFlags(Flag.Private)) &&
+            if ((name == null || method.getName().equals(name)) && (!supertype || !method.hasFlags(Flag.Private)) &&
                 (staticMethods || !method.hasFlags(Flag.Static))) {
                 add(method, candidates);
             }
@@ -269,7 +289,8 @@ final class CalledMethod {
         JavaType.FullyQualified type = method.getDeclaringType();
         for (Iterator<JavaType.Method> others = candidates.iterator(); others.hasNext(); ) {
             JavaType.Method candidate = others.next();
-            if (sameTypes(candidate.getParameterTypes(), method.getParameterTypes())) {
+            if (candidate.getName().equals(method.getName()) &&
+                sameTypes(candidate.getParameterTypes(), method.getParameterTypes())) {
                 JavaType.FullyQualified candidateType = candidate.getDeclaringType();
                 if (TypeUtils.isAssignableTo(candidateType.getFullyQualifiedName(), type)) {
                     others.remove();
