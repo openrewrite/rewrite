@@ -24,7 +24,7 @@ import org.openrewrite.marker.Marker;
 import java.util.UUID;
 
 @Deprecated
-@ToBeRemoved(after = "2027-04-02", reason = "Unused, but check whether stored LSTs still contain it")
+@ToBeRemoved(after = "2027-07-02", reason = "Unused, but check whether stored LSTs still contain it")
 @Value
 @With
 public class AnnotationCallSite implements Marker {

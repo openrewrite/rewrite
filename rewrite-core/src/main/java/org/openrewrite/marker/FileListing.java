@@ -26,7 +26,7 @@ import java.util.UUID;
 
 /// @deprecated Nothing in OpenRewrite uses this, but stored LSTs may still contain it.
 @Deprecated
-@ToBeRemoved(after = "2027-04-02", reason = "Unused, but check whether stored LSTs still contain it")
+@ToBeRemoved(after = "2027-07-02", reason = "Unused, but check whether stored LSTs still contain it")
 @Value
 @With
 public class FileListing implements Marker, Heavyweight {
