@@ -246,7 +246,7 @@ class YamlResourceLoaderTest implements RewriteTest {
           "org.company.CustomRecipe",
           0,
           RecipeFailingOnFirstLoad.class.getName(),
-          recipe -> {
+          (recipe, options) -> {
           },
           recipe -> {
           },
@@ -266,7 +266,7 @@ class YamlResourceLoaderTest implements RewriteTest {
           "org.company.CustomRecipe",
           0,
           recipeData,
-          recipe -> {
+          (recipe, options) -> {
           },
           recipe -> {
           },
