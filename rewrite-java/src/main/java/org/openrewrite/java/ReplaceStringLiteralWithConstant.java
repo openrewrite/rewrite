@@ -21,6 +21,7 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
@@ -145,16 +146,69 @@ public class ReplaceStringLiteralWithConstant extends Recipe {
             return constant instanceof J.FieldAccess ? attributed((J.FieldAccess) constant) : constant;
         }
 
+        @Override
+        public J visitInstanceOf(J.InstanceOf instanceOf, ExecutionContext ctx) {
+            J j = super.visitInstanceOf(instanceOf, ctx);
+            if (j != instanceOf && j instanceof J.InstanceOf) {
+                JRightPadded<Expression> expression = ((J.InstanceOf) j).getPadding().getExpression();
+                // The keyword can follow a literal directly, as in "a"instanceof String, but not a name
+                if (expression.getAfter().isEmpty() && endsWithName(expression.getElement())) {
+                    return ((J.InstanceOf) j).getPadding().withExpression(expression.withAfter(Space.SINGLE_SPACE));
+                }
+            }
+            return j;
+        }
+
+        private boolean endsWithName(Expression expression) {
+            String source = expression.print(getCursor());
+            return !source.isEmpty() && Character.isJavaIdentifierPart(source.charAt(source.length() - 1));
+        }
+
         /**
-         * Whether nothing separates the literal from a keyword, as in {@code return"a"}, which a name can't follow.
+         * Whether nothing separates the literal from a keyword, as in {@code return"a"} or {@code return"a"+b},
+         * which a name can't follow.
          */
         private boolean followsKeyword(J.Literal literal) {
-            if (!literal.getPrefix().isEmpty()) {
-                return false;
+            J child = literal;
+            for (Cursor cursor = getCursor().getParentTreeCursor(); child.getPrefix().isEmpty(); cursor = cursor.getParentTreeCursor()) {
+                Object parent = cursor.getValue();
+                if (parent instanceof J.Return || parent instanceof J.Yield || parent instanceof J.If.Else) {
+                    return true;
+                }
+                if (parent instanceof J.Assert) {
+                    return ((J.Assert) parent).getCondition().isScope(child);
+                }
+                if (parent instanceof J.DoWhileLoop) {
+                    return ((J.DoWhileLoop) parent).getBody().isScope(child);
+                }
+                if (parent instanceof J.Case) {
+                    Expression guard = ((J.Case) parent).getGuard();
+                    return guard != null && guard.isScope(child) ||
+                           ((J.Case) parent).getCaseLabels().stream().findFirst().filter(child::isScope).isPresent();
+                }
+                Expression first = firstOperand(parent);
+                if (first == null || !first.isScope(child)) {
+                    return false;
+                }
+                child = (J) parent;
             }
-            Object parent = getCursor().getParentTreeCursor().getValue();
-            return parent instanceof J.Return || parent instanceof J.Yield ||
-                   parent instanceof J.Case && ((J.Case) parent).getCaseLabels().stream().findFirst().filter(literal::isScope).isPresent();
+            return false;
+        }
+
+        private @Nullable Expression firstOperand(Object tree) {
+            if (tree instanceof J.Binary) {
+                return ((J.Binary) tree).getLeft();
+            }
+            if (tree instanceof J.Ternary) {
+                return ((J.Ternary) tree).getCondition();
+            }
+            if (tree instanceof J.InstanceOf) {
+                return ((J.InstanceOf) tree).getExpression();
+            }
+            if (tree instanceof J.MethodInvocation) {
+                return ((J.MethodInvocation) tree).getSelect();
+            }
+            return tree instanceof J.MemberReference ? ((J.MemberReference) tree).getContaining() : null;
         }
 
         /**

@@ -17,6 +17,10 @@ package org.openrewrite.java;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
@@ -490,6 +494,62 @@ class ReplaceStringLiteralWithConstantTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "return\"x\"+s;",
+      "return\"x\".concat(s);",
+      "return\"x\".isEmpty()?s:null;",
+      "assert\"x\".equals(s);return s;",
+      "if(s==null)return s;else\"x\".trim();return s;",
+      "do\"x\".trim();while(s==null);return s;",
+      "return switch(s){case\"x\"+\"y\"->s;default->s;};"
+    })
+    void literalStartsWhatFollowsAKeyword(String body) {
+        constantInBody(body, body.replaceFirst("\"x\"", " K.V"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "boolean b=\"x\"instanceof String;return s;",
+      "boolean b=(Object)\"x\"instanceof String;return s;",
+      "boolean b=s+\"x\"instanceof String;return s;"
+    })
+    void literalRightBeforeInstanceof(String body) {
+        constantInBody(body, body.replaceFirst("\"x\"", "K.V "));
+    }
+
+    @Test
+    @EnabledForJreRange(min = JRE.JAVA_21)
+    void literalStartsAGuard() {
+        constantInBody(
+          "return switch((Object)s){case String t when\"x\".equals(t)->t;default->s;};",
+          "return switch((Object)s){case String t when K.V.equals(t)->t;default->s;};");
+    }
+
+    private void constantInBody(String before, String after) {
+        String test = """
+          package p;
+          class Test {
+              String m(String s) {
+                  %s
+              }
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceStringLiteralWithConstant("x", "p.K.V")),
+          //language=java
+          java(
+            """
+              package p;
+              public class K {
+                  public static final String V = "x";
+              }
+              """
+          ),
+          java(test.formatted(before), test.formatted(after))
         );
     }
 }
