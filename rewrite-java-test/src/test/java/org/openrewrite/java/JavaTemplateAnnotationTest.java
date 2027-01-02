@@ -667,6 +667,42 @@ class JavaTemplateAnnotationTest implements RewriteTest {
     }
 
     @Test
+    void annotateFieldBesideAnnotationTypeWithoutSpaceBeforeIt() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+                  J.VariableDeclarations mv = super.visitVariableDeclarations(multiVariable, ctx);
+                  if (mv.getLeadingAnnotations().isEmpty()) {
+                      return JavaTemplate.apply("@Deprecated", updateCursor(mv),
+                        mv.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+                  }
+                  return mv;
+              }
+          })),
+          java(
+            """
+              class Test {
+                  static@interface Nested {
+                  }
+
+                  int field;
+              }
+              """,
+            """
+              class Test {
+                  static@interface Nested {
+                  }
+
+                  @Deprecated
+                  int field;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void annotateMethodInAnonymousClassAsFieldInitializerArgument() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
