@@ -16,8 +16,11 @@
 package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.scala.Assertions.scala;
 
 class UnaryTest implements RewriteTest {
@@ -33,6 +36,29 @@ class UnaryTest implements RewriteTest {
     void unaryMinus() {
         rewriteRun(
           scala("-5")
+        );
+    }
+
+    @Test
+    void spaceBetweenMinusAndNumber() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              val a = - 1
+              val b = - /* 2 */ 1e18.toLong + 1
+              def c(x: Long) = x match { case - 1L => - 0xFF }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                J.VariableDeclarations a = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
+                assertThat(a.getVariables().get(0).getInitializer()).isInstanceOfSatisfying(J.Unary.class, minus -> {
+                    assertThat(minus.getOperator()).isEqualTo(J.Unary.Type.Negative);
+                    assertThat(minus.getType()).isEqualTo(JavaType.Primitive.Int);
+                    assertThat(((J.Literal) minus.getExpression()).getValue()).isEqualTo(1);
+                });
+            })
+          )
         );
     }
 

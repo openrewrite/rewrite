@@ -419,10 +419,19 @@ class ScalaTreeVisitor(
     if (sb == null) s else sb.toString
   }
 
-  private def visitNumber(num: untpd.Number): J.Literal = {
+  private def visitNumber(num: untpd.Number): Expression = {
     val prefix = extractPrefix(num.span)
+    val start = cursor
     val rawSource = extractSource(num.span)
+    val digits = if (rawSource.startsWith("-")) indexOfNextNonWhitespace(start + 1) else start
+    if (digits > start + 1) {
+      // A literal has no place for the space in `- 1`.
+      val number = numberLiteral(ScalaSpace.format(source, start + 1, digits), rawSource.substring(digits - start))
+      new J.Unary(Tree.randomId(), prefix, Markers.EMPTY, JLeftPadded.build(J.Unary.Type.Negative), number, number.getType)
+    } else numberLiteral(prefix, rawSource)
+  }
 
+  private def numberLiteral(prefix: Space, rawSource: String): J.Literal = {
     // The compiler span may include trailing non-numeric characters (e.g., closing parens).
     // Strip them so we can parse the number correctly.
     val valueSource = rawSource.replaceAll("[^0-9a-fA-FxXlLfFdDeE._+-]", "")
