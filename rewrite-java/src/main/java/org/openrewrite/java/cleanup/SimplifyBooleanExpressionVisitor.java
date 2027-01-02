@@ -22,6 +22,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.ParenthesizeVisitor;
+import org.openrewrite.java.UnwrapParentheses;
 import org.openrewrite.java.search.SemanticallyEqual;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
@@ -31,6 +32,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static java.util.Collections.emptyList;
 
 public class SimplifyBooleanExpressionVisitor extends JavaVisitor<ExecutionContext> {
+    @Override
+    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        J j = super.visit(tree, ctx);
+        if (j != null && j != tree && tree instanceof Expression && j.getPrefix().isEmpty() &&
+            UnwrapParentheses.joinsPrecedingToken((J) tree, j, getCursor()) && startsWithWord(j)) {
+            // `return!(!a)` has no space that would keep `return` and `a` apart
+            return j.withPrefix(Space.SINGLE_SPACE);
+        }
+        return j;
+    }
+
+    private boolean startsWithWord(J j) {
+        String source = j.print(getCursor());
+        return !source.isEmpty() && Character.isJavaIdentifierPart(source.charAt(0));
+    }
+
     @Override
     public J visitAssert(J.Assert assertion, ExecutionContext ctx) {
         SourceFile source = getCursor().firstEnclosing(SourceFile.class);
