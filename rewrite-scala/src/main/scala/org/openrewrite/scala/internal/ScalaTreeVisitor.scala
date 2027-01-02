@@ -6257,31 +6257,19 @@ class ScalaTreeVisitor(
       case _ => throw unmappedException(at)
     }
 
-    // Find bracket positions in absolute source coordinates, skipping comments.
+    // Find bracket positions in absolute source coordinates, skipping comments. The type itself can
+    // contain brackets, as in `Outer[Int]#Inner[String]`.
     val atStart = Math.max(0, at.span.start - offsetAdjustment)
     val atEndAbs = Math.min(source.length, Math.max(atStart, at.span.end - offsetAdjustment))
-    val openBracketAbs = positionOfNext("[", atStart)
+    val typeEnd = cursor
+    val openBracketAbs = positionOfNext("[", typeEnd)
     // The applied type's closing `]` sits right at `at.span.end - 1`.
     val closeBracketAbs = if (atEndAbs > atStart && atEndAbs <= source.length && source.charAt(atEndAbs - 1) == ']') atEndAbs - 1 else -1
 
     if (openBracketAbs < 0 || closeBracketAbs < 0 || openBracketAbs >= atEndAbs) {
       throw unmappedException(at)
     }
-    val openBracketIdx = openBracketAbs - atStart
-    val closeBracketIdx = closeBracketAbs - atStart
-
-    // Extract space before opening bracket
-    val baseTypeEnd = clazz match {
-      case id: J.Identifier => id.getSimpleName.length
-      case _ => openBracketIdx
-    }
-
-    val srcSlice = source.substring(atStart, atEndAbs)
-    val beforeOpenBracket = if (baseTypeEnd < openBracketIdx) {
-      Space.format(srcSlice, baseTypeEnd, openBracketIdx)
-    } else {
-      Space.EMPTY
-    }
+    val beforeOpenBracket = ScalaSpace.format(source, typeEnd, openBracketAbs)
 
     // Process type arguments
     val typeArgs = new util.ArrayList[JRightPadded[Expression]]()
@@ -10324,8 +10312,10 @@ class ScalaTreeVisitor(
                                     baseNameStart: Int, prefix: Space): J.ParameterizedType = {
     val varianceLen = if (baseNameStart < source.length &&
       (source.charAt(baseNameStart) == '+' || source.charAt(baseNameStart) == '-')) 1 else 0
-    val nameLen = td.name.toString.length + varianceLen
-    val bracketPos = baseNameStart + nameLen
+    // The compiler names a wildcard `_$1`.
+    val isWildcard = td.name.toString.startsWith("_$") && !source.startsWith("_$", baseNameStart + varianceLen)
+    val nameLen = if (isWildcard) 1 else td.name.toString.length
+    val bracketPos = baseNameStart + varianceLen + nameLen
     val clazzName = source.substring(baseNameStart, Math.min(source.length, bracketPos))
     val clazz: NameTree = ident(clazzName, Space.EMPTY)
 
