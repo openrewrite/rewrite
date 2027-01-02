@@ -3221,4 +3221,22 @@ class TabsAndIndentsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void textBlockWithBareCarriageReturnIsLeftAlone() {
+        rewriteRun(
+          java(
+            "class Test {\n" +
+            "  String s = \"\"\"\n" +
+            "    a\r    b\n" +
+            "    \"\"\";\n" +
+            "}",
+            "class Test {\n" +
+            "    String s = \"\"\"\n" +
+            "    a\r    b\n" +
+            "    \"\"\";\n" +
+            "}"
+          )
+        );
+    }
 }

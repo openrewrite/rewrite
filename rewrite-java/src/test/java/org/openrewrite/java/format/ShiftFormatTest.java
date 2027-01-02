@@ -122,6 +122,30 @@ class ShiftFormatTest implements RewriteTest {
         }
 
         @Test
+        void bareCarriageReturnEndsALineToo() {
+            rewriteRun(
+              spec -> shiftMethods(spec, 1),
+              java(
+                "class Test {\n" +
+                "    String s() {\n" +
+                "        return \"\"\"\n" +
+                "            a\r            b\n" +
+                "            \"\"\";\n" +
+                "    }\n" +
+                "}",
+                "class Test {\n" +
+                "        String s() {\n" +
+                "            return \"\"\"\n" +
+                "            a\r            b\n" +
+                "            \"\"\";\n" +
+                "        }\n" +
+                "}",
+                keepsTextBlockValues()
+              )
+            );
+        }
+
+        @Test
         void closingDelimiterOnLastContentLine() {
             rewriteRun(
               spec -> shiftMethods(spec, 2),
