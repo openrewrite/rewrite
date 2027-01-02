@@ -26,7 +26,11 @@ import org.openrewrite.java.tree.TextComment;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import java.lang.reflect.Method;
+import java.nio.charset.Charset;
+
 import static java.util.Comparator.comparing;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -231,5 +235,85 @@ class UnicodeEscapesPrintTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void renameToTheNeighborOfACharacterOfTwoEscapes() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.none()).recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.Identifier visitIdentifier(J.Identifier name, ExecutionContext ctx) {
+                  return "\uD835\uDC00".equals(name.getSimpleName()) ? name.withSimpleName("\uD835\uDC01") : name;
+              }
+          })),
+          java(
+            """
+              class A {
+                  int \\uD835\\uDC00 = 1;
+              }
+              """,
+            """
+              class A {
+                  int \uD835\uDC01 = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeBesideACharacterOfTwoUnits() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
+                  return block.withStatements(ListUtils.mapFirst(block.getStatements(), s -> block.getStatements().size() == 1 ? s : null));
+              }
+          })),
+          java(
+            """
+              class A \\u007b int \\uD835\\uDC00 = 1; int \uD835\uDC01 = 2; }
+              """,
+            """
+              class A \\u007b int \uD835\uDC01 = 2; }
+              """
+          )
+        );
+    }
+
+    @Test
+    void importOfANameThatTheEncodingDoesNotHave() {
+        rewriteRun(
+          spec -> spec.recipe(new ShortenFullyQualifiedTypeReferences())
+            .parser(JavaParser.fromJavaVersion().dependsOn("package a; public class \u4e2d { }")),
+          java(
+            """
+              package b;
+
+              class B {
+                  /* \u00e9 */ a.\\u4e2d x;
+              }
+              """,
+            """
+              package b;
+
+              import a.\\u4e2d;
+
+              class B {
+                  /* \u00e9 */ \\u4e2d x;
+              }
+              """,
+            spec -> spec.mapBeforeRecipe(cu -> (J.CompilationUnit) cu.withCharset(Charset.forName("windows-1252")))
+          )
+        );
+    }
+
+    /**
+     * A printer that was compiled before such a bridge method came would call itself through it without end.
+     */
+    @Test
+    void noBridgeForMethodsOfTreeVisitor() {
+        assertThat(JavaPrinter.class.getDeclaredMethods()).filteredOn(Method::isBridge).extracting(Method::getName)
+          .doesNotContain("visit", "visitMarkers", "preVisit", "postVisit");
     }
 }
