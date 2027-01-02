@@ -16,8 +16,12 @@
 package org.openrewrite.groovy.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.groovy.GroovyIsoVisitor;
+import org.openrewrite.java.format.RemoveTrailingWhitespace;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.groovy.Assertions.groovy;
 
 @SuppressWarnings({"GroovyIfStatementWithIdenticalBranches", "GroovyConstantIfStatement", "GrUnnecessarySemicolon", "GroovyUnusedIncOrDec", "GroovyEmptyStatementBody"})
@@ -78,6 +82,43 @@ class IfTest implements RewriteTest {
               else{
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void emptyBody() {
+        rewriteRun(
+          groovy(
+            """
+              int n = 0
+              if (n == 0);
+              n++
+              if (n == 1) ;
+              else n++
+              if (n == 2) n++; else ;
+              if (n == 3) ; else ;
+              if (n == 4);;
+              elseIf()
+              """,
+            spec -> spec.afterRecipe(cu -> new GroovyIsoVisitor<Integer>() {
+                @Override
+                public J.If visitIf(J.If iff, Integer p) {
+                    assertThat(iff.getThenPart()).isNotNull();
+                    return super.visitIf(iff, p);
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void removeTrailingWhitespaceKeepsEmptyBody() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveTrailingWhitespace()),
+          groovy(
+            "if (n());  \n\ng()\n",
+            "if (n());\n\ng()\n"
           )
         );
     }
