@@ -75,6 +75,11 @@ public class NoStaticImport extends Recipe {
                     }
 
                     JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+                    // In other languages a method can be static only in the class file, such as a top-level function of Kotlin
+                    JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
+                    if (!(cu instanceof J.CompilationUnit) && !isImported(receiverType, method.getSimpleName(), cu)) {
+                        return m;
+                    }
                     // A public subclass can offer the methods of a type that this file can't name
                     if (!receiverType.getPackageName().isEmpty() && !UseStaticImport.isImportable(receiverType, getCursor())) {
                         return m;
@@ -152,6 +157,12 @@ public class NoStaticImport extends Recipe {
                         return super.visitMethodInvocation(method, found);
                     }
                 }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
+            }
+
+            private boolean isImported(JavaType.FullyQualified type, String name, JavaSourceFile cu) {
+                return cu.getImports().stream().anyMatch(i ->
+                        TypeUtils.fullyQualifiedNamesAreEqual(type.getFullyQualifiedName(), i.getTypeName()) &&
+                        (name.equals(i.getQualid().getSimpleName()) || "*".equals(i.getQualid().getSimpleName())));
             }
 
             /**
