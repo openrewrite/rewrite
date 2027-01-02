@@ -196,14 +196,24 @@ public class RenameVariable<P> extends JavaIsoVisitor<P> {
         }
 
         /**
-         * FieldAccess targets the variable if its target type equals variable.Name.FieldType.Owner.
+         * FieldAccess targets the variable if its target type equals variable.Name.FieldType.Owner. A field declared as
+         * a parameter of the primary constructor is owned by that constructor, and so by the class it constructs. What
+         * is selected from a subclass can be a field the subclass inherits, whose own attribution names its class.
          */
         private boolean fieldAccessTargetsVariable(J.FieldAccess fieldAccess) {
             if (renameVariable.getName().getFieldType() != null &&
                     fieldAccess.getTarget().getType() != null) {
                 JavaType targetType = resolveType(fieldAccess.getTarget().getType());
                 JavaType.Variable variableNameFieldType = renameVariable.getName().getFieldType();
-                return TypeUtils.isOfType(resolveType(variableNameFieldType.getOwner()), targetType);
+                JavaType owner = variableNameFieldType.getOwner();
+                if (field && owner instanceof JavaType.Method) {
+                    owner = ((JavaType.Method) owner).getDeclaringType();
+                    JavaType.Variable selected = fieldAccess.getName().getFieldType();
+                    if (selected != null && selected.getOwner() instanceof JavaType.FullyQualified) {
+                        targetType = resolveType(selected.getOwner());
+                    }
+                }
+                return TypeUtils.isOfType(resolveType(owner), targetType);
             }
             return false;
         }
