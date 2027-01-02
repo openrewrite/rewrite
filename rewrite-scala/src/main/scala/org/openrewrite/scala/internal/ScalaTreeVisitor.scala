@@ -5476,7 +5476,6 @@ class ScalaTreeVisitor(
    * The parameters of every term clause of a class's or given's constructor, in order, ending before `end`. The
    * first parameter of a later clause carries a [[ParameterClause]]. A given's conditions, before `conditionsEnd`
    * where what it implements starts, may be separated by `=>`, and one written as a bare type has no parentheses.
-   * A constructor with annotations or a modifier is a single [[J.MethodDeclaration]] that holds the parameters.
    */
   private def templatePrimaryConstructor(template: Trees.Template[?], end: Int, conditionsEnd: Int = -1): JContainer[Statement] = {
     // Dotty drops a given's empty `()` condition, so only non-empty clauses are matched against the source.
@@ -5602,21 +5601,8 @@ class ScalaTreeVisitor(
       }
     }
 
-    val annotations = new util.ArrayList[J.Annotation]()
-    if (template != null) template.constr.mods.annotations.foreach { annotation =>
-      visitTree(annotation) match {
-        case a: J.Annotation => annotations.add(a)
-        case _ => throw unmappedException(annotation)
-      }
-    }
-    val prefix = hoistAnnotationPrefix(annotations)
-    val modifier = accessModifier(end)
-
-    def withoutParentheses[T](elements: util.List[JRightPadded[T]]): JContainer[T] =
-      JContainer.build(Space.EMPTY, elements, Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
-
     val first = indexOfNextNonWhitespace(cursor)
-    val container = if (first < limit && source.charAt(first) == '(') {
+    if (first < limit && source.charAt(first) == '(') {
       val before = ScalaSpace.format(source, cursor, first)
       cursor = first + 1
       parenthesizedClause(nextClause(first), null)
@@ -5627,45 +5613,7 @@ class ScalaTreeVisitor(
         bareClause(null)
         laterClauses()
       }
-      withoutParentheses(parameters)
-    }
-    if (annotations.isEmpty && modifier.isEmpty) return container
-
-    val methodType = methodTypeAt(template.constr)
-    val constructor = new J.MethodDeclaration(
-      Tree.randomId(),
-      // As for any declaration, the space ahead of the first annotation or modifier is the constructor's own prefix
-      if (annotations.isEmpty) modifier.get.getPrefix else prefix,
-      Markers.EMPTY,
-      annotations,
-      modifier.map(m => if (annotations.isEmpty) m.withPrefix(Space.EMPTY) else m).toList.asJava,
-      null,
-      null,
-      new J.MethodDeclaration.IdentifierWithAnnotations(
-        typedMethodName(ident("<constructor>"), methodType), Collections.emptyList()),
-      container,
-      Collections.emptyList(),
-      null,
-      null,
-      null,
-      methodType
-    )
-    withoutParentheses(Collections.singletonList(JRightPadded.build[Statement](constructor)))
-  }
-
-  /** The `private` or `protected` at the cursor, with its `[scope]`, if there is one before `end`. */
-  private def accessModifier(end: Int): Option[J.Modifier] = {
-    val start = indexOfNextNonWhitespace(cursor)
-    // The type a given implements may have a name that starts with a keyword, as in `given privateOrd with {}`
-    def isKeyword(keyword: String): Boolean = source.startsWith(keyword, start) &&
-      (start + keyword.length >= source.length || !Character.isUnicodeIdentifierPart(source.charAt(start + keyword.length)))
-    List("private", "protected").find(keyword => start < end && isKeyword(keyword)).map { keyword =>
-      val keywordEnd = start + keyword.length
-      val scopeStart = indexOfNextNonWhitespace(keywordEnd)
-      val modifierEnd = if (source.startsWith("[", scopeStart)) positionOfNext("]", scopeStart) + 1 else keywordEnd
-      val (modifiers, consumed) = parseModifierKeywords(source.substring(cursor, modifierEnd), definitionModifierKeywords)
-      cursor += consumed
-      modifiers.get(0)
+      JContainer.build(Space.EMPTY, parameters, Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
     }
   }
 
@@ -9826,31 +9774,31 @@ class ScalaTreeVisitor(
    * position of the next significant character. Returns `source.length` if no
    * such character exists.
    */
-  private def indexOfNextNonWhitespace(startFrom: Int = cursor, text: String = source): Int = {
+  private def indexOfNextNonWhitespace(startFrom: Int = cursor): Int = {
     var i = startFrom
-    while (i < text.length) {
-      val c = text.charAt(i)
+    while (i < source.length) {
+      val c = source.charAt(i)
       if (Character.isWhitespace(c)) {
         i += 1
-      } else if (c == '/' && i + 1 < text.length && text.charAt(i + 1) == '*') {
+      } else if (c == '/' && i + 1 < source.length && source.charAt(i + 1) == '*') {
         // Scala block comments nest, so the first `*/` may close only an inner one
         var depth = 1
         i += 2
         while (depth > 0) {
-          if (i + 1 >= text.length) return text.length
-          if (text.charAt(i) == '/' && text.charAt(i + 1) == '*') {
+          if (i + 1 >= source.length) return source.length
+          if (source.charAt(i) == '/' && source.charAt(i + 1) == '*') {
             depth += 1
             i += 2
-          } else if (text.charAt(i) == '*' && text.charAt(i + 1) == '/') {
+          } else if (source.charAt(i) == '*' && source.charAt(i + 1) == '/') {
             depth -= 1
             i += 2
           } else {
             i += 1
           }
         }
-      } else if (c == '/' && i + 1 < text.length && text.charAt(i + 1) == '/') {
-        val nl = text.indexOf('\n', i + 2)
-        if (nl < 0) return text.length
+      } else if (c == '/' && i + 1 < source.length && source.charAt(i + 1) == '/') {
+        val nl = source.indexOf('\n', i + 2)
+        if (nl < 0) return source.length
         i = nl + 1
       } else {
         return i
@@ -9904,12 +9852,12 @@ class ScalaTreeVisitor(
       var fullKw = kw
       var kwLen = kw.length
       if ((kw == "private" || kw == "protected") && pos + kwLen < text.length) {
-        val open = indexOfNextNonWhitespace(pos + kwLen, text)
-        if (text.startsWith("[", open)) {
-          val close = positionOfNextIn(text, "]", open)
+        val afterKw = text.substring(pos + kwLen)
+        if (afterKw.startsWith("[")) {
+          val close = positionOfNextIn(afterKw, "]", 0)
           if (close >= 0) {
-            fullKw = text.substring(pos, close + 1)
-            kwLen = fullKw.length
+            fullKw = kw + afterKw.substring(0, close + 1)
+            kwLen = kw.length + close + 1
           }
         }
       }

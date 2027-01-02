@@ -527,17 +527,6 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     @Override
     public J visitMethodDeclaration(J.MethodDeclaration method, PrintOutputCapture<P> p) {
-        // A recipe that renames the class can rename its constructors too, but the class still holds this one.
-        // The name identifies a constructor that is printed on its own.
-        if (getCursor().getParentTreeCursor().getValue() instanceof J.ClassDeclaration ||
-            "<constructor>".equals(method.getSimpleName())) {
-            beforeSyntax(method, Space.Location.METHOD_DECLARATION_PREFIX, p);
-            visit(method.getLeadingAnnotations(), p);
-            visit(method.getModifiers(), p);
-            visitPrimaryConstructor(method.getPadding().getParameters(), p);
-            afterSyntax(method, p);
-            return method;
-        }
         beforeSyntax(method, Space.Location.METHOD_DECLARATION_PREFIX, p);
         visit(method.getLeadingAnnotations(), p);
         boolean defAlreadyPrinted = false;
