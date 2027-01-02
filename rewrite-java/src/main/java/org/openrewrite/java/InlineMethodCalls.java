@@ -609,7 +609,8 @@ public class InlineMethodCalls extends Recipe {
             }
 
             /// The original call evaluates its select and each argument once, also where the body uses a parameter
-            /// several times or not at all. Only one without side effects can be repeated or left out.
+            /// several times or not at all. Only one without side effects can be repeated, and one that is left out also
+            /// must not throw.
             private boolean evaluatesOnce(String templateString, MethodCall original, JavaType.Method methodType,
                                           List<Expression> arguments, int spreadVarargs) {
                 if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null &&
@@ -622,7 +623,9 @@ public class InlineMethodCalls extends Recipe {
                 for (int i = 0; i < arguments.size(); i++) {
                     String name = i < spreadFrom ? names.get(i) :
                             varargsPlaceholder(names.get(spreadFrom), i - spreadFrom);
-                    if (hasSideEffects(arguments.get(i)) && countPlaceholders(templateString, name) != 1) {
+                    int uses = countPlaceholders(templateString, name);
+                    if (uses != 1 && hasSideEffects(arguments.get(i)) ||
+                            uses == 0 && mayThrow(arguments.get(i), parameterType(methodType, i, spreadVarargs >= 0))) {
                         return false;
                     }
                 }
@@ -702,6 +705,145 @@ public class InlineMethodCalls extends Recipe {
                         return tree;
                     }
                 }.reduce(expression, new AtomicBoolean()).get();
+            }
+
+            private @Nullable JavaType parameterType(JavaType.Method methodType, int argument, boolean spread) {
+                List<JavaType> types = methodType.getParameterTypes();
+                if (argument < types.size() - 1 || !spread) {
+                    return types.get(argument);
+                }
+                JavaType last = types.get(types.size() - 1);
+                return last instanceof JavaType.Array ? ((JavaType.Array) last).getElemType() : last;
+            }
+
+            /// Whether evaluating the expression, as a value of the target type, may end with an exception. Only
+            /// expressions that are known not to throw are ruled out.
+            private boolean mayThrow(@Nullable Expression expression, @Nullable JavaType target) {
+                if (expression == null || isPrimitive(target) && !isPrimitive(expression.getType())) {
+                    return true; // unboxing null throws
+                }
+                if (expression instanceof J.Literal || expression instanceof J.Identifier ||
+                        expression instanceof J.Lambda) {
+                    return false;
+                }
+                if (expression instanceof J.Parentheses) {
+                    J tree = ((J.Parentheses<?>) expression).getTree();
+                    return !(tree instanceof Expression) || mayThrow((Expression) tree, target);
+                }
+                if (expression instanceof J.FieldAccess) {
+                    J.FieldAccess field = (J.FieldAccess) expression;
+                    JavaType.Variable variable = field.getName().getFieldType();
+                    return !"class".equals(field.getSimpleName()) &&
+                            isValue(field.getTarget()) && !isThis(field.getTarget()) &&
+                            (variable == null || !variable.hasFlags(Flag.Static) || mayThrow(field.getTarget(), null));
+                }
+                if (expression instanceof J.MemberReference) {
+                    Expression containing = ((J.MemberReference) expression).getContaining();
+                    return isValue(containing) && !isThis(containing);
+                }
+                if (expression instanceof J.NewArray) {
+                    J.NewArray array = (J.NewArray) expression;
+                    JavaType element = array.getType() instanceof JavaType.Array ?
+                            ((JavaType.Array) array.getType()).getElemType() : null;
+                    return element == null ||
+                            array.getDimensions().stream().anyMatch(d -> !isNonNegativeLiteral(d.getIndex())) ||
+                            array.getInitializer() != null &&
+                                    array.getInitializer().stream().anyMatch(e -> mayThrow(e, element));
+                }
+                if (expression instanceof J.TypeCast) {
+                    Expression value = ((J.TypeCast) expression).getExpression();
+                    JavaType type = expression.getType();
+                    return !J.Literal.isLiteralValue(value, null) &&
+                            !(isPrimitive(type) && isPrimitive(value.getType())) &&
+                            !TypeUtils.isAssignableTo(type, value.getType()) ||
+                            mayThrow(value, type);
+                }
+                if (expression instanceof J.InstanceOf) {
+                    return mayThrow(((J.InstanceOf) expression).getExpression(), null);
+                }
+                if (expression instanceof J.Unary) {
+                    return mayThrow(((J.Unary) expression).getExpression(), expression.getType());
+                }
+                if (expression instanceof J.Binary) {
+                    return mayThrow((J.Binary) expression);
+                }
+                if (expression instanceof J.Ternary) {
+                    J.Ternary ternary = (J.Ternary) expression;
+                    return mayThrow(ternary.getCondition(), JavaType.Primitive.Boolean) ||
+                            mayThrow(ternary.getTruePart(), ternary.getType()) ||
+                            mayThrow(ternary.getFalsePart(), ternary.getType());
+                }
+                return true;
+            }
+
+            private boolean mayThrow(J.Binary binary) {
+                Expression left = binary.getLeft();
+                Expression right = binary.getRight();
+                if (mayThrow(left, null) || mayThrow(right, null)) {
+                    return true;
+                }
+                boolean primitive = isPrimitive(left.getType()) && isPrimitive(right.getType());
+                switch (binary.getOperator()) {
+                    case Division:
+                    case Modulo:
+                        return !primitive || !isFloatingPoint(binary.getType()) && !isNonZeroLiteral(right);
+                    case Equal:
+                    case NotEqual:
+                        return isPrimitive(left.getType()) != isPrimitive(right.getType());
+                    case Addition:
+                        // Concatenation calls `toString()` of an object
+                        return !primitive && !(TypeUtils.isString(binary.getType()) &&
+                                isStringOrPrimitive(left.getType()) && isStringOrPrimitive(right.getType()));
+                    default:
+                        return !primitive;
+                }
+            }
+
+            private boolean isPrimitive(@Nullable JavaType type) {
+                return type instanceof JavaType.Primitive && type != JavaType.Primitive.String &&
+                        type != JavaType.Primitive.Null && type != JavaType.Primitive.None;
+            }
+
+            /// Whether concatenation turns a value of the type into a string without calling code of the program.
+            private boolean isStringOrPrimitive(@Nullable JavaType type) {
+                return type instanceof JavaType.Primitive || TypeUtils.isString(type) ||
+                        type instanceof JavaType.FullyQualified &&
+                                JavaType.Primitive.fromClassName(((JavaType.FullyQualified) type).getFullyQualifiedName()) != null;
+            }
+
+            private boolean isFloatingPoint(@Nullable JavaType type) {
+                return type == JavaType.Primitive.Double || type == JavaType.Primitive.Float;
+            }
+
+            private boolean isNonZeroLiteral(Expression expression) {
+                Object value = expression instanceof J.Literal ? ((J.Literal) expression).getValue() : null;
+                return value instanceof Number && ((Number) value).longValue() != 0;
+            }
+
+            private boolean isNonNegativeLiteral(Expression expression) {
+                Object value = expression instanceof J.Literal ? ((J.Literal) expression).getValue() : null;
+                return value instanceof Number && ((Number) value).longValue() >= 0 || expression instanceof J.Empty;
+            }
+
+            private boolean isThis(Expression expression) {
+                if (expression instanceof J.FieldAccess) {
+                    return isThis(((J.FieldAccess) expression).getName());
+                }
+                return expression instanceof J.Identifier &&
+                        ("this".equals(((J.Identifier) expression).getSimpleName()) ||
+                                "super".equals(((J.Identifier) expression).getSimpleName()));
+            }
+
+            /// Whether the expression is a value, and not the name of a type or a package.
+            private boolean isValue(Expression expression) {
+                if (expression instanceof J.Identifier) {
+                    return isThis(expression) || ((J.Identifier) expression).getFieldType() != null;
+                }
+                if (expression instanceof J.FieldAccess) {
+                    return isThis(expression) || ((J.FieldAccess) expression).getName().getFieldType() != null;
+                }
+                return !(expression instanceof J.ParameterizedType || expression instanceof J.Primitive ||
+                        expression instanceof J.ArrayType);
             }
 
             private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
