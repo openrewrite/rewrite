@@ -36,6 +36,7 @@ import org.openrewrite.scala.marker.AmpersandIntersection;
 import org.openrewrite.scala.marker.AsInstanceOfPrefix;
 import org.openrewrite.scala.marker.BlockArgument;
 import org.openrewrite.scala.marker.ChainedPackage;
+import org.openrewrite.scala.marker.CommaSeparatedParents;
 import org.openrewrite.scala.marker.DottedMatch;
 import org.openrewrite.scala.marker.Given;
 import org.openrewrite.scala.marker.GivenConditionArrow;
@@ -49,6 +50,7 @@ import org.openrewrite.scala.marker.ParameterClause;
 import org.openrewrite.scala.marker.SObject;
 import org.openrewrite.scala.marker.Semicolon;
 import org.openrewrite.scala.marker.TrailingComma;
+import org.openrewrite.scala.marker.UsingArguments;
 import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.scala.marker.TypeProjection;
 import org.openrewrite.scala.marker.ScalaForLoop;
@@ -89,6 +91,16 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
                 p.append(closeBracket);
             }
+        } else if (container != null && container.getMarkers().findFirst(UsingArguments.class).isPresent() &&
+                   !container.getElements().stream().allMatch(J.Empty.class::isInstance)) {
+            // `using` needs an argument after it, so a list whose arguments were all removed prints as `()`
+            UsingArguments using = container.getMarkers().findFirst(UsingArguments.class).get();
+            visitSpace(container.getBefore(), location.getBeforeLocation(), p);
+            p.append(before);
+            visitSpace(using.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p);
+            p.append("using");
+            visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
+            p.append(after);
         } else {
             // Delegate to superclass for other container types
             super.visitContainer(before, container, location, suffixBetween, after, p);
@@ -515,6 +527,17 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     @Override
     public J visitMethodDeclaration(J.MethodDeclaration method, PrintOutputCapture<P> p) {
+        // A recipe that renames the class can rename its constructors too, but the class still holds this one.
+        // The name identifies a constructor that is printed on its own.
+        if (getCursor().getParentTreeCursor().getValue() instanceof J.ClassDeclaration ||
+            "<constructor>".equals(method.getSimpleName())) {
+            beforeSyntax(method, Space.Location.METHOD_DECLARATION_PREFIX, p);
+            visit(method.getLeadingAnnotations(), p);
+            visit(method.getModifiers(), p);
+            visitPrimaryConstructor(method.getPadding().getParameters(), p);
+            afterSyntax(method, p);
+            return method;
+        }
         beforeSyntax(method, Space.Location.METHOD_DECLARATION_PREFIX, p);
         visit(method.getLeadingAnnotations(), p);
         boolean defAlreadyPrinted = false;
@@ -1117,13 +1140,14 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return;
         }
         visitSpace(parents.getBefore(), Space.Location.IMPLEMENTS, p);
-        p.append(firstKeyword);
+        String separator = parents.getMarkers().findFirst(CommaSeparatedParents.class).isPresent() ? "," : "with";
+        p.append("with".equals(firstKeyword) ? separator : firstKeyword);
         List<JRightPadded<TypeTree>> elements = parents.getPadding().getElements();
         for (int i = 0; i < elements.size(); i++) {
             visit(elements.get(i).getElement(), p);
             if (i < elements.size() - 1) {
                 visitSpace(elements.get(i).getAfter(), Space.Location.IMPLEMENTS_SUFFIX, p);
-                p.append("with");
+                p.append(separator);
             }
         }
     }

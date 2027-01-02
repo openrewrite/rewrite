@@ -23,6 +23,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.TypeNameMatcher;
+import org.openrewrite.java.marker.Quoted;
 import org.openrewrite.java.table.TypeUses;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
@@ -125,7 +126,7 @@ public class FindTypes extends Recipe {
                 J.FieldAccess fa = super.visitFieldAccess(fieldAccess, ns);
                 JavaType.FullyQualified type = TypeUtils.asFullyQualified(fa.getTarget().getType());
                 if (typeMatches(checkAssignability, fullyQualifiedType, type) &&
-                        "class".equals(fa.getName().getSimpleName())) {
+                        isClassLiteral(fa)) {
                     ns.add(fieldAccess);
                 }
                 return fa;
@@ -133,6 +134,11 @@ public class FindTypes extends Recipe {
         };
 
         return findVisitor.reduce(j, new HashSet<>());
+    }
+
+    private static boolean isClassLiteral(J.FieldAccess fa) {
+        // a quoted name is a member called `class`
+        return "class".equals(fa.getSimpleName()) && !fa.getName().getMarkers().findFirst(Quoted.class).isPresent();
     }
 
     private static boolean typeMatches(boolean checkAssignability, TypeNameMatcher matcher,
@@ -228,7 +234,7 @@ public class FindTypes extends Recipe {
             J.FieldAccess fa = (J.FieldAccess) super.visitFieldAccess(fieldAccess, ctx);
             JavaType.FullyQualified type = TypeUtils.asFullyQualified(fa.getTarget().getType());
             if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type)) {
-                if ("class".equals(fa.getName().getSimpleName())) {
+                if (isClassLiteral(fa)) {
                     return found(fa, ctx);
                 }
                 // Identifiers under a field access are left to the enclosing name's `visitTypeName`, which covers

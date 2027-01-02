@@ -92,4 +92,47 @@ class HclForTest implements RewriteTest {
           )
         );
     }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/6446")
+    @Test
+    void keywordsOutsideOfFor() {
+        rewriteRun(
+          hcl(
+            """
+              resource "grafana_alert_enrichment" "enrichment" {
+                if {
+                  enabled = var.policy.if
+                }
+                regions = var.policy . in[0]
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/6446")
+    @Test
+    void keywordsAsNamesWithinFor() {
+        rewriteRun(
+          hcl(
+            """
+              a = [for p in var.policies : p.if if p.if != null]
+              b = { for k, p in var.policies : k => { if = p.if, in = p.in } if p.enabled }
+              c = [for p in var.policies : [for r in p.rules : r.in[0] if r.in != null] if p . if]
+              """
+          )
+        );
+    }
+
+    @Test
+    void forObjectInInterpolation() {
+        rewriteRun(
+          hcl(
+            """
+              a = "${jsonencode({ for k, v in var.tags : k => v })}"
+              b = "${jsonencode({ for k, v in var.tags : k => v if v != null })}-${var.name}"
+              """
+          )
+        );
+    }
 }

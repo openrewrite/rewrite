@@ -16,6 +16,7 @@
 package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
@@ -27,6 +28,7 @@ import org.openrewrite.test.RewriteTest;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.scala.Assertions.scala;
 import static org.openrewrite.test.RewriteTest.toRecipe;
@@ -519,6 +521,37 @@ class NewClassTest implements RewriteTest {
               val e = /*~~(Literal)~~>*/new StringBuilder("x")
             }
             """
+          )
+        );
+    }
+
+    @Test
+    void parenthesizedType() {
+        rewriteRun(
+          scala(
+            """
+            trait T[A, B]
+            trait U
+            class C[A, B](i: Int)
+            object O {
+              val a = new (Int T String) { def f = 1 }
+              val b = new ( /*1*/ Int T String /*2*/ ) {}
+              val c = new (Int => Int) with U with (Int T Int) { def apply(i: Int) = i }
+              val d = new U with (Int T Int) {}
+              val e = new (Int C String)(1) {}
+              val f = new (Int C String)(1)
+              val g = new ((String))("x")
+              val h = new (String)
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                List<Statement> statements = cu.getClasses().get(3).getBody().getStatements();
+                for (int i : new int[]{0, 1, 4, 5, 6, 7}) {
+                    J.NewClass newClass = (J.NewClass) ((J.VariableDeclarations) statements.get(i)).getVariables().get(0).getInitializer();
+                    assertThat(newClass.getClazz()).isInstanceOf(J.ParenthesizedTypeTree.class);
+                    assertThat(newClass.getClazz().getType()).isNotNull();
+                }
+            })
           )
         );
     }

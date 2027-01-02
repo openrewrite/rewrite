@@ -703,7 +703,8 @@ public class Scope implements Trait<J> {
 
     /**
      * Whether the tree at the cursor opens a scope. A class body is not a scope. Its class is, since members are
-     * visible throughout the body.
+     * visible throughout the body. A primary constructor held by the class itself is not one either, since its
+     * parameters are visible throughout the body too.
      */
     private static boolean isScope(Cursor cursor) {
         Object tree = cursor.getValue();
@@ -711,10 +712,12 @@ public class Scope implements Trait<J> {
             Object parent = parentTree(cursor);
             return !(parent instanceof J.ClassDeclaration || parent instanceof J.NewClass);
         }
+        if (tree instanceof J.MethodDeclaration) {
+            return !(parentTree(cursor) instanceof J.ClassDeclaration);
+        }
         return tree instanceof JavaSourceFile ||
                tree instanceof J.ClassDeclaration ||
                tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null ||
-               tree instanceof J.MethodDeclaration ||
                tree instanceof J.Lambda ||
                tree instanceof J.ForLoop ||
                tree instanceof J.ForEachLoop ||
@@ -851,13 +854,77 @@ public class Scope implements Trait<J> {
         } else if (scopeTree instanceof J.Case) {
             return !((J.Case) scopeTree).getCaseLabels().contains(at.get(0));
         } else if (scopeTree instanceof J.MethodDeclaration && !isBody(scopeTree, at.get(0))) {
-            // Where a language gives parameters default values, one can read the parameters before it
-            List<Statement> parameters = ((J.MethodDeclaration) scopeTree).getParameters();
-            int declared = parameters.indexOf(declaration.get(0));
-            int asked = parameters.indexOf(at.get(0));
-            return declared >= 0 && asked > declared;
+            return isReadByLaterParameter(binding, ((J.MethodDeclaration) scopeTree).getParameters(), declaration, at);
+        } else if (scopeTree instanceof J.ClassDeclaration && !isBody(scopeTree, at.get(0))) {
+            J.ClassDeclaration class_ = (J.ClassDeclaration) scopeTree;
+            List<Statement> parameters = primaryConstructorParameters(class_);
+            // The arguments to a supertype's constructor can read the class's own constructor parameters
+            boolean supertype = same(at.get(0), class_.getExtends()) ||
+                                class_.getImplements() != null && class_.getImplements().contains(at.get(0));
+            return supertype ? indexIn(parameters, declaration) >= 0 && !isNamedArgumentOfOther(binding, at) :
+                    isReadByLaterParameter(binding, parameters, declaration, at);
         }
         return isBody(scopeTree, at.get(0));
+    }
+
+    /**
+     * Whether the position is in a parameter after the one declared. Where a language gives parameters default values,
+     * one can read the parameters before it. Attribution tells where it reads a variable of the same name further out,
+     * as a Scala default value does when the parameter is in its own clause.
+     */
+    private static boolean isReadByLaterParameter(Binding parameter, List<Statement> parameters, List<J> declaration, List<J> at) {
+        int declared = indexIn(parameters, declaration);
+        J read = at.get(at.size() - 1);
+        return declared >= 0 && indexIn(parameters, at) > declared && !isNamedArgumentOfOther(parameter, at) &&
+               !(read instanceof J.Identifier && ((J.Identifier) read).getSimpleName().equals(parameter.getName()) &&
+                 isOwnedFurtherOut(((J.Identifier) read).getFieldType(), parameter));
+    }
+
+    /**
+     * Whether the variable read belongs to a class, or to a method around the one the parameter is declared in. Kotlin
+     * attributes a primary constructor's parameters to the class, so the parameter's own owner never counts.
+     */
+    private static boolean isOwnedFurtherOut(JavaType.@Nullable Variable read, Binding parameter) {
+        JavaType owner = read == null ? null : read.getOwner();
+        JavaType.Variable declared = ((J.Identifier) parameter.getTree()).getFieldType();
+        if (owner == null || declared != null && TypeUtils.isOfType(owner, declared.getOwner())) {
+            return false;
+        }
+        for (Cursor c = parameter.scope.getParent(); c != null && owner instanceof JavaType.Method; c = c.getParent()) {
+            if (c.getValue() instanceof J.MethodDeclaration &&
+                TypeUtils.isOfType(owner, ((J.MethodDeclaration) c.getValue()).getMethodType())) {
+                return true;
+            }
+        }
+        return owner instanceof JavaType.FullyQualified;
+    }
+
+    /**
+     * Whether the position is the name in a named argument, as the first {@code x} in Scala's {@code new B(x = x)},
+     * which attribution says is a parameter of some other method or constructor than the one declaring the parameter.
+     */
+    private static boolean isNamedArgumentOfOther(Binding parameter, List<J> at) {
+        J name = at.get(at.size() - 1);
+        J parent = at.size() > 1 ? at.get(at.size() - 2) : null;
+        if (!(parent instanceof J.Assignment && same(name, ((J.Assignment) parent).getVariable()) && name instanceof J.Identifier)) {
+            return false;
+        }
+        JavaType.Variable named = ((J.Identifier) name).getFieldType();
+        JavaType.Variable declared = ((J.Identifier) parameter.getTree()).getFieldType();
+        return named != null && named.getOwner() instanceof JavaType.Method && declared != null &&
+               !TypeUtils.isOfType(named.getOwner(), declared.getOwner());
+    }
+
+    /**
+     * The parameters of the constructor the class holds itself, either directly or in a single method declaration.
+     */
+    private static List<Statement> primaryConstructorParameters(J.ClassDeclaration class_) {
+        List<Statement> constructor = class_.getPrimaryConstructor();
+        if (constructor == null) {
+            return Collections.emptyList();
+        }
+        return constructor.size() == 1 && constructor.get(0) instanceof J.MethodDeclaration ?
+                ((J.MethodDeclaration) constructor.get(0)).getParameters() : constructor;
     }
 
     /**
@@ -1624,7 +1691,7 @@ public class Scope implements Trait<J> {
         return variable >= 0 && position >= variable;
     }
 
-    private static int indexIn(List<J> statements, List<J> path) {
+    private static int indexIn(List<? extends J> statements, List<J> path) {
         int index = -1;
         for (J j : path) {
             int i = statements.indexOf(j);

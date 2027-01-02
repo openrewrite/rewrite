@@ -115,11 +115,12 @@ public class FindFieldsOfType extends Recipe {
     }
 
     private static boolean isField(Cursor cursor) {
-        Iterator<Object> path = cursor.getPath();
+        Iterator<Object> path = cursor.getPath(Tree.class::isInstance);
         while (path.hasNext()) {
             Object o = path.next();
             if (o instanceof J.MethodDeclaration) {
-                return false;
+                // A primary constructor held by the class itself declares fields, as a record's components do
+                return path.hasNext() && path.next() instanceof J.ClassDeclaration;
             }
             if (o instanceof J.ClassDeclaration) {
                 return true;
