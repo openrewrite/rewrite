@@ -7191,10 +7191,7 @@ class ScalaTreeVisitor(
           cursor = cursor + eqIdx + 1
         }
       }
-      visitTree(vd.rhs) match {
-        case expr: Expression => expr
-        case _ => null
-      }
+      defaultValue(vd.rhs)
     } else null
 
     val namedVariableMarkers =
@@ -7224,6 +7221,12 @@ class ScalaTreeVisitor(
       if (beforeColon != Space.EMPTY) beforeColon else null,
       Collections.singletonList(JRightPadded.build(variable))
     )
+  }
+
+  private def defaultValue(rhs: Trees.Tree[?]): Expression = visitTree(rhs) match {
+    case expr: Expression => expr
+    case null => throw unmappedException(rhs)
+    case j: J => new S.StatementExpression(Tree.randomId(), j)
   }
 
   private def visitMethodParameter(vd: Trees.ValDef[?]): J = {
@@ -7356,10 +7359,7 @@ class ScalaTreeVisitor(
           cursor = cursor + eqIdx + 1
         }
       }
-      visitTree(vd.rhs) match {
-        case expr: Expression => expr
-        case _ => null
-      }
+      defaultValue(vd.rhs)
     } else null
 
     val namedVariableMarkers =
