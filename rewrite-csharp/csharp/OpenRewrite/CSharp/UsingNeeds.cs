@@ -29,29 +29,40 @@ internal sealed partial class UsingNeeds
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unresolvedNames = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, UsingNeeds> _nested = [];
+    private HashSet<string> _aliases = new(StringComparer.Ordinal);
     private bool _unresolvedCall;
     private bool _anyNamespace;
 
+    /// <summary>Whether the compiled code has a name or a call that the parser couldn't resolve, so that it isn't known
+    /// what it needs.</summary>
+    internal bool HasUnresolved { get; private set; }
+
     internal static UsingNeeds Of(CompilationUnit cu)
     {
+        if (cu.Members is [{ Element: ConditionalDirective directive }])
+        {
+            return Of(directive);
+        }
         var needs = new UsingNeeds();
         new Finder(needs).Visit(cu, 0);
         return needs;
     }
 
     /// <summary>The needs of all branches together. Only the first branch has types.</summary>
-    internal static UsingNeeds Of(ConditionalDirective directive)
+    private static UsingNeeds Of(ConditionalDirective directive)
     {
         var needs = new UsingNeeds();
         var finder = new Finder(needs);
         finder.Visit(directive.Branches[0].Element, 0);
         var known = finder.AllNames.ToHashSet();
+        var hasUnresolved = needs.HasUnresolved;
         foreach (var branch in directive.Branches.Skip(1))
         {
             finder.Visit(branch.Element, 0);
         }
         needs._anyNamespace |= !finder.AllNames.IsSubsetOf(known);
         needs._nested.Clear();
+        needs.HasUnresolved = hasUnresolved;
         return needs;
     }
 
@@ -59,22 +70,24 @@ internal sealed partial class UsingNeeds
 
     /// <param name="directive">A using that is visible to the code.</param>
     /// <param name="unresolvedType">The simple name that an identifier without a type stands for, or <c>*</c> for the
-    /// name of any extension method.</param>
-    internal bool MayNeed(UsingDirective directive, string unresolvedType)
+    /// name of any extension method. Null when the code has no unresolved names.</param>
+    internal bool MayNeed(UsingDirective directive, string? unresolvedType)
     {
         if (directive.Alias is { } alias)
         {
             return ContainsType(_names, Cs.GetValueText(alias.Element));
         }
-        if (_anyNamespace || (unresolvedType == "*" ? _unresolvedCall : ContainsType(_unresolvedNames, unresolvedType)))
+        if (_anyNamespace || unresolvedType != null &&
+            (unresolvedType == "*" ? _unresolvedCall : ContainsType(_unresolvedNames, unresolvedType)))
         {
             return true;
         }
         var name = NameOf(directive);
         if (!directive.IsStatic)
         {
-            // A using inside a namespace can leave out the names of the namespaces around it
-            return name == null || _namespaces.Any(ns => ns == name || ns.EndsWith("." + name, StringComparison.Ordinal));
+            // A using inside a namespace can leave out the names of the namespaces around it, or start with an alias
+            return name == null || _aliases.Contains(name.Split('.')[0]) ||
+                   _namespaces.Any(ns => ns == name || ns.EndsWith("." + name, StringComparison.Ordinal));
         }
         // A static using also imports the members that the type inherits
         for (var type = TypeUtils.AsClass(directive.NamespaceOrType.Type); type != null; type = TypeUtils.AsClass(type.Supertype))
@@ -84,7 +97,7 @@ internal sealed partial class UsingNeeds
                 return true;
             }
         }
-        return name == null || _typesOfMembers.Contains(name);
+        return name == null || _aliases.Contains(name.Split('.')[0]) || _typesOfMembers.Contains(name);
     }
 
     /// <summary>Whether a type's name is written, which an attribute can do without its suffix.</summary>
@@ -114,6 +127,13 @@ internal sealed partial class UsingNeeds
 
     private sealed class Finder(UsingNeeds root) : CSharpVisitor<int>
     {
+        // The types of keywords such as int have no qualified name in the type model
+        private static readonly HashSet<string> KeywordTypes = new(StringComparer.Ordinal)
+        {
+            "Boolean", "Byte", "Char", "Decimal", "Double", "Int16", "Int32", "Int64", "Object", "SByte", "Single",
+            "String", "UInt16", "UInt32", "UInt64", "Void"
+        };
+
         private readonly List<(string Name, UsingNeeds Needs)> _enclosing = [("", root)];
 
         /// <summary>The names with how they are written, as only a name written alike needs the same usings:
@@ -123,22 +143,33 @@ internal sealed partial class UsingNeeds
         /// <summary><see cref="Implicit"/> stands for a method that the compiler calls and the code doesn't name.</summary>
         internal enum NameUse { Simple, Member, Call, Implicit }
 
-        public override J VisitUsingDirective(UsingDirective directive, int p) => directive;
+        public override J VisitUsingDirective(UsingDirective directive, int p)
+        {
+            if (directive.Alias is { } alias)
+            {
+                root._aliases.Add(Cs.GetValueText(alias.Element));
+            }
+            return directive;
+        }
 
         public override J VisitNamespaceDeclaration(NamespaceDeclaration ns, int p)
         {
             VisitSpace(ns.Prefix, p);
             // The usings of a namespace can't refer to each other, only to those outside it
+            var hasUnresolved = root.HasUnresolved;
             foreach (var padded in ns.Usings)
             {
                 if (padded.Element is UsingDirective directive)
                 {
+                    VisitUsingDirective(directive, p);
                     Visit(directive.NamespaceOrType, p);
                 }
             }
+            // The namespace that a using names has no type
+            root.HasUnresolved = hasUnresolved;
 
             var name = WithoutVerbatim(AddUsing.QualifiedNameOf(ns.Name.Element) ?? "");
-            var needs = new UsingNeeds();
+            var needs = new UsingNeeds { _aliases = root._aliases };
             root._nested[ns.Id] = needs;
             _enclosing.Add((_enclosing.Count > 1 ? _enclosing[^1].Name + "." + name : name, needs));
             foreach (var member in ns.Members)
@@ -184,6 +215,7 @@ internal sealed partial class UsingNeeds
 
         public override J VisitMethodInvocation(MethodInvocation call, int p)
         {
+            root.HasUnresolved |= call is { MethodType: null, Name.SimpleName: not "nameof" };
             if (call.Select is { Element: { } receiver })
             {
                 if (call.MethodType is { } method)
@@ -214,6 +246,8 @@ internal sealed partial class UsingNeeds
                 case FieldAccess access when access.Name.Element.Id == identifier.Id:
                     NeedIfExtension((identifier.Type as JavaType.Method)?.DeclaringType ?? (identifier.FieldType as JavaType.Variable)?.Owner,
                         access.Target);
+                    root.HasUnresolved |= identifier is { Type: null or JavaType.Unknown, FieldType: null } &&
+                                          access.Target.Type is not (null or JavaType.Unknown);
                     return identifier;
                 case MemberReference reference when reference.Reference.Element.Id == identifier.Id:
                     NeedIfExtension((identifier.Type as JavaType.Method)?.DeclaringType, reference.Containing.Element);
@@ -237,9 +271,9 @@ internal sealed partial class UsingNeeds
             if (identifier.Type is null or JavaType.Unknown)
             {
                 Need(needs => needs._unresolvedNames.Add(name));
+                root.HasUnresolved |= identifier.FieldType == null && !IsDeclaredName(identifier) && IsUnresolved(name);
             }
-            else if (identifier is { Type: JavaType.Primitive primitive, FieldType: null } &&
-                     char.IsUpper(name[0]) && name != primitive.Keyword)
+            else if (identifier is { Type: JavaType.Primitive, FieldType: null } && KeywordTypes.Contains(name))
             {
                 NeedNamespace("System");
             }
@@ -256,6 +290,30 @@ internal sealed partial class UsingNeeds
                 }
             }
             return identifier;
+        }
+
+        /// <summary>Whether a name without a type should have one. Keywords, labels, format strings and the namespaces
+        /// of a qualified name never do.</summary>
+        private bool IsUnresolved(string name)
+        {
+            var cursor = Cursor.ParentTree;
+            switch (cursor.Value)
+            {
+                case Interpolation or Label or GotoStatement or PragmaWarningDirective or AttributeList:
+                case MethodInvocation call when call.Name.SimpleName == name:
+                case AliasQualifiedName when name == "global":
+                case Case when name == "default":
+                case DiscardVariableDesignation:
+                    return false;
+            }
+            for (; cursor.Value is FieldAccess access; cursor = cursor.ParentTree)
+            {
+                if (access.Type is not (null or JavaType.Unknown) || access.Name.Element.Type is not (null or JavaType.Unknown))
+                {
+                    return false;
+                }
+            }
+            return name is not ("" or "var" or "_");
         }
 
         private NameUse UseOf(Identifier identifier) => Cursor.ParentTree.Value switch

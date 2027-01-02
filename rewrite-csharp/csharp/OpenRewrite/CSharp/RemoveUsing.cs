@@ -52,34 +52,10 @@ public class RemoveUsing<P> : CSharpVisitor<P>, IEquatable<RemoveUsing<P>>
     public override J? PreVisit(J tree, P p)
     {
         StopAfterPreVisit();
-        if (tree is not CompilationUnit cu || !AllUsings(cu).Any(IsOfTheType))
-        {
-            return tree;
-        }
-
-        if (cu.Members is not [{ Element: ConditionalDirective directive } member])
-        {
-            return Clean(cu, UsingNeeds.Of(cu), _ => true);
-        }
-
-        var needs = UsingNeeds.Of(directive);
-        var branches = directive.Branches
-            .Select(branch => AllUsings(branch.Element).Select(Key).ToHashSet())
-            .ToList();
-        var cleaned = ListUtils.Map(directive.Branches, branch =>
-            branch.WithElement(Clean(branch.Element, needs, u => branches.All(b => b.Contains(Key(u))))));
-        return ReferenceEquals(cleaned, directive.Branches)
-            ? cu
-            : cu.WithMembers([member.WithElement(directive.WithBranches(cleaned))]);
+        return tree is CompilationUnit cu && RemoveUsing.AllUsings(cu).Any(IsOfTheType)
+            ? RemoveUsing.RemoveUnneeded(cu, UsingNeeds.Of(cu), IsOfTheType, _simpleName)
+            : tree;
     }
-
-    private static IEnumerable<UsingDirective> AllUsings(CompilationUnit cu) =>
-        cu.Members is [{ Element: ConditionalDirective directive }]
-            ? directive.Branches.SelectMany(branch => AllUsings(branch.Element))
-            : AddUsing.UsingLists(cu).SelectMany(list => list).Select(u => u.Element).OfType<UsingDirective>();
-
-    private static (bool, string?, string?) Key(UsingDirective directive) =>
-        (directive.IsStatic, directive.Alias?.Element.SimpleName, AddUsing.QualifiedNameOf(directive.NamespaceOrType));
 
     private bool IsOfTheType(UsingDirective directive)
     {
@@ -97,7 +73,48 @@ public class RemoveUsing<P> : CSharpVisitor<P>, IEquatable<RemoveUsing<P>>
                TypeUtils.GetFullyQualifiedName(directive.NamespaceOrType.Type) == _fullyQualifiedTypeName;
     }
 
-    private CompilationUnit Clean(CompilationUnit cu, UsingNeeds needs, Func<UsingDirective, bool> removable)
+    public bool Equals(RemoveUsing<P>? other) =>
+        other is not null && _fullyQualifiedTypeName == other._fullyQualifiedTypeName;
+
+    public override bool Equals(object? obj) => Equals(obj as RemoveUsing<P>);
+    public override int GetHashCode() => _fullyQualifiedTypeName.GetHashCode();
+}
+
+/// <summary>
+/// What <see cref="RemoveUsing{P}"/> and <see cref="RemoveUnusedUsings"/> share: taking usings out of a file.
+/// </summary>
+internal static class RemoveUsing
+{
+    /// <summary>Removes the candidates that the code doesn't need.</summary>
+    /// <param name="unresolvedType">See <see cref="UsingNeeds.MayNeed"/>.</param>
+    internal static CompilationUnit RemoveUnneeded(CompilationUnit cu, UsingNeeds needs,
+        Func<UsingDirective, bool> isCandidate, string? unresolvedType = null)
+    {
+        if (cu.Members is not [{ Element: ConditionalDirective directive } member])
+        {
+            return Clean(cu, needs, isCandidate, unresolvedType);
+        }
+
+        var branches = directive.Branches
+            .Select(branch => AllUsings(branch.Element).Select(Key).ToHashSet())
+            .ToList();
+        var cleaned = ListUtils.Map(directive.Branches, branch => branch.WithElement(
+            Clean(branch.Element, needs, u => isCandidate(u) && branches.All(b => b.Contains(Key(u))), unresolvedType)));
+        return ReferenceEquals(cleaned, directive.Branches)
+            ? cu
+            : cu.WithMembers([member.WithElement(directive.WithBranches(cleaned))]);
+    }
+
+    internal static IEnumerable<UsingDirective> AllUsings(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective directive }]
+            ? directive.Branches.SelectMany(branch => AllUsings(branch.Element))
+            : AddUsing.UsingLists(cu).SelectMany(list => list).Select(u => u.Element).OfType<UsingDirective>();
+
+    private static (bool, string?, string?) Key(UsingDirective directive) =>
+        (directive.IsStatic, directive.Alias?.Element.SimpleName, AddUsing.QualifiedNameOf(directive.NamespaceOrType));
+
+    private static CompilationUnit Clean(CompilationUnit cu, UsingNeeds needs, Func<UsingDirective, bool> isCandidate,
+        string? unresolvedType)
     {
         var (usings, pending) = Clean(cu.Usings, cu.Externs.Count == 0, Unneeded(needs));
         if (pending != null)
@@ -124,7 +141,7 @@ public class RemoveUsing<P> : CSharpVisitor<P>, IEquatable<RemoveUsing<P>>
         }
 
         Func<UsingDirective, bool> Unneeded(UsingNeeds scope) => u =>
-            IsOfTheType(u) && removable(u) && !scope.MayNeed(u, _simpleName);
+            isCandidate(u) && !scope.MayNeed(u, unresolvedType);
     }
 
     /// <summary>The usings that stay, and what the removed ones leave for the element after the list.</summary>
@@ -149,12 +166,6 @@ public class RemoveUsing<P> : CSharpVisitor<P>, IEquatable<RemoveUsing<P>>
         }
         return (kept.Count == usings.Count ? usings : kept, pending);
     }
-
-    public bool Equals(RemoveUsing<P>? other) =>
-        other is not null && _fullyQualifiedTypeName == other._fullyQualifiedTypeName;
-
-    public override bool Equals(object? obj) => Equals(obj as RemoveUsing<P>);
-    public override int GetHashCode() => _fullyQualifiedTypeName.GetHashCode();
 
     /// <summary>The space that removed usings leave behind.</summary>
     private sealed record Removed(Space Space, bool OpensScope)
