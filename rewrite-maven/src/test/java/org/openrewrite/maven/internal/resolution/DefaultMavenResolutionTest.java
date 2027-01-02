@@ -151,6 +151,37 @@ class DefaultMavenResolutionTest {
                 .allSatisfy((scope, dependencies) -> assertThat(dependencies).isEmpty());
     }
 
+    // ---- repositories the caller passes ----
+
+    // A Gradle recipe passes the repositories of the Gradle project to Pom#resolve, which no pom and no Maven settings
+    // declare. They serve the parent of the pom and its transitive dependencies.
+    @Test
+    void parentAndTransitiveDependenciesResolveFromTheRepositoriesTheCallerPasses() throws Exception {
+        String g = "org.example";
+        try (MockMavenRepo projectRepo = new MockMavenRepo()) {
+            projectRepo.serve(MockMavenRepo.pomPath(g, "parent", "1", "1"), MockMavenRepo.pomXml(g, "parent", "1",
+                    "<packaging>pom</packaging>" + SyntheticHarness.dependencies(g + ":y:1")));
+            projectRepo.serve(MockMavenRepo.pomPath(g, "x", "1", "1"), MockMavenRepo.pomXml(g, "x", "1",
+                    "<parent><groupId>" + g + "</groupId><artifactId>parent</artifactId><version>1</version></parent>"));
+            projectRepo.serve(MockMavenRepo.pomPath(g, "y", "1", "1"), MockMavenRepo.pomXml(g, "y", "1",
+                    SyntheticHarness.dependencies(g + ":z:1")));
+            projectRepo.serve(MockMavenRepo.pomPath(g, "z", "1", "1"), MockMavenRepo.pomXml(g, "z", "1"));
+
+            SyntheticHarness.Session session = new SyntheticHarness.Session(ctx -> {
+            });
+            List<MavenRepository> repositories = singletonList(projectRepo.repo("project-repo"));
+            MavenPomDownloader downloader = new MavenPomDownloader(session.ctx);
+
+            ResolvedPom resolved = downloader.download(new GroupArtifactVersion(g, "x", "1"), null, null, repositories)
+                    .resolve(emptyList(), downloader, repositories, session.ctx);
+
+            assertThat(session.errors).isEmpty();
+            assertThat(resolved.resolveDependencies(Scope.Runtime, downloader, session.ctx))
+                    .extracting(ResolvedDependency::getArtifactId)
+                    .containsExactly("y", "z");
+        }
+    }
+
     // ---- helpers ----
 
     private static Map<Scope, List<String>> scopeGavs(MavenResolutionResult mrr) {

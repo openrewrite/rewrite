@@ -16,15 +16,19 @@
 package org.openrewrite.maven.internal.resolution;
 
 import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Parser;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
+import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.tree.*;
 
 import java.nio.file.Paths;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.maven.internal.resolution.MockMavenRepo.pomPath;
@@ -153,5 +157,44 @@ class AuthFallbackTest {
             assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
             assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
         }
+    }
+
+    /**
+     * A pom built in code can declare a repository with credentials, which pom XML cannot hold. The Gradle marker
+     * builds such a pom from the repositories of the Gradle project. The repository keeps its credentials for the
+     * BOM the pom imports and for transitive dependencies.
+     */
+    @Test
+    void repositoryDeclaredByAPomBuiltInCodeKeepsItsCredentials() throws Exception {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve(pomPath(G, "bom", "1", "1"), basicAuthOnly(pomXml(G, "bom", "1",
+              "<packaging>pom</packaging><dependencyManagement>" + dependencies(G + ":x:1") + "</dependencyManagement>")));
+            repo.serve(pomPath(G, "x", "1", "1"), basicAuthOnly(pomXml(G, "x", "1", dependencies(G + ":y:1"))));
+            repo.serve(pomPath(G, "y", "1", "1"), basicAuthOnly(pomXml(G, "y", "1")));
+
+            SyntheticHarness.Session session = new SyntheticHarness.Session(ctx -> {
+            });
+            MavenPomDownloader downloader = new MavenPomDownloader(session.ctx);
+            Pom pom = Pom.builder()
+              .sourcePath(Paths.get("pom.xml"))
+              .gav(new ResolvedGroupArtifactVersion(null, G, "app", "1", null))
+              .repositories(List.of(repo.repo("private").withUsername("admin").withPassword("secret")))
+              .dependencyManagement(List.of(new ManagedDependency.Imported(new GroupArtifactVersion(G, "bom", "1"))))
+              .dependencies(List.of(Dependency.builder().gav(new GroupArtifactVersion(G, "x", null)).scope("compile").build()))
+              .build();
+
+            ResolvedPom resolved = pom.resolve(List.of(), downloader, session.ctx);
+
+            assertThat(session.errors).isEmpty();
+            assertThat(resolved.resolveDependencies(Scope.Compile, downloader, session.ctx))
+              .extracting(ResolvedDependency::getArtifactId)
+              .containsExactly("x", "y");
+        }
+    }
+
+    private static Function<RecordedRequest, MockResponse> basicAuthOnly(String body) {
+        return request -> BASIC.equals(request.getHeader("Authorization")) ?
+          new MockResponse().setResponseCode(200).setBody(body) :
+          new MockResponse().setResponseCode(401);
     }
 }
