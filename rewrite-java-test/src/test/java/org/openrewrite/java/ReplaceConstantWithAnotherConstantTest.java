@@ -1027,7 +1027,7 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
     }
 
     @Test
-    void replaceConstantAccessedThroughAnExpression() {
+    void keepConstantAccessedThroughAnExpression() {
         rewriteRun(
           spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("a.Old.A", "b.Outer$Inner.B"))
             .parser(JavaParser.fromJavaVersion().dependsOn(OLD, OUTER)),
@@ -1036,21 +1036,42 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
               import a.Old;
 
               class Test {
+                  Old field;
+                  Test other;
+
                   Old old() {
                       return null;
                   }
-                  Object o = old().A;
+
+                  Object call = old().A;
+                  Object throwsWhereOtherIsNull = other.field.A;
+              }
+              """
+          ),
+          java(
+            """
+              import a.Old;
+
+              class Variables {
+                  Old field;
+                  Object ofField = field.A;
+
+                  Object ofParameter(Old old) {
+                      return old.A;
+                  }
               }
               """,
             """
               import a.Old;
               import b.Outer;
 
-              class Test {
-                  Old old() {
-                      return null;
+              class Variables {
+                  Old field;
+                  Object ofField = Outer.Inner.B;
+
+                  Object ofParameter(Old old) {
+                      return Outer.Inner.B;
                   }
-                  Object o = Outer.Inner.B;
               }
               """
           )

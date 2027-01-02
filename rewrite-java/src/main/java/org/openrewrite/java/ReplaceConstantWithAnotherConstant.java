@@ -96,6 +96,9 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
         public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
             JavaType.Variable fieldType = fieldAccess.getName().getFieldType();
             if (isConstant(fieldType)) {
+                if (isEvaluated(fieldAccess.getTarget())) {
+                    return fieldAccess.withTarget(visitAndCast(fieldAccess.getTarget(), ctx));
+                }
                 JavaSourceFile sf = getCursor().firstEnclosing(JavaSourceFile.class);
                 return replaceFieldAccess(fieldAccess, fieldType, hasNoConflictingImports(sf, newOutermostType) &&
                         !outermostNameTaken());
@@ -158,6 +161,14 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
                         .withName(name);
             }
             return expression;
+        }
+
+        /**
+         * Java evaluates what is before the dot, unless it is only a name, and the new owner would drop what that does.
+         */
+        private static boolean isEvaluated(Expression target) {
+            return !(target instanceof J.Identifier ||
+                     target instanceof J.FieldAccess && ((J.FieldAccess) target).getName().getFieldType() == null);
         }
 
         private static boolean isTypeReference(Expression target) {
