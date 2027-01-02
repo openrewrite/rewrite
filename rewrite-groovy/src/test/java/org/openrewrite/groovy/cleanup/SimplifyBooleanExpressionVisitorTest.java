@@ -663,4 +663,31 @@ class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
             rewriteRun(groovy(beforeJava, template.formatted(after)));
         }
     }
+
+    @Test
+    void retainPropertyReadThatMayCallAGetter() {
+        rewriteRun(
+          groovy(
+            """
+              class A {
+                  boolean getFlag() {
+                      println("effect")
+                      true
+                  }
+                  boolean check() {
+                      !flag && false
+                  }
+              }
+              class B {
+                  def m(A a) {
+                      boolean b = a.flag && false
+                      boolean c = a.flag || true
+                      boolean d = a.flag && a.flag
+                      boolean e = !a.flag && false
+                  }
+              }
+              """
+          )
+        );
+    }
 }
