@@ -6,6 +6,7 @@ interpreter. Uninstall is directory removal — one bundle owns one venv, so
 there is nothing to pip-uninstall.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from pathlib import Path
 from typing import Optional
 
 from rewrite.discovery import _normalize_package_name
+
+_ENGINE_REQUIREMENT = re.compile(r"openrewrite\s*(?:[=<>!~]|$)", re.IGNORECASE)
 
 
 def venv_python(venv_dir: Path) -> Path:
@@ -106,12 +109,18 @@ def install_into_venv(venv_dir: Path, spec: str, force: bool = False) -> None:
     """Install/upgrade ``spec`` (a PEP 440 requirement or a local path) into the venv.
 
     ``force`` re-copies a mutable local source whose version is unchanged.
+
+    The engine reaches this process through ``PYTHONPATH``, where pip would count it as installed
+    and leave it out of the venv. Installing the engine's own distribution hides that copy.
     """
     cmd = [str(venv_python(venv_dir)), "-m", "pip", "install", "--upgrade"]
     if force:
         cmd.append("--force-reinstall")
     cmd.append(spec)
-    _run(cmd)
+    if _ENGINE_REQUIREMENT.match(spec):
+        _run(cmd, env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
+    else:
+        _run(cmd)
 
 
 def remove_venv(venv_dir: Path) -> None:
@@ -133,7 +142,7 @@ def purge_non_venv_entries(root: Path) -> list:
     return removed
 
 
-def _run(cmd: list) -> None:
-    result = subprocess.run(cmd, capture_output=True, text=True)
+def _run(cmd: list, **kwargs) -> None:
+    result = subprocess.run(cmd, capture_output=True, text=True, **kwargs)
     if result.returncode != 0:
         raise RuntimeError(f"command failed: {' '.join(cmd)}\n{result.stderr}")
