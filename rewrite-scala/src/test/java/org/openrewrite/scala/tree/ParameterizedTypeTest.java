@@ -228,6 +228,51 @@ class ParameterizedTypeTest implements RewriteTest {
     }
 
     @Test
+    void typeArgumentsOnProjectionFromParameterizedType() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[F] {
+              class Inner[A, B]
+            }
+
+            object Test {
+              def process(x: Outer[Int]#Inner[Int, String], y: Outer[Int]#Inner /* [ */ [Int, String]): Unit = {}
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void typeArgumentsOnQuotedName() {
+        rewriteRun(
+          scala(
+            """
+            class `a b`[T]
+
+            object Test {
+              def process(x: `a b`[Int], y: `a b` [Int]): Unit = {}
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void wildcardWithTypeParameters() {
+        rewriteRun(
+          scala(
+            """
+            trait Test[F[_[_], _], G[+_[_[_]]]] {
+              def lift[H[_[_]]](x: Int): Int = x
+            }
+            """
+          )
+        );
+    }
+
+    @Test
     void higherKindedTypes() {
         rewriteRun(
           scala(

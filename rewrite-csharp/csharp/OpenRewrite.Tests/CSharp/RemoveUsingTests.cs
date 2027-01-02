@@ -25,8 +25,19 @@ public class RemoveUsingTests : RewriteTest
     {
         var cu = Parse(source);
         Assert.Equal(source, new CSharpPrinter<object>().Print(cu));
-        return new CSharpPrinter<object>().Print(new RemoveUsing<int>(type).Visit(cu, 0)!);
+        cu = (CompilationUnit)new RemoveUsing<int>(type).Visit(cu, 0)!;
+        var after = new CSharpPrinter<object>().Print(cu);
+        Assert.Equal(Lists(Parse(after)), Lists(cu));
+        return after;
     }
+
+    /// <summary>What the lists of usings and members hold, which a parser splits by the last using.</summary>
+    private static IEnumerable<string> Lists(CompilationUnit cu) =>
+        AddUsing.Namespaces(cu.Members).Select(ns => (ns.Usings, ns.Members)).Prepend((cu.Usings, cu.Members))
+            .Select(lists => Kinds(lists.Item1) + " | " + Kinds(lists.Item2));
+
+    private static string Kinds(IList<JRightPadded<Statement>> list) =>
+        string.Join(", ", list.Select(s => s.Element.GetType().Name));
 
     private static void AssertKept(string source, string type) => Assert.Equal(source, Remove(source, type));
 
@@ -36,6 +47,10 @@ public class RemoveUsingTests : RewriteTest
     [InlineData("using static System.Math;", "System.Math")]
     [InlineData("using Builder = System.Text.StringBuilder;", "System.Text.StringBuilder")]
     [InlineData("using T = System.Text;", "System.Text.StringBuilder")]
+    [InlineData("using global::System.Text;", "System.Text.StringBuilder")]
+    [InlineData("using static global :: System.Math;", "System.Math")]
+    [InlineData("using T = global::System.Text;", "System.Text.StringBuilder")]
+    [InlineData("using System.\\u0054ext;", "System.Text.StringBuilder")]
     public void RemovesAUsingThatNothingNeeds(string directive, string type)
     {
         var source = $$"""
@@ -79,6 +94,7 @@ public class RemoveUsingTests : RewriteTest
     [InlineData("using OldAttribute = System.ObsoleteAttribute;", "[Old] void M() { }", "System.ObsoleteAttribute")]
     [InlineData("using T = System.Text;", "T.Encoding e;", "System.Text.StringBuilder")]
     [InlineData("using T = System.Text;", "T::Encoding e;", "System.Text.StringBuilder")]
+    [InlineData("using global::System.Text;", "Encoding e;", "System.Text.StringBuilder")]
     // only a documentation comment names it
     [InlineData("using System.Text;", "/// <summary><see cref=\"Encoding\"/></summary>\n    void M() { }", "System.Text.StringBuilder")]
     [InlineData("using System.Text;", "/** <see cref=\"Encoding\"/> */\n    void M() { }", "System.Text.StringBuilder")]
@@ -98,6 +114,14 @@ public class RemoveUsingTests : RewriteTest
                 {{member}}
             }
             """, type);
+
+    [Theory]
+    [InlineData("int M(int T) => T;")]
+    [InlineData("int M() { var T = 1; return T; }")]
+    [InlineData("int T; int M() => this.T + T;")]
+    public void AVariableDoesNotKeepAnAliasOfItsName(string member) =>
+        Assert.Equal($"class C {{ {member} }}",
+            Remove($"using T = System.Text;\n\nclass C {{ {member} }}", "System.Text.StringBuilder"));
 
     [Theory]
     [InlineData("System.Text.StringBuilder b;")]
@@ -304,6 +328,15 @@ public class RemoveUsingTests : RewriteTest
     [InlineData(
         "#region Usings\nusing System.Text;\nusing System.IO;\n#endregion\n\n",
         "#region Usings\nusing System.IO;\n#endregion\n\n")]
+    [InlineData(
+        "#nullable enable\nusing System.Text;\n\n",
+        "#nullable enable\n\n")]
+    [InlineData(
+        "namespace N;\n#nullable enable\nusing System.Text;\n\n",
+        "namespace N;\n#nullable enable\n\n")]
+    [InlineData(
+        "namespace N;\nusing System.IO;\n#nullable enable\nusing System.Text;\n\n",
+        "namespace N;\nusing System.IO;\n#nullable enable\n\n")]
     public void KeepsCommentsAndTheLayout(string usings, string expected)
     {
         const string rest = "class C { }\n";

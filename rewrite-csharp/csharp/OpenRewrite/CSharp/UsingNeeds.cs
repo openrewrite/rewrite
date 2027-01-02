@@ -105,9 +105,11 @@ internal sealed partial class UsingNeeds
         names.Contains(type) ||
         type.EndsWith("Attribute", StringComparison.Ordinal) && names.Contains(type[..^"Attribute".Length]);
 
-    /// <summary>The namespace or type that a using names, as <see cref="WithoutVerbatim"/> writes it.</summary>
+    /// <summary>The namespace or type that a using names, without <c>@</c> and escapes.</summary>
     internal static string? NameOf(UsingDirective directive) =>
-        AddUsing.QualifiedNameOf(directive.NamespaceOrType) is { } name ? WithoutVerbatim(name) : null;
+        AddUsing.QualifiedNameOf(directive.NamespaceOrType) is { } name
+            ? string.Join(".", name.Split('.').Select(part => Cs.GetValueText(part)))
+            : null;
 
     /// <summary>A name without the <c>@</c> that code can write before any identifier and the type model writes only
     /// before keywords.</summary>
@@ -266,7 +268,10 @@ internal sealed partial class UsingNeeds
                     break;
             }
 
-            Need(needs => needs._names.Add(name));
+            if (identifier.FieldType == null && !IsDeclaredName(identifier))
+            {
+                Need(needs => needs._names.Add(name));
+            }
             NeedMemberOf((identifier.FieldType as JavaType.Variable)?.Owner ?? (identifier.Type as JavaType.Method)?.DeclaringType);
             if (identifier.Type is null or JavaType.Unknown)
             {

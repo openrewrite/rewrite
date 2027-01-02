@@ -578,8 +578,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                 boolean annotated = !ident.getAnnotations().isEmpty();
                 // a variable of the type can share its name and isn't a reference to it. An enum constant's name has
                 // no field type.
-                if (ident.getFieldType() == null && !(parent instanceof J.EnumValue) &&
-                    ident.getSimpleName().equals(className)) {
+                boolean isTypeName = ident.getFieldType() == null && !(parent instanceof J.EnumValue);
+                boolean isShortName = isTypeName && !ident.getSimpleName().equals(className) &&
+                        ident.getSimpleName().equals(service(ImportService.class).shortTypeName(getCursor(), className));
+                if (isTypeName && (isShortName || ident.getSimpleName().equals(className))) {
                     if (isDeclarationName(parent, ident)) {
                         // a declaration's own name is a simple name, even where a reference would be qualified
                         if (targetType instanceof JavaType.FullyQualified) {
@@ -600,7 +602,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
                                     qualifiedName(target, ident.getPrefix());
                         } else {
                             if (hasNoConflictingName(sf)) {
-                                ident = ident.withSimpleName(((JavaType.FullyQualified) targetType).getClassName());
+                                String name = ((JavaType.FullyQualified) targetType).getClassName();
+                                String shortTarget = isShortName ? service(ImportService.class).shortTypeName(getCursor(), name) : null;
+                                ident = ident.withSimpleName(shortTarget == null || isOtherTypeName(shortTarget, sf) ?
+                                        name : shortTarget);
                             } else if (annotated) {
                                 ident = ident.withSimpleName(TypeUtils.withoutArity(((JavaType.FullyQualified) targetType).getFullyQualifiedName()));
                             } else {
@@ -961,6 +966,10 @@ public class ChangeType extends Recipe implements RenamingRecipe {
             // a nested target is written through its outermost class, so that name has to be free as well
             return !otherTypeNames.contains(newType.getClassName()) &&
                    !otherTypeNames.contains(getTopLevelClassName(newType).getClassName());
+        }
+
+        private boolean isOtherTypeName(String name, @Nullable JavaSourceFile sf) {
+            return sf != null && otherTypeNames(sf, (JavaType.FullyQualified) targetType).contains(name);
         }
 
         /**

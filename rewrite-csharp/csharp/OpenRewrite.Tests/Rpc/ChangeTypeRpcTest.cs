@@ -162,10 +162,8 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
     [InlineData("Old.Box`1", "New.Crate`1", "using X = Old; class C { X::Box<int> a; }", "using X = Old; class C { New.Crate<int> a; }")]
     [InlineData("Old.Item", "Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { global::Crate a; }")]
     [InlineData("Old.Box`1", "Top`1", "using X = Old; class C { X::Box<int> a; }", "using X = Old; class C { global::Top<int> a; }")]
-    public async Task RenamesAliasQualifiedNames(string oldName, string newName, string source, string expected)
-    {
-        // given
-        var declarations = CSharpSyntaxTree.ParseText("""
+    public Task RenamesAliasQualifiedNames(string oldName, string newName, string source, string expected) =>
+        AssertRenames(oldName, newName, source, expected, """
             public class Plain { public class Inner { } public static int Count; public static int Make() => 1; }
             public class Top<T> { public class Inner { } }
             public class Crate { }
@@ -177,6 +175,40 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
                 public class Outer { public class Crate { } }
             }
             """);
+
+    [Theory]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using N; [Old] class C { }", "using N; [New] class C { }")]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using N; [Old(1)] class C { }", "using N; [New(1)] class C { }")]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using X = N; [X::Old] class C { }", "using X = N; [X::New] class C { }")]
+    [InlineData("N.BoxAttribute`1", "N.CrateAttribute`1", "using N; [Box<int>] class C { }", "using N; [Crate<int>] class C { }")]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using N; [OldAttribute] class C { }", "using N; [NewAttribute] class C { }")]
+    // the new name has no suffix to leave out
+    [InlineData("N.OldAttribute", "N.Marker", "using N; [Old] class C { }", "using N; [Marker] class C { }")]
+    [InlineData("N.Marker", "N.NewAttribute", "using N; [Marker] class C { }", "using N; [NewAttribute] class C { }")]
+    // the short name is an alias
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using Old = N.OldAttribute; [Old] class C { }", "using Old = N.NewAttribute; [Old] class C { }")]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "namespace M { using Old = N.OldAttribute; [Old] class C { } }", "namespace M { using Old = N.NewAttribute; [Old] class C { } }")]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using OldAttribute = N.OldAttribute; [Old] class C { }", "using OldAttribute = N.NewAttribute; [Old] class C { }")]
+    // the short new name is taken
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using N; using New = N.Marker; [Old] class C { }", "using N; using New = N.Marker; [NewAttribute] class C { }")]
+    [InlineData("N.OldAttribute", "N.NewAttribute", "using N; [Old] class C { class New : System.Attribute { } }", "using N; [NewAttribute] class C { class New : System.Attribute { } }")]
+    public Task RenamesAttributesWrittenWithoutTheirSuffix(string oldName, string newName, string source, string expected) =>
+        AssertRenames(oldName, newName, source, expected, """
+            namespace N
+            {
+                public class OldAttribute : System.Attribute { public OldAttribute() { } public OldAttribute(int i) { } }
+                public class NewAttribute : System.Attribute { public NewAttribute() { } public NewAttribute(int i) { } }
+                public class Marker : System.Attribute { }
+                public class BoxAttribute<T> : System.Attribute { }
+                public class CrateAttribute<T> : System.Attribute { }
+            }
+            """, attributes: true);
+
+    private static async Task AssertRenames(string oldName, string newName, string source, string expected, string declared,
+        bool attributes = false)
+    {
+        // given
+        var declarations = CSharpSyntaxTree.ParseText(declared);
         var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
         var syntax = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create("Before", [syntax, declarations], refs,
@@ -208,6 +240,13 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
         var parsed = new CSharpParser().Parse(expected, semanticModel: model);
         var fresh = new Dictionary<SourceFile, RewriteTest.FreshParse> { [after] = new(expectedSyntax, parsed, model) };
         TreeShapes.AssertParserShaped(new ChangeType(), [new Result(before, after)], fresh);
+        if (attributes)
+        {
+            // ChangeType leaves the constructor an attribute calls as it is, so only the other types are checked
+            Assert.DoesNotContain(TypeAttribution.Find(after, model, owners: false),
+                d => d.Property != nameof(CalledMethod) && d.Actual.Contains(oldName));
+            return;
+        }
         TypeAttribution.AssertRecipeOutput(new ChangeType(), [new Result(before, after)], fresh);
     }
 

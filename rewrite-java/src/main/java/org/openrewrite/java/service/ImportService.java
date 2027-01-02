@@ -64,6 +64,14 @@ public class ImportService {
         return false;
     }
 
+    /**
+     * The shorter name that also refers to a class at the cursor, or {@code null} if the language has none there. A C#
+     * attribute can be written {@code [Obsolete]} for the class {@code ObsoleteAttribute}.
+     */
+    public @Nullable String shortTypeName(Cursor typeName, String className) {
+        return null;
+    }
+
     public <J2 extends J> JavaVisitor<ExecutionContext> shortenAllFullyQualifiedTypeReferences() {
         return new ShortenFullyQualifiedTypeReferences().getVisitor();
     }
