@@ -79,6 +79,20 @@ class AutoFormatTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepAnnotationsOnBrackets() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  Object o = new int @Deprecated [2] @Deprecated [3];
+                  int a @Deprecated [];
+              }
+              """
+          )
+        );
+    }
+
     private static Consumer<RecipeSpec> autoFormat(UnaryOperator<WrappingAndBracesStyle> wrapping) {
         return spec -> spec.recipe(new AutoFormat(null))
           .parser(JavaParser.fromJavaVersion()

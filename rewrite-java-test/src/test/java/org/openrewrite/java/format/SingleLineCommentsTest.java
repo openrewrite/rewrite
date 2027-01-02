@@ -61,7 +61,8 @@ class SingleLineCommentsTest implements RewriteTest {
               }
 
               class Test {
-                  Object o = new int @A("//a") [2]; //b
+                  Object o = new int @A("//a")
+                      [2]; //b
                   int i @A("//a") [];
                   int m() @A("//a") [] {
                       return null;
@@ -77,7 +78,8 @@ class SingleLineCommentsTest implements RewriteTest {
               }
 
               class Test {
-                  Object o = new int @A("//a") [2]; // b
+                  Object o = new int @A("//a")
+                      [2]; // b
                   int i @A("//a") [];
                   int m() @A("//a") [] {
                       return null;
