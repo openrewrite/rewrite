@@ -478,6 +478,57 @@ class CompilationUnitTest implements RewriteTest {
     }
 
     @Test
+    void chainedPackageClauses() {
+        rewriteRun(
+          scala(
+            """
+            package org.example
+
+            // the inner package
+            package  a.`type`
+            package c
+
+            import scala.collection.mutable
+
+            class A { def twice(x: Int): Int = x * 2 }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getPackageDeclaration().getPackageName()).isEqualTo("org.example.a.type.c");
+                assertThat(cu.getImports()).hasSize(1);
+                assertThat(cu.getClasses()).singleElement().satisfies(c ->
+                  assertThat(c.getType().getFullyQualifiedName()).isEqualTo("org.example.a.type.c.A"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void chainedPackageClausesOnOneLine() {
+        rewriteRun(
+          scala(
+            """
+            package a; package b; class A
+            """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getPackageDeclaration().getPackageName()).isEqualTo("a.b"))
+          )
+        );
+    }
+
+    @Test
+    void indentedPackageAfterPackageClause() {
+        rewriteRun(
+          scala(
+            """
+            package a
+            package b:
+              class A
+            """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getClasses()).hasSize(1))
+          )
+        );
+    }
+
+    @Test
     void twoBracedPackages() {
         rewriteRun(
           scala(
