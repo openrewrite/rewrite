@@ -22,6 +22,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
+import org.openrewrite.java.tree.Javadoc;
 import org.openrewrite.java.tree.Space;
 
 import java.util.ArrayList;
@@ -130,11 +131,13 @@ public final class ImportComments {
     }
 
     /// Counts the leading comments of an import's prefix that still sit on the previous import's line,
-    /// such as a `// NOPMD` trailing it.
+    /// such as a `// NOPMD` trailing it. A Javadoc comment belongs to the class after it, and its `@deprecated`
+    /// gets into the class file.
     public static int endOfLineCommentCount(Space prefix) {
         int count = 0;
         String whitespace = prefix.getWhitespace();
-        while (count < prefix.getComments().size() && !hasLineBreak(whitespace)) {
+        while (count < prefix.getComments().size() && !hasLineBreak(whitespace) &&
+               !(prefix.getComments().get(count) instanceof Javadoc)) {
             whitespace = prefix.getComments().get(count++).getSuffix();
         }
         return count;

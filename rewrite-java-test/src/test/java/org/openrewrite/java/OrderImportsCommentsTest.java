@@ -48,6 +48,28 @@ class OrderImportsCommentsTest implements RewriteTest {
         spec.recipe(new OrderImports(false, null));
     }
 
+    @Test
+    void keepJavadocOnLineOfImportWithClass() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+              import java.io.File; /* Files */ /** @deprecated */ class A {
+                  List<File> files;
+              }
+              """,
+            """
+              import java.io.File; /* Files */
+              import java.util.List;
+
+              /** @deprecated */ class A {
+                  List<File> files;
+              }
+              """
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void preserveMarkerInstancesWhenOrderingImports(boolean existingMarker) {
