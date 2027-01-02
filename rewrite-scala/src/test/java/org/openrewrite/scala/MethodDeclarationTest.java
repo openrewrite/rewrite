@@ -28,6 +28,20 @@ import static org.openrewrite.scala.Assertions.scala;
 class MethodDeclarationTest implements RewriteTest {
 
     @Test
+    void commentsAfterTheExtensionKeyword() {
+        rewriteRun(
+            scala(
+                """
+                object Test {
+                  extension /* extension */ (i: Int)
+                    def twice = i * 2
+                }
+                """
+            )
+        );
+    }
+
+    @Test
     void extraSpaceBetweenModifierAndDef() {
         rewriteRun(
             scala(
@@ -245,12 +259,42 @@ class MethodDeclarationTest implements RewriteTest {
     }
 
     @Test
+    void commentNamingMacroBeforeMacroImplementation() {
+        rewriteRun(
+          scala(
+            """
+            import scala.language.experimental.macros
+            import scala.reflect.macros.blackbox
+
+            object Macros {
+              def hello(): Unit = macro /* macro */ helloImpl
+              def helloImpl(c: blackbox.Context)(): c.Expr[Unit] = ???
+            }
+            """
+          )
+        );
+    }
+
+    @Test
     void methodWithTypeParameters() {
         rewriteRun(
             scala(
                 """
                 object Test {
                   def identity[T](x: T): T = x
+                }
+                """
+            )
+        );
+    }
+
+    @Test
+    void nestedCommentHoldingABracketInTypeParameters() {
+        rewriteRun(
+            scala(
+                """
+                object Test {
+                  def identity[T /* [ /* ] */ ] */](x: T): T = x
                 }
                 """
             )

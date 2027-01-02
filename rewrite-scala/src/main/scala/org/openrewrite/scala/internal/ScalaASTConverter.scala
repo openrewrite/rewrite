@@ -119,6 +119,12 @@ class ScalaASTConverter {
           } else innermost.stats
 
         statements.addAll(convertBody(rawStats, visitor))
+        if (packageDecl != null) {
+          visitor.endMarkerOf(innermost).foreach { case (endStart, nameStart) =>
+            packageDecl = visitor.endMarkerAfter(packageDecl, endStart, nameStart,
+              Math.max(0, innermost.span.end - visitor.getOffsetAdjustment))
+          }
+        }
       case _ =>
         statements.addAll(convertBody(Seq(tree), visitor))
     }

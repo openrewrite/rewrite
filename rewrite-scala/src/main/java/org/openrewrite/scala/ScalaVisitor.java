@@ -27,6 +27,8 @@ import org.openrewrite.java.tree.JLeftPadded;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.marker.Marker;
+import org.openrewrite.scala.marker.EndMarker;
 import org.openrewrite.scala.tree.S;
 
 /**
@@ -64,6 +66,18 @@ public class ScalaVisitor<P> extends JavaVisitor<P> {
         c = c.withEof(visitSpace(c.getEof(), Space.Location.COMPILATION_UNIT_EOF, p));
 
         return c;
+    }
+
+    @Override
+    public <M extends Marker> M visitMarker(Marker marker, P p) {
+        Marker m = super.visitMarker(marker, p);
+        if (m instanceof EndMarker) {
+            EndMarker end = (EndMarker) m;
+            end = end.withBeforeEnd(visitSpace(end.getBeforeEnd(), Space.Location.LANGUAGE_EXTENSION, p));
+            m = end.withBeforeName(visitSpace(end.getBeforeName(), Space.Location.LANGUAGE_EXTENSION, p));
+        }
+        //noinspection unchecked
+        return (M) m;
     }
 
     @Override
