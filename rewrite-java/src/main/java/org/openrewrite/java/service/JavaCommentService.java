@@ -44,6 +44,7 @@ import static java.util.Collections.emptyList;
 public class JavaCommentService extends CommentService {
 
     private static final Pattern NEWLINE = Pattern.compile("\\R");
+    private static final Pattern UNICODE_ESCAPE = Pattern.compile("(?<!\\\\)((?:\\\\\\\\)*)\\\\u");
 
     @Override
     public List<String> getComments(Cursor cursor) {
@@ -69,7 +70,8 @@ public class JavaCommentService extends CommentService {
     public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement, @Nullable String suffix) {
         // J has no child-content notion for comments, so FIRST_CHILD behaves as BEFORE.
         Tree tree = cursor.getValue();
-        if (!(tree instanceof J) || hasEquivalentComment(cursor, text)) {
+        String commentText = commentText(cursor, text, multiline);
+        if (!(tree instanceof J) || hasEquivalentComment(cursor, commentText)) {
             return tree;
         }
         J j = (J) tree;
@@ -84,11 +86,29 @@ public class JavaCommentService extends CommentService {
         if (!multiline && !indent.contains("\n")) {
             indent = "\n" + indent;
         }
-        String commentText = multiline ? text : NEWLINE.matcher(text).replaceAll(" ");
-
         TextComment comment = new TextComment(multiline, commentText, indent, Markers.EMPTY);
         J withComment = j.withComments(ListUtils.concat(j.getComments(), comment));
         return autoFormat(cursor, withComment);
+    }
+
+    /**
+     * The text without what would end the comment early or keep the file from compiling.
+     */
+    private static String commentText(Cursor cursor, String text, boolean multiline) {
+        // Java and Groovy read unicode escapes in comments too, and the `u` of a path like `C:/users` with backslashes
+        // starts a broken one
+        String commentText = UNICODE_ESCAPE.matcher(text).replaceAll("$1\\\\\\\\u");
+        if (!multiline) {
+            return NEWLINE.matcher(commentText).replaceAll(" ");
+        }
+        while (commentText.contains("*/")) {
+            commentText = commentText.replace("*/", "*");
+        }
+        // Kotlin nests comments, so this would open another one
+        while (cursor.firstEnclosing(J.CompilationUnit.class) == null && commentText.contains("/*")) {
+            commentText = commentText.replace("/*", "/");
+        }
+        return commentText;
     }
 
     /**

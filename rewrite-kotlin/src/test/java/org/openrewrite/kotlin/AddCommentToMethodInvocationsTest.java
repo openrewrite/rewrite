@@ -78,4 +78,20 @@ class AddCommentToMethodInvocationsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void openingTagInComment() {
+        rewriteRun(
+          spec -> spec.recipe(new AddCommentToMethodInvocations("all of a/*", "java.lang.Integer parseInt(..)")),
+          kotlin(
+            """
+              val i = Integer.parseInt("1")
+              """,
+            """
+              val i = /* all of a/ */ Integer.parseInt("1")
+              """
+          )
+        );
+    }
+
 }
