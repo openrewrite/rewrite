@@ -121,6 +121,6 @@ public class JavaImportValidationService implements ImportValidationService {
     }
 
     private static String name(J.Import anImport) {
-        return "import " + (anImport.isStatic() ? "static " : "") + anImport.getQualid().printTrimmed();
+        return "import " + (anImport.isStatic() ? "static " : "") + PackageNameUtils.getName(anImport.getQualid());
     }
 }

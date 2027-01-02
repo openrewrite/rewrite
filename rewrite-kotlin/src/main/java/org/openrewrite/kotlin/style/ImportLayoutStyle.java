@@ -31,9 +31,9 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.kotlin.KotlinStyle;
-import org.openrewrite.kotlin.internal.KotlinPrinter;
 import org.openrewrite.marker.Markers;
 
 import java.io.IOException;
@@ -486,7 +486,7 @@ public class ImportLayoutStyle implements KotlinStyle {
 
     public static boolean isPackageAlwaysFolded(List<Block> packagesToFold, J.Import checkImport) {
         boolean isPackageFolded = false;
-        String anImportName = checkImport.getQualid().printTrimmed(new KotlinPrinter<>());
+        String anImportName = PackageNameUtils.getName(checkImport.getQualid());
         for (Block block : packagesToFold) {
             Block.ImportPackage importPackage = (Block.ImportPackage) block;
             if (importPackage.packageWildcard.matcher(anImportName).matches()) {
@@ -628,8 +628,8 @@ public class ImportLayoutStyle implements KotlinStyle {
 
             // VisibleForTesting
             static final Comparator<JRightPadded<J.Import>> IMPORT_SORTING = (i1, i2) -> {
-                String[] import1 = i1.getElement().getQualid().printTrimmed().split("\\.");
-                String[] import2 = i2.getElement().getQualid().printTrimmed().split("\\.");
+                String[] import1 = PackageNameUtils.getName(i1.getElement().getQualid()).split("\\.");
+                String[] import2 = PackageNameUtils.getName(i2.getElement().getQualid()).split("\\.");
 
                 for (int i = 0; i < Math.min(import1.length, import2.length); i++) {
                     int diff = import1[i].compareTo(import2[i]);
@@ -664,7 +664,7 @@ public class ImportLayoutStyle implements KotlinStyle {
                     return false;
                 }
 
-                return packageWildcard.matcher(anImport.getElement().getQualid().printTrimmed()).matches();
+                return packageWildcard.matcher(PackageNameUtils.getName(anImport.getElement().getQualid())).matches();
             }
 
             @Override
@@ -714,7 +714,7 @@ public class ImportLayoutStyle implements KotlinStyle {
                         }
                     }
 
-                    Predicate<JRightPadded<J.Import>> predicate = distinctBy(t -> t.getElement().printTrimmed(new KotlinPrinter<>()));
+                    Predicate<JRightPadded<J.Import>> predicate = distinctBy(t -> importKey(t.getElement()));
                     for (JRightPadded<J.Import> importJRightPadded : importGroup) {
                         if (predicate.test(importJRightPadded)) {
                             ordered.add(importJRightPadded);
@@ -803,6 +803,12 @@ public class ImportLayoutStyle implements KotlinStyle {
             s.append(block).append("\n");
         }
         return s.toString();
+    }
+
+    /** Identifies an import by what it names, ignoring formatting. */
+    private static String importKey(J.Import anImport) {
+        J.Identifier alias = anImport.getAlias();
+        return PackageNameUtils.getName(anImport.getQualid()) + (alias == null ? "" : " as " + alias.getSimpleName());
     }
 
     private static String packageOrOuterClassName(JRightPadded<J.Import> anImport) {
