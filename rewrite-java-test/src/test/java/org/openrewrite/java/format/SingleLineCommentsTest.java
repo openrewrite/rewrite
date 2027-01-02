@@ -84,4 +84,44 @@ class SingleLineCommentsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void annotationsOnBrackets() {
+        rewriteRun(
+          java(
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+                  String value();
+              }
+
+              class Test {
+                  Object o = new int @A("//a") [2]; //b
+                  int i @A("//a") [];
+                  int m() @A("//a") [] {
+                      return null;
+                  }
+              }
+              """,
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+                  String value();
+              }
+
+              class Test {
+                  Object o = new int @A("//a") [2]; // b
+                  int i @A("//a") [];
+                  int m() @A("//a") [] {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
 }

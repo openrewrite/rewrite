@@ -25,6 +25,15 @@ class TrailingComma(Marker):
     def suffix(self) -> Space: ...
 
 @dataclass(frozen=True)
+class DimensionAnnotations(Marker):
+    _id: int | UUID
+    _annotations: list[Annotation]
+
+
+    @property
+    def annotations(self) -> list[Annotation]: ...
+
+@dataclass(frozen=True)
 class OmitParentheses(Marker):
     _id: int | UUID
 

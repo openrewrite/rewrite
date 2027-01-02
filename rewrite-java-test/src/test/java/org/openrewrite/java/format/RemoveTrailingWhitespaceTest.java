@@ -73,4 +73,46 @@ class RemoveTrailingWhitespaceTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void annotationsOnBrackets() {
+        rewriteRun(
+          java(
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+                  String value();
+              }
+
+              class Test {
+                  Object o = new int @A(\"""
+                      a\s\s
+                      b\""") [2];\s\s
+                  int i @A(\"""
+                      a\s\s
+                      b\""") [];
+              }
+              """,
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @interface A {
+                  String value();
+              }
+
+              class Test {
+                  Object o = new int @A(\"""
+                      a\s\s
+                      b\""") [2];
+                  int i @A(\"""
+                      a\s\s
+                      b\""") [];
+              }
+              """
+          )
+        );
+    }
 }

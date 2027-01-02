@@ -598,6 +598,8 @@ public class RpcReceiveQueue
                 typeof(OmitParentheses),
             "org.openrewrite.java.marker.TrailingComma" =>
                 typeof(TrailingComma),
+            "org.openrewrite.java.marker.DimensionAnnotations" =>
+                typeof(DimensionAnnotations),
             "org.openrewrite.java.marker.OmitBraces" =>
                 typeof(OmitBraces),
             "org.openrewrite.java.marker.NullSafe" =>
