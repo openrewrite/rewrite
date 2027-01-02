@@ -1403,6 +1403,69 @@ class JavaTemplateMatchTest implements RewriteTest {
     }
 
     @Test
+    void explicitTypeArgumentsOfNestedCallOnlyMatchTemplateThatHasThem() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+              final JavaTemplate before = JavaTemplate.builder(
+                "#{c:any(java.util.Comparator<T>)}.thenComparing(java.util.Comparator.comparingInt(#{f:any(java.util.function.ToIntFunction<S>)}))")
+                .bindType("java.util.Comparator<T>").genericTypes("S", "T extends S").build();
+              final JavaTemplate after = JavaTemplate.builder(
+                "#{c:any(java.util.Comparator<T>)}.thenComparingInt(#{f:any(java.util.function.ToIntFunction<S>)})")
+                .bindType("java.util.Comparator<T>").genericTypes("S", "T extends S").build();
+
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  JavaTemplate.Matcher matcher = before.matcher(getCursor());
+                  if (matcher.find()) {
+                      return after.apply(getCursor(), method.getCoordinates().replace(), matcher.parameter(0), matcher.parameter(1));
+                  }
+                  return super.visitMethodInvocation(method, ctx);
+              }
+          })),
+          java(
+            """
+              import java.util.Comparator;
+
+              class Test {
+                  static int over(Object o) {
+                      return 1;
+                  }
+
+                  static int over(String s) {
+                      return -s.length();
+                  }
+
+                  void test(Comparator<String> c) {
+                      // without the type argument, `o` is a `String` and the lambda calls the other `over`
+                      c.thenComparing(Comparator.<Object>comparingInt(o -> over(o)));
+                      c.thenComparing(Comparator.comparingInt(String::length));
+                  }
+              }
+              """,
+            """
+              import java.util.Comparator;
+
+              class Test {
+                  static int over(Object o) {
+                      return 1;
+                  }
+
+                  static int over(String s) {
+                      return -s.length();
+                  }
+
+                  void test(Comparator<String> c) {
+                      // without the type argument, `o` is a `String` and the lambda calls the other `over`
+                      c.thenComparing(Comparator.<Object>comparingInt(o -> over(o)));
+                      c.thenComparingInt(String::length);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void explicitTypeArgumentsBeforeVarargs() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
