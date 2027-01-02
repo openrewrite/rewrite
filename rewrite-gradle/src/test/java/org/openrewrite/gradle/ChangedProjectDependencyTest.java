@@ -24,6 +24,8 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpecs;
 
+import java.nio.file.Path;
+
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
@@ -135,6 +137,25 @@ class ChangedProjectDependencyTest implements RewriteTest {
                   testFixturesApi 'io.netty:netty-common:4.1.142.Final'
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void changeThatDoesNotReachOtherProjects() {
+        rewriteRun(
+          spec -> spec.afterRecipe(run -> assertThat(run.getChangeset().getAllResults())
+            .extracting(result -> requireNonNull(result.getAfter()).getSourcePath())
+            .containsExactly(Path.of("lib/build.gradle"))),
+          settingsGradle("include 'app', 'lib'"),
+          buildGradle(
+            project("testImplementation 'io.netty:netty-handler:4.1.130.Final'"),
+            project("testImplementation 'io.netty:netty-handler:4.1.142.Final'"),
+            spec -> spec.path("lib/build.gradle")
+          ),
+          buildGradle(
+            project("implementation project(':lib')"),
+            spec -> spec.path("app/build.gradle")
           )
         );
     }
