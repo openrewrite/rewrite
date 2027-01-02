@@ -214,6 +214,9 @@ export class JavaScriptTypeMapping {
     // that would populate it, for {@link completeClass}.
     private readonly shallowClasses = new Map<Type.Class, ts.Type>();
 
+    // The specifiers a file names each module by, for {@link installedModuleSpecifier}.
+    private readonly moduleSpecifiers = new WeakMap<ts.SourceFile, Map<ts.SourceFile, string[]>>();
+
     private readonly checker: ts.TypeChecker;
 
     /**
@@ -1811,12 +1814,14 @@ export class JavaScriptTypeMapping {
                 // A namespace import of an ES module is typed as its anonymous namespace object, so the
                 // module is what declares its members, and its `default` is the default export. One
                 // declared as a TypeScript namespace (`export = React`) keeps that namespace's name.
-                // An installed module's object is named after its package, so where the receiver is an
-                // import's alias, which resolves to the module its specifier names, the specifier wins.
+                // An installed module's object is named after its package, so a specifier in this file that
+                // resolves to that module wins, however the receiver came to hold it.
                 const receiverBinding = this.bindingOf(calleeExpression.expression);
                 const anonymous = !mappedType || mappedType.kind !== Type.Kind.Class ||
-                    (mappedType as Type.Class).fullyQualifiedName.startsWith('{') ||
-                    (isImport && this.isInstalledModuleObject(exprType));
+                    (mappedType as Type.Class).fullyQualifiedName.startsWith('{');
+                const receiverModule = receiverBinding && receiverBinding.kind !== 'namespace' ? undefined :
+                    this.installedModuleSpecifier(exprType, calleeExpression.getSourceFile(), receiverBinding?.module) ??
+                    (anonymous ? receiverBinding?.module : undefined);
 
                 const declaringClass = this.declaringClassOf(symbol);
                 const memberFunction = !declaringClass && !declaringNamespace &&
@@ -1830,8 +1835,8 @@ export class JavaScriptTypeMapping {
                 } else if (declaringNamespace) {
                     // A callable module's receiver is typed as its function, which names no declaration
                     declaringType = moduleClass(this.namespaceName(declaringNamespace));
-                } else if (receiverBinding?.kind === 'namespace' && anonymous) {
-                    declaringType = moduleClass(receiverBinding.module);
+                } else if (receiverModule) {
+                    declaringType = moduleClass(receiverModule);
                     if (methodName === 'default') {
                         methodName = '<default>';
                     }
@@ -2204,8 +2209,29 @@ export class JavaScriptTypeMapping {
             this.checker.getSymbolAtLocation(statement.expression)?.declarations?.includes(declaration) === true);
     }
 
-    private isInstalledModuleObject(type: ts.Type): boolean {
-        return !!type.getSymbol()?.declarations?.some(d => ts.isSourceFile(d) && this.isInstalled(d.fileName));
+    /**
+     * The specifier `file` names an installed module by, given the type of that module's object, or
+     * undefined for any other type or where no specifier in `file` resolves to the module. `bound` is
+     * the specifier the object is bound to, which wins where several resolve to the module.
+     */
+    private installedModuleSpecifier(type: ts.Type, file: ts.SourceFile, bound: string | undefined): string | undefined {
+        const module = type.getSymbol()?.declarations?.find(ts.isSourceFile);
+        if (!module || !this.isInstalled(module.fileName)) {
+            return undefined;
+        }
+        let specifiers = this.moduleSpecifiers.get(file);
+        if (!specifiers) {
+            this.moduleSpecifiers.set(file, specifiers = new Map());
+            // TypeScript lists an import's, a dynamic `import()`'s and, in a JavaScript file, a `require()`'s
+            for (const specifier of ((file as any).imports ?? []) as ts.StringLiteralLike[]) {
+                const resolved = this.checker.getSymbolAtLocation(specifier)?.declarations?.find(ts.isSourceFile);
+                if (resolved) {
+                    specifiers.set(resolved, [...specifiers.get(resolved) ?? [], moduleName(specifier.text)]);
+                }
+            }
+        }
+        const names = specifiers.get(module);
+        return names?.find(name => name === bound) ?? names?.[0];
     }
 
     /** Whether a path is in a package installed under the source, where a package's own files are not. */

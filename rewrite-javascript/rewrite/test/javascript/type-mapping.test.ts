@@ -3646,6 +3646,142 @@ describe('JavaScript type mapping', () => {
             }, {unsafeCleanup: true});
         });
 
+        /** `pkg/headers` has a default export, so that what `await import()` gives is the module's own object. */
+        const installHeadersPackage = (repo: string) => {
+            const root = path.join(repo, 'node_modules', 'pkg');
+            fs.mkdirSync(root, {recursive: true});
+            fs.writeFileSync(path.join(root, 'package.json'), '{"name": "pkg", "version": "1.0.0", "types": "index.d.ts"}');
+            fs.writeFileSync(path.join(root, 'index.d.ts'), "export * as headers from './headers';");
+            fs.writeFileSync(path.join(root, 'headers.d.ts'),
+                'export declare function cookies(): void; export default function main(): void;');
+        };
+
+        test('a call through a subpath module that no import binds attributes to the subpath', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                installHeadersPackage(repo.path);
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import * as h from 'pkg/headers';
+
+                                async function dynamic() {
+                                    const m = await import('pkg/headers');
+                                    m.cookies();
+                                    m.default();
+                                    (await import('pkg/headers')).cookies();
+                                    const spelled = await import('pkg/headers.js');
+                                    spelled.cookies();
+                                }
+
+                                (h).cookies();
+                                const k = h;
+                                k.cookies();
+                            `,
+                            //@formatter:off
+                            `
+                                import * as h from 'pkg/headers';
+
+                                async function dynamic() {
+                                    const m = await import('pkg/headers');
+                                    /*~~(pkg/headers#cookies)~~>*/m.cookies();
+                                    /*~~(pkg/headers#<default>)~~>*/m.default();
+                                    /*~~(pkg/headers#cookies)~~>*/(await import('pkg/headers')).cookies();
+                                    const spelled = await import('pkg/headers.js');
+                                    /*~~(pkg/headers.js#cookies)~~>*/spelled.cookies();
+                                }
+
+                                /*~~(pkg/headers#cookies)~~>*/(h).cookies();
+                                const k = h;
+                                /*~~(pkg/headers#cookies)~~>*/k.cookies();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=javascript
+                        javascript(
+                            `
+                                let h3;
+                                h3 = require('pkg/headers');
+                                h3.cookies();
+                                require('pkg/headers').cookies();
+                            `,
+                            //@formatter:off
+                            `
+                                let h3;
+                                h3 = require('pkg/headers');
+                                /*~~(pkg/headers#cookies)~~>*/h3.cookies();
+                                /*~~(pkg/headers#cookies)~~>*/require('pkg/headers').cookies();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(`{"name": "test-project", "version": "1.0.0"}`)
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
+        test('a subpath module keeps its package where the file names it by no specifier, or reads it off another module', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                installHeadersPackage(repo.path);
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import {headers} from 'pkg';
+                                import * as pkg from 'pkg';
+
+                                const k = headers;
+                                k.cookies();
+                                pkg.headers.cookies();
+                            `,
+                            //@formatter:off
+                            `
+                                import {headers} from 'pkg';
+                                import * as pkg from 'pkg';
+
+                                const k = headers;
+                                /*~~(pkg#cookies)~~>*/k.cookies();
+                                /*~~(pkg#cookies)~~>*/pkg.headers.cookies();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=typescript
+                        typescript(
+                            `
+                                import {headers} from 'pkg';
+                                import {cookies} from 'pkg/headers';
+
+                                headers.cookies();
+                                cookies();
+                            `,
+                            //@formatter:off
+                            `
+                                import {headers} from 'pkg';
+                                import {cookies} from 'pkg/headers';
+
+                                /*~~(pkg#cookies)~~>*/headers.cookies();
+                                /*~~(pkg/headers#cookies)~~>*/cookies();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(`{"name": "test-project", "version": "1.0.0"}`)
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
         test('a namespace call keeps the module the checker types its receiver as, where the binding names another', async () => {
             // Only an import's specifier is taken, since an import holds the module it names. A reassigned
             // variable and a local function named \`require\` both read \`beta\` here; the \`brand\` constants
