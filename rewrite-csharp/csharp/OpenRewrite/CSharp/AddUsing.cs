@@ -726,13 +726,14 @@ public static class AddUsing
         return cu.WithEof(map(cu.Eof));
     }
 
-    /// <summary>The dotted text of a possibly-qualified name, as written.</summary>
+    /// <summary>The dotted text of a possibly-qualified name, as written but without <c>global::</c>.</summary>
     public static string? QualifiedNameOf(J? expression) => expression switch
     {
         Identifier id => id.SimpleName,
         FieldAccess fa => QualifiedNameOf(fa.Target) is { } target
             ? target + "." + fa.Name.Element.SimpleName
             : null,
+        AliasQualifiedName { Alias.Element.SimpleName: "global" } alias => QualifiedNameOf(alias.Name),
         _ => null,
     };
 
