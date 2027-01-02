@@ -635,6 +635,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // do this only when a requested bom is absent, otherwise changing property has no effect
                 if (dm != null && isProperty(dm.getRequested().getVersion()) && dm.getRequestedBom() == null) {
                     String propertyKey = MavenProperty.propertyName(dm.getRequested().getVersion());
+                    newerVersion = sharedVersion(dm.getRequested().getVersion(), newerVersion, ctx);
+                    if (newerVersion.equals(d.getVersion())) {
+                        return t;
+                    }
                     if (mustLeaveProperty(dm.getRequested().getVersion(), newerVersion, ctx)) {
                         // The managed entry gets the version when it is in this repository
                         return isManagedEntryInRepository(d.getGroupId(), d.getArtifactId()) ? t :
@@ -670,10 +674,44 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return newerVersion == null ? t : changeDeclaredVersion(dependency, newerVersion, ctx);
             }
 
-            private Xml.Tag changeDeclaredVersion(MavenDependency dependency, String newerVersion, ExecutionContext ctx) {
+            private Xml.Tag changeDeclaredVersion(MavenDependency dependency, String newerVersion, ExecutionContext ctx) throws MavenDownloadingException {
                 String declared = dependency.getTree().getChildValue("version").orElse(null);
+                newerVersion = sharedVersion(declared, newerVersion, ctx);
+                if (newerVersion.equals(dependency.getVersion())) {
+                    return dependency.getTree();
+                }
                 return mustLeaveProperty(declared, newerVersion, ctx) ? dependency.withDeclaredVersion(newerVersion).getTree() :
                         changeChildTagValue(dependency.getTree(), "version", newerVersion, overrideManagedVersion, ctx);
+            }
+
+            /**
+             * The version to change to. When the newest of each dependency using this pom's property differs, that is the
+             * newest they all have, which can be the one they have now. A parent's property is settled while scanning.
+             */
+            private String sharedVersion(@Nullable String requestedVersion, String newerVersion, ExecutionContext ctx) throws MavenDownloadingException {
+                String propertyName = MavenProperty.propertyName(requestedVersion);
+                PomProperty property = propertyName == null || !("${" + propertyName + "}").equals(requestedVersion) ||
+                                       isImplicitlyDefinedVersionProperty(requestedVersion) ? null :
+                        declaredProperty(getResolutionResult(), propertyName);
+                if (property == null || accumulator.upgradedPropertyValue(property) != null ||
+                    !property.getPomFilePath().equals(getResolutionResult().getPom().getRequested().getSourcePath())) {
+                    return newerVersion;
+                }
+                String currentVersion = getResolutionResult().getPom().getValue(requestedVersion);
+                Map<GroupArtifact, List<MavenRepository>> sharing = new LinkedHashMap<>();
+                for (PropertyUse use : currentPropertyUses(property)) {
+                    GroupArtifact ga = use.getGroupArtifact();
+                    if (!requestedVersion.equals(use.getVersion()) || accumulator.projectArtifacts.contains(ga) ||
+                        !matchesGlob(ga.getGroupId(), groupId) || !matchesGlob(ga.getArtifactId(), artifactId)) {
+                        return newerVersion;
+                    }
+                    sharing.put(ga, getResolutionResult().getPom().getRepositories());
+                }
+                if (currentVersion == null || sharing.size() < 2) {
+                    return newerVersion;
+                }
+                String together = versions.upgradeTogether(sharing, currentVersion, pomDownloader(ctx), ctx);
+                return together == null ? newerVersion : together;
             }
 
             /**
@@ -779,6 +817,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         return t;
                     } else if (isProperty(requestedVersion)) {
                         String propertyName = MavenProperty.propertyName(requestedVersion);
+                        newerVersion = sharedVersion(requestedVersion, newerVersion, ctx);
+                        if (newerVersion.equals(version)) {
+                            return t;
+                        }
                         if (mustLeaveProperty(requestedVersion, newerVersion, ctx)) {
                             return managed.withDeclaredVersion(newerVersion).getTree();
                         } else if (propertyName != null) {

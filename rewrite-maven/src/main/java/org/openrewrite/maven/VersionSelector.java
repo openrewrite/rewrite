@@ -29,8 +29,12 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.semver.*;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -102,6 +106,55 @@ public class VersionSelector {
     }
 
     /**
+     * The best match newer than the current version that every one of these dependencies has, or the current version
+     * when they have nothing newer in common. Null unless that is on the same minor line as the newest match of each,
+     * as holding some back further would surprise.
+     *
+     * @param dependencies The dependencies sharing a version, and the repositories of each.
+     */
+    public @Nullable String upgradeTogether(Map<GroupArtifact, List<MavenRepository>> dependencies, String currentVersion,
+                                            MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
+        if (versionComparator instanceof ExactVersion || !isKnown(currentVersion)) {
+            return null;
+        }
+        List<String> common = null;
+        Set<String> lines = new HashSet<>();
+        for (Map.Entry<GroupArtifact, List<MavenRepository>> dependency : dependencies.entrySet()) {
+            List<String> matches = matches(dependency.getKey(), currentVersion, true, downloader, dependency.getValue(), ctx);
+            lines.add(minorLine(matches.isEmpty() ? currentVersion : matches.get(0)));
+            if (common == null) {
+                common = new ArrayList<>(matches);
+            } else {
+                common.retainAll(matches);
+            }
+        }
+        if (common == null || lines.size() != 1) {
+            return null;
+        }
+        for (String version : common.subList(0, Math.min(MAX_VERSIONS_TRIED, common.size()))) {
+            if (!lines.contains(minorLine(version))) {
+                return null;
+            }
+            boolean served = true;
+            for (Map.Entry<GroupArtifact, List<MavenRepository>> dependency : dependencies.entrySet()) {
+                if (!isServed(dependency.getKey(), version, downloader, dependency.getValue(), ctx)) {
+                    served = false;
+                    break;
+                }
+            }
+            if (served) {
+                return version;
+            }
+        }
+        return lines.contains(minorLine(currentVersion)) ? currentVersion : null;
+    }
+
+    private static String minorLine(String version) {
+        return Semver.isVersion(version) ? Semver.majorVersion(version) + "." + Semver.minorVersion(version) :
+                version.substring(0, Math.max(0, version.lastIndexOf('.')));
+    }
+
+    /**
      * The best match, even if it is older than the current version, or null. An exact version is returned as given.
      *
      * @param currentVersion Only matters to {@code latest.minor} and {@code latest.patch}, which mean the latest
@@ -149,6 +202,20 @@ public class VersionSelector {
         if (repositories == null) {
             return null;
         }
+        List<String> matches = matches(dependency, currentVersion, newer, downloader, repositories, ctx);
+        for (String version : matches.subList(0, Math.min(MAX_VERSIONS_TRIED, matches.size()))) {
+            if (isServed(dependency, version, downloader, repositories, ctx)) {
+                return version;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The published versions that match, best first.
+     */
+    private List<String> matches(GroupArtifact dependency, @Nullable String currentVersion, boolean newer, MavenPomDownloader downloader,
+                                 List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
         List<String> matches = new ArrayList<>();
         LatestRelease releases = new LatestRelease(versionPattern);
         try {
@@ -165,14 +232,9 @@ public class VersionSelector {
             matches.sort((v1, v2) -> versionComparator.compare(currentVersion, v2, v1));
         } catch (IllegalStateException | NumberFormatException e) {
             // Some versions can't be compared
-            return null;
+            return emptyList();
         }
-        for (String version : matches.subList(0, Math.min(MAX_VERSIONS_TRIED, matches.size()))) {
-            if (isServed(dependency, version, downloader, repositories, ctx)) {
-                return version;
-            }
-        }
-        return null;
+        return matches;
     }
 
     private boolean isNewer(String currentVersion, String version) {
