@@ -23,6 +23,7 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.hcl.format.AutoFormatVisitor;
 import org.openrewrite.hcl.tree.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 
 import javax.annotation.CheckReturnValue;
 import java.util.List;
@@ -30,6 +31,10 @@ import java.util.List;
 @SuppressWarnings("unused")
 public class HclVisitor<P> extends TreeVisitor<Hcl, P> {
 
+    /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
+    /// Use [#autoFormat(Hcl, Object, Cursor)] with the cursor of its parent.
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Passes the wrong parent cursor")
     @CheckReturnValue
     public <H extends Hcl> H autoFormat(H h, P p) {
         return autoFormat(h, p, getCursor());

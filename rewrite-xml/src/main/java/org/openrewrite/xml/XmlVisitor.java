@@ -21,6 +21,7 @@ import org.openrewrite.FormattingListener;
 import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.xml.format.AutoFormatVisitor;
 import org.openrewrite.xml.internal.LineStart;
 import org.openrewrite.xml.tree.Xml;
@@ -39,11 +40,18 @@ public class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         return "xml";
     }
 
+    /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
+    /// Use [#maybeAutoFormat(Xml, Xml, Xml, Object, Cursor)] with the cursor of its parent.
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Passes the wrong parent cursor")
     @CheckReturnValue
     public <X extends Xml> X maybeAutoFormat(X before, X after, P p) {
         return maybeAutoFormat(before, after, p, getCursor());
     }
 
+    /// @deprecated Use [#maybeAutoFormat(Xml, Xml, Xml, Object, Cursor)].
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Only called by the overload without a cursor")
     @CheckReturnValue
     public <X extends Xml> X maybeAutoFormat(X before, X after, P p, Cursor cursor) {
         return maybeAutoFormat(before, after, null, p, cursor);
