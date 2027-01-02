@@ -16,7 +16,6 @@
 package org.openrewrite.java.isolated;
 
 
-import com.sun.source.doctree.DocCommentTree;
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Flags;
@@ -37,6 +36,7 @@ import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
+import org.openrewrite.java.JavadocParser;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.CompactConstructor;
 import org.openrewrite.java.marker.OmitParentheses;
@@ -48,12 +48,10 @@ import org.openrewrite.style.NamedStyles;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.Name;
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -79,9 +77,6 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
     private final static int SURR_LAST = 0xDFFF;
     private static final Map<String, Modifier> MODIFIER_BY_KEYWORD =
             Stream.of(Modifier.values()).collect(toUnmodifiableMap(Modifier::toString, Function.identity()));
-
-    // Java 21 and 23 have a different return type from getCommentTree; with reflection we can support both
-    private static final Method GET_COMMENT_TREE = getCommentTreeMethod();
 
     private final Path sourcePath;
 
@@ -371,7 +366,7 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
                         Markers.EMPTY
                 ),
                 type == J.Case.Type.Rule ?
-                        padRight(convert(node.getBody()), statementDelim(node.getBody())) :
+                        padRight(convert(node.getBody()), caseBodyDelim(node.getBody())) :
                         null
         );
     }
@@ -990,14 +985,19 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
                 char c = valueSource.charAt(j);
                 if (c == '\\' && j < valueSource.length() - 1 && (j == 0 || valueSource.charAt(j - 1) != '\\')) {
                     if (valueSource.charAt(j + 1) == 'u' && j < valueSource.length() - 5) {
-                        String codePoint = valueSource.substring(j + 2, j + 6);
-                        int codePointNumeric = Integer.parseInt(codePoint, 16);
+                        int digits = j + 2;
+                        while (valueSource.charAt(digits) == 'u') {
+                            digits++;
+                        }
+                        // The printer writes one `u`, so the code point keeps any further ones
+                        String codePoint = valueSource.substring(j + 2, digits + 4);
+                        int codePointNumeric = Integer.parseInt(valueSource.substring(digits, digits + 4), 16);
                         if (codePointNumeric >= SURR_FIRST && codePointNumeric <= SURR_LAST) {
                             if (unicodeEscapes == null) {
                                 unicodeEscapes = new ArrayList<>(1);
                             }
                             unicodeEscapes.add(new J.Literal.UnicodeEscape(i, codePoint));
-                            j += 5;
+                            j = digits + 3;
                             continue;
                         }
                     }
@@ -1358,8 +1358,6 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
 
     @Override
     public J visitPrimitiveType(PrimitiveTypeTree node, Space fmt) {
-        cursor(endPos(node));
-
         JavaType.Primitive primitiveType;
         switch (node.getPrimitiveTypeKind()) {
             case BOOLEAN:
@@ -1393,6 +1391,8 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
                 throw new IllegalArgumentException("Unknown primitive type " + node.getPrimitiveTypeKind());
         }
 
+        // javac ends the keyword of an annotated varargs type, as in `int @A ... i`, after the annotations
+        cursor(((JCTree) node).getStartPosition() + primitiveType.getKeyword().length());
         return new J.Primitive(randomId(), fmt, Markers.EMPTY, primitiveType);
     }
 
@@ -1918,28 +1918,11 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
             // The spacing of initialized enums such as `ONE   (1)` is handled in the `visitNewClass` method, so set it explicitly to “” here.
             String prefix = isEnum(t) ? "" : source.substring(cursor, indexOfNextNonWhitespace(cursor, source));
             cursor += prefix.length();
-            @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithCommentTree(prefix, (JCTree) t, commentTree((JCTree) t)));
+            @SuppressWarnings("unchecked") J2 j = (J2) scan(t, formatWithDocComment(prefix, (JCTree) t));
             return j;
         } catch (Throwable ex) {
             reportJavaParsingException(ex);
             throw ex;
-        }
-    }
-
-    private static Method getCommentTreeMethod() {
-        try {
-            return DocCommentTable.class.getMethod("getCommentTree", JCTree.class);
-        } catch (NoSuchMethodException ex) {
-            throw new IllegalStateException("Failed to find getCommentTree method", ex);
-        }
-    }
-
-    private @Nullable DocCommentTree commentTree(JCTree t) {
-        try {
-            return (DocCommentTree) GET_COMMENT_TREE.invoke(docCommentTable, t);
-        } catch (InvocationTargetException | IllegalAccessException ex) {
-            reportJavaParsingException(ex);
-            throw new IllegalStateException("Failed to invoke getCommentTree method", ex);
         }
     }
 
@@ -2082,6 +2065,13 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         return JContainer.build(typeArgPrefix, params, Markers.EMPTY);
     }
 
+    /**
+     * Any expression can be the body of a switch expression's rule, also one that isn't a statement on its own.
+     */
+    private Space caseBodyDelim(Tree body) {
+        return body instanceof JCExpression && !(body instanceof JCErroneous) ? sourceBefore(";") : statementDelim(body);
+    }
+
     private Space statementDelim(@Nullable Tree t) {
         switch (t.getKind()) {
             case CONTINUE:
@@ -2181,7 +2171,7 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
 
                 @SuppressWarnings("unchecked")
                 J.VariableDeclarations vars = visitVariables((List<VariableTree>) treeGroup,
-                        formatWithCommentTree(prefix, first, commentTree(first)));
+                        formatWithDocComment(prefix, first));
                 JRightPadded<Statement> paddedVars = padRight(vars, semiDelim.apply(last));
                 cursor(max(endPos(last), cursor));
                 converted.add(paddedVars);
@@ -2318,7 +2308,7 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         int delimIndex = cursor;
         for (; delimIndex < source.length() - untilDelim.length() + 1; delimIndex++) {
             if (inSingleLineComment) {
-                if (source.charAt(delimIndex) == '\n') {
+                if (source.charAt(delimIndex) == '\n' || source.charAt(delimIndex) == '\r') {
                     inSingleLineComment = false;
                 }
             } else {
@@ -2473,7 +2463,8 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
                 continue;
             }
             char c = source.charAt(i);
-            if (c == '/' && source.length() > i + 1 && !inComment && !inMultilineComment) {
+            boolean keywordBeforeComment = keywordStartIdx != -1 && (source.startsWith("/*", i) || source.startsWith("//", i));
+            if (c == '/' && source.length() > i + 1 && !inComment && !inMultilineComment && !keywordBeforeComment) {
                 char next = source.charAt(i + 1);
                 if (next == '*') {
                     inMultilineComment = true;
@@ -2489,10 +2480,10 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
             } else if (inComment && (c == '\n' || c == '\r')) {
                 inComment = false;
             } else if (!inMultilineComment && !inComment) {
-                // Modifiers end at whitespace, at a type parameter list's `<`, or at an adjacent annotation's `@`
+                // Modifiers end at whitespace, a comment, a type parameter list's `<`, or an adjacent annotation's `@`
                 boolean beforeAnnotation = !Character.isWhitespace(c) && c != '<' &&
                         i + 1 < source.length() && source.charAt(i + 1) == '@';
-                if (Character.isWhitespace(c) || c == '<' || beforeAnnotation) {
+                if (Character.isWhitespace(c) || c == '<' || keywordBeforeComment || beforeAnnotation) {
                     if (keywordStartIdx != -1) {
                         Modifier matching = MODIFIER_BY_KEYWORD.get(source.substring(keywordStartIdx, beforeAnnotation ? i + 1 : i));
                         keywordStartIdx = -1;
@@ -2623,9 +2614,9 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         return annotations;
     }
 
-    Space formatWithCommentTree(String prefix, JCTree tree, @Nullable DocCommentTree commentTree) {
+    Space formatWithDocComment(String prefix, JCTree tree) {
         Space fmt = format(prefix);
-        if (commentTree != null) {
+        if (docCommentTable.hasComment(tree)) {
             List<Comment> comments = fmt.getComments();
             int i;
             for (i = comments.size() - 1; i >= 0; i--) {
@@ -2635,23 +2626,12 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
                 }
             }
 
-            AtomicReference<Javadoc.DocComment> javadoc = new AtomicReference<>();
-            for (int j = 0; j < comments.size(); j++) {
-                if (i == j) {
-                    javadoc.set((Javadoc.DocComment) new ReloadableJava21JavadocVisitor(
-                            context,
-                            getCurrentPath(),
-                            typeMapping,
-                            "/*" + ((TextComment) comments.get(j)).getText(),
-                            tree
-                    ).scan(commentTree, new ArrayList<>(1)));
-                    break;
-                }
-            }
-
             int javadocIndex = i;
             return fmt.withComments(ListUtils.map(fmt.getComments(), (j, c) ->
-                    j == javadocIndex ? javadoc.get().withSuffix(c.getSuffix()) : c));
+                    j == javadocIndex ? new JavadocParser(
+                            "/*" + ((TextComment) c).getText(),
+                            new ReloadableJava21JavadocVisitor(context, getCurrentPath(), typeMapping, tree)
+                    ).parse().withSuffix(c.getSuffix()) : c));
         }
 
         return fmt;

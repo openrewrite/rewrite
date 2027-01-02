@@ -2474,4 +2474,210 @@ class InlineMethodCallsTest implements RewriteTest {
     private static String instanceName(String methodPattern) {
         return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
     }
+
+    @Test
+    void anonymousClassKeepsItsBody() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.Date <constructor>(int, int, int)",
+              "this(year, month, date, 0, 0)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1);
+              }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1, 0, 0) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1, 0, 0);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void anonymousClassIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.HashMap <constructor>(int)",
+              "HashMap.newHashMap(initialCapacity)",
+              Set.of("java.util.HashMap"),
+              null,
+              null)),
+          java(
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = new HashMap<String, String>(8);
+              }
+              """,
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = HashMap.newHashMap(8);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void superCallIsNotReplacedByThisCall() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "this(String.valueOf(number))",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(String.valueOf(1));
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void thisCallIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "Id.of(number)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return Id.of(1);
+                  }
+              }
+              """
+          )
+        );
+    }
 }

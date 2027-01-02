@@ -379,6 +379,24 @@ public class CompilesTests : RewriteTest
     }
 
     [Fact]
+    public void TheOutputGetsTheGlobalUsingsOfThePackageTheRecipeMigratesTo()
+    {
+        const string source = "class C { int Foo(int i) => i; int M() => Foo(1); }";
+        var output = source.Replace("Foo(1)", "Abs(1)");
+        RewriteRun(
+            spec => spec
+                .SetRecipe(new RenameCalls("Foo", "Abs"))
+                .SetValidations(new Validations { TypesAttributed = false })
+                .ExpectOutputCompiles(globalUsings: ["static System.Math"]),
+            CSharp(source, output)
+        );
+        Assert.Throws<FailException>(() => RewriteRun(
+            spec => spec.SetRecipe(new RenameCalls("Foo", "Abs")).ExpectOutputCompiles(),
+            CSharp(source, output)
+        ));
+    }
+
+    [Fact]
     public void AnExpectedErrorTheCompilerDoesNotReportFails()
     {
         var failure = Assert.Throws<FailException>(() => RewriteRun(

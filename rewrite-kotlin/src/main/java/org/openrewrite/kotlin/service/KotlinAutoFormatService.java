@@ -25,8 +25,11 @@ import org.openrewrite.kotlin.format.AutoFormatVisitor;
 import org.openrewrite.kotlin.format.BlankLinesVisitor;
 import org.openrewrite.kotlin.format.NormalizeFormatVisitor;
 import org.openrewrite.kotlin.format.SpacesVisitor;
+import org.openrewrite.kotlin.format.TabsAndIndentsVisitor;
 import org.openrewrite.kotlin.style.BlankLinesStyle;
 import org.openrewrite.kotlin.style.IntelliJ;
+import org.openrewrite.kotlin.style.TabsAndIndentsStyle;
+import org.openrewrite.kotlin.style.WrappingAndBracesStyle;
 import org.openrewrite.style.Style;
 
 import static org.openrewrite.kotlin.style.IntelliJ.blankLines;
@@ -52,5 +55,13 @@ public class KotlinAutoFormatService extends AutoFormatService {
     @Override
     public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
         return new SpacesVisitor<>(Style.from(org.openrewrite.kotlin.style.SpacesStyle.class, sourceFile, () -> spaces()), stopAfter);
+    }
+
+    @Override
+    public <P> JavaVisitor<P> tabsAndIndentsVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
+        return new TabsAndIndentsVisitor<>(
+                Style.from(TabsAndIndentsStyle.class, sourceFile, IntelliJ::tabsAndIndents),
+                Style.from(WrappingAndBracesStyle.class, sourceFile, IntelliJ::wrappingAndBraces),
+                stopAfter);
     }
 }

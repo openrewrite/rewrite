@@ -293,6 +293,54 @@ class ChangeStaticFieldToMethodTest implements RewriteTest {
     }
 
     @Test
+    void keepsWritesOfTheField() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeStaticFieldToMethod("com.acme.Settings", "level", null, null, "level"))
+            // the recipe doesn't know what the new method returns
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build()),
+          java(
+            """
+              package com.acme;
+
+              public class Settings {
+                  public static int level = 1;
+
+                  public static int level() {
+                      return level;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import com.acme.Settings;
+
+              class A {
+                  int test() {
+                      Settings.level = Settings.level + 1;
+                      Settings.level += Settings.level;
+                      Settings.level++;
+                      return Settings.level;
+                  }
+              }
+              """,
+            """
+              import com.acme.Settings;
+
+              class A {
+                  int test() {
+                      Settings.level = Settings.level() + 1;
+                      Settings.level += Settings.level();
+                      Settings.level++;
+                      return Settings.level();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void leavesOwnerAlone() {
         rewriteRun(
           spec -> spec.recipe(new ChangeStaticFieldToMethod(

@@ -306,12 +306,18 @@ internal sealed class TestProjects
             }
             var references = (project?.References ?? []).Select(name => _byName[name])
                 .Select(referenced => CompileProject(referenced.Marker.Id).ToMetadataReference());
+            var sources = byProject.GetValueOrDefault(id) ?? [];
+            if (!setup.GlobalUsings.IsEmpty)
+            {
+                sources = [..sources, setup.Parse(string.Concat(setup.GlobalUsings.Select(u => $"global using {u};\n")),
+                    "GlobalUsings.g.cs")];
+            }
             var compilation = CSharpCompilation.Create(
                     project == null ? "TestCompilation" : Path.GetFileNameWithoutExtension(project.Marker.ProjectName))
                 .WithOptions(setup.Options)
                 .AddReferences(setup.References)
                 .AddReferences(references)
-                .AddSyntaxTrees(byProject.GetValueOrDefault(id) ?? []);
+                .AddSyntaxTrees(sources);
             compilations[id] = compilation;
             return compilation;
         }
@@ -341,6 +347,9 @@ internal sealed record CompileSetup(
     CSharpCompilationOptions Options,
     CSharpParseOptions ParseOptions)
 {
+    /// <summary>What every project imports besides its own sources' usings, such as <c>static System.Math</c>.</summary>
+    public ImmutableArray<string> GlobalUsings { get; init; } = [];
+
     public SyntaxTree Parse(string text, string path) =>
         CSharpSyntaxTree.ParseText(text.StartsWith('\uFEFF') ? text[1..] : text, ParseOptions, path);
 }

@@ -144,6 +144,14 @@ public class InlineMethodCalls extends Recipe {
                 if (parameterNamesDiffer(methodType.getParameterNames())) {
                     return null;
                 }
+                if (methodCall instanceof J.NewClass && ((J.NewClass) methodCall).getBody() != null &&
+                        !isConstructorToConstructor(methodCall)) {
+                    return null;
+                }
+                if (methodCall instanceof J.MethodInvocation &&
+                        !canReplaceConstructorCall(((J.MethodInvocation) methodCall).getSimpleName())) {
+                    return null;
+                }
                 String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
                 if (templateString == null ||
                         !evaluatesOnce(templateString, methodCall, methodType, arguments, spreadVarargs)) {
@@ -372,6 +380,7 @@ public class InlineMethodCalls extends Recipe {
             /// would otherwise leave the new call untyped and its import looking unused.
             private J keepAttributedClazz(MethodCall original, J applied) {
                 if (isConstructorToConstructor(original) && applied instanceof J.NewClass) {
+                    applied = keepAnonymousClass((J.NewClass) original, (J.NewClass) applied);
                     TypeTree originalClazz = ((J.NewClass) original).getClazz();
                     TypeTree appliedClazz = ((J.NewClass) applied).getClazz();
                     if (originalClazz != null && appliedClazz != null) {
@@ -379,6 +388,29 @@ public class InlineMethodCalls extends Recipe {
                     }
                 }
                 return applied;
+            }
+
+            /// An anonymous class has a constructor of its own, with the parameters of the one it calls.
+            private J.NewClass keepAnonymousClass(J.NewClass original, J.NewClass applied) {
+                if (original.getBody() == null) {
+                    return applied;
+                }
+                JavaType.Method anonymous = original.getConstructorType();
+                JavaType.Method called = applied.getConstructorType();
+                if (anonymous != null && called != null) {
+                    applied = applied.withConstructorType(called
+                            .withDeclaringType(anonymous.getDeclaringType())
+                            .withReturnType(anonymous.getReturnType())
+                            .withFlags(anonymous.getFlags()));
+                }
+                return applied.withBody(original.getBody());
+            }
+
+            /// A constructor starts with a call to another constructor. `this(...)` in the replacement stands for one of the
+            /// same class, so it can not replace a subclass's `super(...)`, and nothing else can replace either call.
+            private boolean canReplaceConstructorCall(String name) {
+                return !"super".equals(name) &&
+                       (!"this".equals(name) || CONSTRUCTOR_DELEGATION.matcher(replacement).find());
             }
 
             private boolean isConstructorToConstructor(MethodCall original) {

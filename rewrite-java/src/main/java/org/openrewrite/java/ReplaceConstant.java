@@ -73,6 +73,9 @@ public class ReplaceConstant extends Recipe {
 
             @Override
             public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
+                if (isConstant(fieldAccess.getName().getFieldType()) && isEvaluated(fieldAccess.getTarget())) {
+                    return fieldAccess.withTarget(visitAndCast(fieldAccess.getTarget(), ctx));
+                }
                 if (isConstant(fieldAccess.getName().getFieldType())) {
                     maybeRemoveImport(owningType);
                     return replacement(fieldAccess, fieldAccess.getName().getFieldType());
@@ -93,6 +96,14 @@ public class ReplaceConstant extends Recipe {
 
             private boolean isConstant(JavaType.@Nullable Variable varType) {
                 return TypeUtils.isFieldDeclaredBy(varType, owningType, constantName);
+            }
+
+            /**
+             * Java evaluates what is before the dot, unless it is only a name, and a literal would drop what that does.
+             */
+            private boolean isEvaluated(J target) {
+                return !(target instanceof J.Identifier ||
+                         target instanceof J.FieldAccess && ((J.FieldAccess) target).getName().getFieldType() == null);
             }
 
             private boolean isDeclaredName(J.Identifier ident) {

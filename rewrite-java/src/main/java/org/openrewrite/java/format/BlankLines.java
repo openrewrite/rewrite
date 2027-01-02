@@ -19,6 +19,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 
@@ -41,7 +42,7 @@ public class BlankLines extends Recipe {
         public J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                return new BlankLinesVisitor<>(cu, null).visit(cu, ctx);
+                return cu.service(AutoFormatService.class).<ExecutionContext>blankLinesVisitor(cu, null).visit(cu, ctx);
             }
             return (J) tree;
         }

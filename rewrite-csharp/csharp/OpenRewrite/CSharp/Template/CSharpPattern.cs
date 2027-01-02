@@ -155,7 +155,7 @@ public sealed class CSharpPattern
     /// </summary>
     public J GetTree()
     {
-        return _cachedTree ??= TemplateEngine.Parse(_code, _captures, _usings, _context, _dependencies, _scaffoldKind);
+        return _cachedTree ??= TemplateEngine.ParseWithTypes(_code, _captures, _usings, _context, _dependencies, _scaffoldKind);
     }
 
     /// <summary>

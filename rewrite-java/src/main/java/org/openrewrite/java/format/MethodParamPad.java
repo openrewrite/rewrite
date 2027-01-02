@@ -19,6 +19,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.style.Checkstyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.MethodParamPadStyle;
@@ -52,6 +53,11 @@ public class MethodParamPad extends Recipe {
     private static class MethodParamPadVisitor extends JavaIsoVisitor<ExecutionContext> {
         List<NamedStyles> spacesStyles;
         MethodParamPadStyle methodParamPadStyle;
+
+        @Override
+        protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
+            return new KeepJavadocReferencesVisitor<>(this);
+        }
 
         @Override
         public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
