@@ -31,6 +31,7 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpecs;
 
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -965,6 +966,21 @@ class DependencyLockingTest implements RewriteTest {
               """),
             lockfile("", "org.apache.logging.log4j:log4j-api:2.19.0", "org.apache.logging.log4j:log4j-core:2.19.0"),
             lockfile("", "org.apache.logging.log4j:log4j-api:2.20.0", "org.apache.logging.log4j:log4j-core:2.19.0"))
+        );
+    }
+
+    /**
+     * As Gradle 7 writes it, which has one line less of comments, but not as it ends the file.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r\n"})
+    void keepsTheRestOfTheLockfile(String newline) {
+        UnaryOperator<String> lockfile = version -> lockfile("", netty(version))
+          .replaceFirst("# To regenerate.*\n", "").trim().replace("\n", newline);
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-handler", "4.1.142.Final", null)),
+          nettyBuild(),
+          text(lockfile.apply("4.1.130.Final"), lockfile.apply("4.1.142.Final"), spec -> spec.path("gradle.lockfile").noTrim())
         );
     }
 

@@ -148,7 +148,12 @@ public final class DefaultGradleResolution implements GradleResolution {
     public String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile,
                               Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
         Resolved resolved = resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx);
-        return header(lockfile) + withoutHeader(Objects.requireNonNull(resolved.lockfile));
+        String updated = withoutHeader(Objects.requireNonNull(resolved.lockfile));
+        // Gradle doesn't write these, but a checkout or a formatter can have changed them
+        if (!lockfile.endsWith("\n") && updated.endsWith("\n")) {
+            updated = updated.substring(0, updated.length() - 1);
+        }
+        return header(lockfile) + (lockfile.contains("\r\n") ? updated.replace("\n", "\r\n") : updated);
     }
 
     private static final class Resolved {
