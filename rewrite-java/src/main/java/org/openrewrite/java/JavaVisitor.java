@@ -18,6 +18,7 @@ package org.openrewrite.java;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.internal.LineStart;
 import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.java.service.ImportService;
@@ -1522,6 +1523,7 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
      * @deprecated Use {@link #isInSameNameScope(Cursor, Cursor)} with {@code getCursor()}.
      */
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     protected boolean isInSameNameScope(Cursor child) {
         return isInSameNameScope(getCursor(), child);
     }

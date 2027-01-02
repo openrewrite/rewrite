@@ -18,6 +18,7 @@ package org.openrewrite.xml;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
@@ -50,6 +51,7 @@ public class FilterTagChildrenVisitor<T> extends XmlVisitor<T> {
      * @deprecated Use {@link #filterChildren(Xml.Tag, Xml.Tag, Predicate)}, passing {@code parent} twice.
      */
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     public static Xml.Tag filterChildren(Xml.Tag parent, Predicate<Content> childTest) {
         return filterChildren(parent, parent, childTest);
     }

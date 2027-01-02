@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.marker.Markers;
 
 import java.util.List;
@@ -48,6 +49,7 @@ public class HclContainer<T> {
 
     /// @deprecated Use [#build(Space, List, Markers)].
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     public static <T> HclContainer<T> build(List<HclRightPadded<T>> elements) {
         return build(Space.EMPTY, elements, Markers.EMPTY);
     }

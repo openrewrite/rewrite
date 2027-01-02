@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.tree.ParsingExecutionContextView;
 
@@ -150,6 +151,7 @@ public interface Parser {
 
         /// @deprecated Use [#Input(Path, FileAttributes, Supplier, boolean)].
         @Deprecated
+        @ToBeRemoved(after = "2027-04-02", reason = "Unused")
         public Input(Path path, @Nullable FileAttributes fileAttributes, Supplier<InputStream> source) {
             this(path, fileAttributes, source, false);
         }
@@ -198,6 +200,7 @@ public interface Parser {
 
         /// @deprecated Use [#fromResource(String, String, Charset)].
         @Deprecated
+        @ToBeRemoved(after = "2027-04-02", reason = "Unused")
         @SuppressWarnings("unused")
         public static List<Input> fromResource(String resource, String delimiter) {
             return fromResource(resource, delimiter, StandardCharsets.UTF_8);

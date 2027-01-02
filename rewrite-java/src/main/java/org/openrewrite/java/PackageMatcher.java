@@ -17,6 +17,7 @@ package org.openrewrite.java;
 
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.trait.Reference;
 
 @Getter
@@ -29,6 +30,7 @@ public class PackageMatcher implements Reference.Matcher {
 
     /// @deprecated Use [#PackageMatcher(String, boolean)].
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     public PackageMatcher(@Nullable String targetPackage) {
         this(targetPackage, false);
     }
