@@ -24,6 +24,7 @@ import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.tree.K;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,11 +34,11 @@ import static java.util.Collections.emptyList;
 /**
  * Finds the Gradle property or version catalog entry that an expression reads.
  */
-public final class VersionSource {
+public final class VersionRead {
     private static final Pattern CATALOG_VERSION = Pattern.compile("(\\w+)\\.versions\\.([\\w.]+)");
-    private static final String CATALOG_FILE_SUFFIX = ".versions.toml";
+    private static final Path DEFAULT_CATALOG = Paths.get("gradle", "libs.versions.toml");
 
-    private VersionSource() {
+    private VersionRead() {
     }
 
     /**
@@ -56,10 +57,15 @@ public final class VersionSource {
      * @return the name that {@link #nameOf} gives a read of it.
      */
     public static String catalogVersion(Path catalogFile, String alias) {
-        String fileName = catalogFile.getFileName().toString();
-        String catalog = fileName.endsWith(CATALOG_FILE_SUFFIX) ?
-                fileName.substring(0, fileName.length() - CATALOG_FILE_SUFFIX.length()) : fileName;
+        String catalog = isDefaultCatalog(catalogFile) ? "libs" : CatalogFileNames.catalogName(catalogFile);
         return catalog + ".versions." + alias.replace('-', '.').replace('_', '.');
+    }
+
+    /**
+     * @return whether this is the file that Gradle itself loads as the catalog {@code libs}.
+     */
+    public static boolean isDefaultCatalog(Path file) {
+        return file.endsWith(DEFAULT_CATALOG);
     }
 
     private static @Nullable String read(@Nullable J expression, boolean provider, Cursor cursor) {

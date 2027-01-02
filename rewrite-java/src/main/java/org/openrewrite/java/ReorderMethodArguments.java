@@ -204,6 +204,11 @@ public class ReorderMethodArguments extends Recipe {
                     }
                 }
 
+                if (reordered.size() != originalArgs.size()) {
+                    // the names leave out a parameter of this method, such as those of another overload do
+                    return m;
+                }
+
                 boolean changed = false;
                 i = 0;
                 for (JRightPadded<Expression> expression : reordered) {
