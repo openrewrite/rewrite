@@ -40,6 +40,8 @@ var ignoredMarkers = map[string]bool{
 	"GenericMarker": true, "RecipesThatMadeChanges": true, "SearchResult": true,
 	"Markup": true, "RecipeThatMadeChanges": true,
 	"ParseExceptionResult": true,
+	// Only Java source has annotations on brackets.
+	"DimensionAnnotations": true,
 }
 
 // declaredMarkers reads back every marker the golang tree package declares, so
