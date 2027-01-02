@@ -19,12 +19,7 @@ import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
-import org.openrewrite.java.tree.Flag;
-import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.JavaSourceFile;
-import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.java.tree.Space;
-import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -104,6 +99,12 @@ public class NoStaticImport extends Recipe {
 
                     // Change method invocation to use the name that the import of the type brings in
                     String className = receiverType.getClassName();
+                    JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
+                    if (receiverType.getOwningClass() != null && receiverType.getPackageName().equals(
+                            cu.getPackageDeclaration() == null ? "" : cu.getPackageDeclaration().getPackageName())) {
+                        // `AddImport` adds no import of a type in the file's own package, where the outer type needs none
+                        return m.withSelect(nameWithOuterTypes(receiverType));
+                    }
                     maybeAddImport(receiverType.getFullyQualifiedName());
                     if (receiverType.getOwningClass() != null) {
                         // Importing a nested type also shortens `Outer.Nested`, which can leave the import of `Outer` unused
@@ -120,6 +121,16 @@ public class NoStaticImport extends Recipe {
                             null));
                 }
                 return m;
+            }
+
+            private Expression nameWithOuterTypes(JavaType.FullyQualified type) {
+                JavaType.FullyQualified raw = type instanceof JavaType.Parameterized ? ((JavaType.Parameterized) type).getType() : type;
+                String className = raw.getClassName();
+                JavaType.FullyQualified outer = raw.getOwningClass();
+                J.Identifier name = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(),
+                        className.substring(className.lastIndexOf('.') + 1), raw, null);
+                return outer == null ? name : new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                        nameWithOuterTypes(outer), JLeftPadded.build(name), raw);
             }
 
             /**
