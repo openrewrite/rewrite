@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
@@ -769,6 +770,58 @@ class RemoveUnusedImportsTest implements RewriteTest {
 
               class A {
                   Entry<String, String> entry;
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"import/* a */java", "import// a\njava"})
+    void unfoldingWildcardWithOnlyACommentAfterTheKeyword(String start) {
+        rewriteRun(
+          java(
+            start + """
+              .util.*;
+
+              class A {
+                  List<String> list;
+                  Set<String> set;
+              }
+              """,
+            start + """
+              .util.List;
+              import java.util.Set;
+
+              class A {
+                  List<String> list;
+                  Set<String> set;
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"import static/* a */java", "import/* a */static java"})
+    void unfoldingStaticWildcardWithOnlyACommentAfterTheKeyword(String start) {
+        rewriteRun(
+          java(
+            start + """
+              .util.Collections.*;
+
+              class A {
+                  Object list = emptyList();
+                  Object map = emptyMap();
+              }
+              """,
+            start + """
+              .util.Collections.emptyList;
+              import static java.util.Collections.emptyMap;
+
+              class A {
+                  Object list = emptyList();
+                  Object map = emptyMap();
               }
               """
           )
