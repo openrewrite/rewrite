@@ -807,4 +807,24 @@ class UseStaticImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepNameOfClassInTheSameFile() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a.Lib *()")),
+          java(
+            """
+              package a;
+
+              class Lib {
+                  static int one() { return 1; }
+              }
+
+              class Test {
+                  int n = Lib.one();
+              }
+              """
+          )
+        );
+    }
 }
