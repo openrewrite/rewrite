@@ -136,6 +136,10 @@ public class JavaTemplate implements SourceTemplate<J, JavaCoordinates> {
             substitutions.bindTypeVariables(templateParser.getBindType(), replaced);
         }
 
+        if (templateParser.isContextSensitive()) {
+            substitutedTemplate = QualifyHiddenTypeReferences.qualifyImported(substitutedTemplate, templateParser.getImports(), scope);
+        }
+
         JavaTemplateJavaExtension extension = new JavaTemplateJavaExtension(templateParser, substitutions,
                 substitutedTemplate, coordinates, autoFormat);
 

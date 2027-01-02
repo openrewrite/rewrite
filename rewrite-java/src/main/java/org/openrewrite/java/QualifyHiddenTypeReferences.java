@@ -15,8 +15,13 @@
  */
 package org.openrewrite.java;
 
+import org.openrewrite.Cursor;
 import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
+
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.openrewrite.java.ShortenFullyQualifiedTypeReferences.isTypeQualifierInExpression;
 import static org.openrewrite.java.ShortenFullyQualifiedTypeReferences.isTypeReferenceSafeToShorten;
@@ -26,6 +31,11 @@ import static org.openrewrite.java.ShortenFullyQualifiedTypeReferences.isTypeRef
  * reference declares or inherits a type of that name, or where a variable of that name comes before the type.
  */
 public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
+    private static final Pattern TYPE_IMPORT = Pattern.compile("import\\s+((?:\\w+\\.)+(\\w+))\\s*;\\s*");
+
+    // Strings, characters and comments come first, so a name in one of them isn't found as a name
+    private static final Pattern TEXT_OR_NAME = Pattern.compile("\"\"\"(?s:.*?)\"\"\"|\"(?:\\\\.|[^\"\\\\])*+\"|'(?:\\\\.|[^'\\\\])*+'|" +
+                                                                "//[^\\n]*|/\\*(?s:.*?)\\*/|([\\p{L}_$][\\p{L}\\p{N}_$]*)");
 
     @Override
     public J visitPackage(J.Package pkg, P p) {
@@ -70,6 +80,43 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
         return binding != null && binding.getTree() instanceof J.Import &&
                ((J.Import) binding.getTree()).getTypeName().equals(fullyQualifiedName) &&
                !(isTypeQualifierInExpression(getCursor()) && Scope.at(getCursor()).lookup(simpleName).isPresent());
+    }
+
+    /**
+     * Writes the full names of imported types that are hidden at the cursor into Java code that hasn't been parsed yet.
+     * Parsed there, their simple names would already mean the other types.
+     *
+     * @param imports The import statements of the code.
+     */
+    static String qualifyImported(String code, Set<String> imports, Cursor cursor) {
+        for (String statement : imports) {
+            Matcher type = TYPE_IMPORT.matcher(statement);
+            if (!type.matches() || !code.contains(type.group(2))) {
+                continue;
+            }
+            Scope.Binding binding = Scope.at(cursor).lookup(type.group(2), Scope.Namespace.TYPE).orElse(null);
+            // An import of the same name is for AddImport to sort out
+            if (binding == null || binding.getTree() instanceof J.Import || binding.getType() == null ||
+                TypeUtils.isOfClassType(binding.getType(), type.group(1))) {
+                continue;
+            }
+            StringBuffer qualified = new StringBuffer();
+            Matcher name = TEXT_OR_NAME.matcher(code);
+            while (name.find()) {
+                boolean isType = type.group(2).equals(name.group(1)) && !isSelected(code, name.start());
+                name.appendReplacement(qualified, Matcher.quoteReplacement(isType ? type.group(1) : name.group()));
+            }
+            code = name.appendTail(qualified).toString();
+        }
+        return code;
+    }
+
+    private static boolean isSelected(String code, int start) {
+        int before = start - 1;
+        while (before >= 0 && Character.isWhitespace(code.charAt(before))) {
+            before--;
+        }
+        return before >= 0 && code.charAt(before) == '.' && !code.startsWith("..", before - 1);
     }
 
     private boolean isDeclaredName(J.Identifier identifier) {

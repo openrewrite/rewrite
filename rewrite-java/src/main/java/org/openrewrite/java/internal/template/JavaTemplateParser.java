@@ -17,6 +17,7 @@ package org.openrewrite.java.internal.template;
 
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
+import lombok.Getter;
 import lombok.Value;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
@@ -64,6 +65,7 @@ public class JavaTemplateParser {
     private final Parser.Builder parser;
     private final Consumer<String> onAfterVariableSubstitution;
     private final Consumer<String> onBeforeParseTemplate;
+    @Getter
     private final Set<String> imports;
     private final boolean contextSensitive;
     private final BlockStatementTemplateGenerator statementTemplateGenerator;

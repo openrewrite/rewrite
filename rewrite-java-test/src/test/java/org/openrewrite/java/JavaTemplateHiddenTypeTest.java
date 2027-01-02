@@ -27,6 +27,10 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
 
     /** Replaces each call of `old` with the template. */
     private static org.openrewrite.Recipe replaceOld(String code, String... imports) {
+        return replaceOld(JavaTemplate.builder(code).imports(imports), imports);
+    }
+
+    private static org.openrewrite.Recipe replaceOld(JavaTemplate.Builder template, String... imports) {
         return toRecipe(() -> new JavaVisitor<>() {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
@@ -36,7 +40,7 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
                 for (String i : imports) {
                     maybeAddImport(i);
                 }
-                return JavaTemplate.builder(code).imports(imports).build()
+                return template.build()
                   .apply(getCursor(), method.getCoordinates().replace());
             }
         });
@@ -307,6 +311,55 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
                   static Object old() {
                       return null;
                   }
+              }
+              """
+          )
+        );
+    }
+
+    // The code of such a template is parsed inside the class, where the name already means the class's own type
+    @Test
+    void contextSensitiveTemplate() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld(JavaTemplate.builder("Duration.ofMillis(\"Duration\".length() + n) /* Duration */")
+            .contextSensitive().imports("java.time.Duration"), "java.time.Duration")),
+          java(
+            """
+              class A {
+                  static class Duration {
+                      static Duration ofMillis(long l) {
+                          return null;
+                      }
+                  }
+                  int n;
+                  Object o = old();
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class B {
+                  int n;
+                  Object o = A.old();
+              }
+              """,
+            """
+              import java.time.Duration;
+
+              class A {
+                  static class Duration {
+                      static Duration ofMillis(long l) {
+                          return null;
+                      }
+                  }
+                  int n;
+                  Object o = java.time.Duration.ofMillis("Duration".length() + n);
+                  static Object old() {
+                      return null;
+                  }
+              }
+              class B {
+                  int n;
+                  Object o = Duration.ofMillis("Duration".length() + n);
               }
               """
           )
