@@ -151,6 +151,9 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                     namesInSource(cu) : Collections.emptySet();
             boolean typeUsed = typeImportMayStay && namesInSource.contains(simpleName);
             otherTypesInPackageUsed.retainAll(namesInSource);
+            if (starImportOfOwner && !otherTypesInPackageUsed.isEmpty()) {
+                otherTypesInPackageUsed.removeAll(namesOfTypesOutsidePackage(cu, owner));
+            }
 
             JavaSourceFile c = cu;
 
@@ -286,6 +289,43 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                 return super.visitIdentifier(identifier, names);
             }
         }.reduce(cu, new HashSet<>());
+    }
+
+    /// The unqualified type names that the source writes only for types outside the package, such as its own class
+    /// `Optional` next to a star import of `java.util`. An import of `java.util.Optional` would hide that class.
+    private static Set<String> namesOfTypesOutsidePackage(JavaSourceFile cu, String packageName) {
+        Set<String> inPackage = new HashSet<>();
+        Set<String> outsidePackage = new JavaIsoVisitor<Set<String>>() {
+            @Override
+            public J.Import visitImport(J.Import import_, Set<String> names) {
+                return import_;
+            }
+
+            @Override
+            public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, Set<String> names) {
+                visit(fieldAccess.getTarget(), names);
+                return fieldAccess;
+            }
+
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, Set<String> names) {
+                JavaType.FullyQualified type = TypeUtils.asFullyQualified(identifier.getType());
+                String name = identifier.getSimpleName();
+                // a variable has the type of its value, and `var` the type that the compiler infers
+                if (type != null && identifier.getFieldType() == null && name.equals(simpleNameOf(type))) {
+                    boolean isInPackage = TypeUtils.fullyQualifiedNamesAreEqual(type.getFullyQualifiedName(), packageName + "." + name);
+                    (isInPackage ? inPackage : names).add(name);
+                }
+                return super.visitIdentifier(identifier, names);
+            }
+        }.reduce(cu, new HashSet<>());
+        outsidePackage.removeAll(inPackage);
+        return outsidePackage;
+    }
+
+    private static String simpleNameOf(JavaType.FullyQualified type) {
+        String className = type.getClassName();
+        return className.substring(className.lastIndexOf('.') + 1);
     }
 
     /// A name qualified like `Outer.Inner` does not rely on an import of `Inner`.

@@ -97,4 +97,40 @@ class EnvTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void spaceBeforeEquals() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              ENV port = ${port}
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var env = (Docker.Env) doc.getStages().getFirst().getInstructions().getLast();
+                // Docker takes the key up to the first space, so the value is `= ${port}`
+                assertThat(env.getPairs()).singleElement().extracting(Docker.Env.EnvPair::isHasEquals).isEqualTo(false);
+            })
+          )
+        );
+    }
+
+    @Test
+    void keyAtStartOfContinuedLine() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              ENV A=b\\
+              c \\
+              D=e
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var env = (Docker.Env) doc.getStages().getFirst().getInstructions().getFirst();
+                assertThat(env.getPairs()).hasSize(2);
+                assertThat(env.getPairs().get(1).getKey().getText()).isEqualTo("D");
+            })
+          )
+        );
+    }
 }

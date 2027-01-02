@@ -279,6 +279,29 @@ class AddImportTest implements RewriteTest {
     }
 
     @Test
+    void addsAfterTheLastOfChainedPackageClauses() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
+          scala(
+            """
+              package p
+              package q
+
+              class A
+              """,
+            """
+              package p
+              package q
+
+              import java.util.UUID
+
+              class A
+              """
+          )
+        );
+    }
+
+    @Test
     void addsAfterPackageClauseOfFileWithoutStatements() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {

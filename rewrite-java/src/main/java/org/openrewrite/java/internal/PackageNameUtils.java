@@ -17,6 +17,12 @@ package org.openrewrite.java.internal;
 
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JLeftPadded;
+import org.openrewrite.java.tree.Space;
+import org.openrewrite.marker.Markers;
+
+import static java.util.Collections.emptyList;
+import static org.openrewrite.Tree.randomId;
 
 public final class PackageNameUtils {
 
@@ -46,6 +52,50 @@ public final class PackageNameUtils {
         }
         // Fallback for an unexpected expression shape (e.g. J.Unknown in unparseable source).
         return packageNameByPrinting(pkg.getExpression());
+    }
+
+    /**
+     * Renames a package, or a package that is the leading part of a package declaration's name. The segments both
+     * names share stay as written, because in Scala a segment can open a package clause of its own, which makes the
+     * members of the package around it visible.
+     *
+     * @param name    the name tree to rename
+     * @param newName the dotted name to give it, which must not be empty
+     * @return the name tree that reads as {@code newName}
+     */
+    public static Expression rename(Expression name, String newName) {
+        if (name instanceof J.FieldAccess) {
+            J.FieldAccess access = (J.FieldAccess) name;
+            StringBuilder parent = new StringBuilder();
+            if (appendName(access.getTarget(), parent)) {
+                if (newName.startsWith(parent + ".")) {
+                    String[] segments = newName.substring(parent.length() + 1).split("\\.");
+                    Expression renamed = access.getSimpleName().equals(segments[0]) ? access :
+                            access.withName(identifier(segments[0]).withPrefix(access.getName().getPrefix())).withType(null);
+                    return appendSegments(renamed, segments);
+                }
+                String lastSegment = "." + access.getSimpleName();
+                if (newName.endsWith(lastSegment)) {
+                    String newParent = newName.substring(0, newName.length() - lastSegment.length());
+                    return access.withTarget(rename(access.getTarget(), newParent));
+                }
+            }
+        }
+        String[] segments = newName.split("\\.");
+        return appendSegments(identifier(segments[0]), segments).withPrefix(name.getPrefix());
+    }
+
+    /** Appends the segments after the first, which {@code name} ends in already. */
+    private static Expression appendSegments(Expression name, String[] segments) {
+        for (int i = 1; i < segments.length; i++) {
+            name = new J.FieldAccess(randomId(), Space.EMPTY, Markers.EMPTY, name,
+                    JLeftPadded.build(identifier(segments[i])), null);
+        }
+        return name;
+    }
+
+    private static J.Identifier identifier(String segment) {
+        return new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), segment, null, null);
     }
 
     /**

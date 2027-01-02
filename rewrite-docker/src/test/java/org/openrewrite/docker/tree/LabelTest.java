@@ -145,4 +145,21 @@ class LabelTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void spaceBeforeEquals() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              LABEL maintainer = "a"
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var label = (Docker.Label) doc.getStages().getFirst().getInstructions().getLast();
+                // Docker takes the key up to the first space, so the value is `= "a"`
+                assertThat(label.getPairs()).singleElement().extracting(Docker.Label.LabelPair::isHasEquals).isEqualTo(false);
+            })
+          )
+        );
+    }
 }

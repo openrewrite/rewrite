@@ -78,4 +78,18 @@ class ReplaceConstantTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepConstantThatNeedsACast() {
+        rewriteRun(
+          spec -> spec.recipe(new ReplaceConstant("java.io.ObjectStreamConstants", "SC_SERIALIZABLE", "2")),
+          kotlin(
+            """
+              import java.io.ObjectStreamConstants
+
+              val flag = ObjectStreamConstants.SC_SERIALIZABLE
+              """
+          )
+        );
+    }
 }

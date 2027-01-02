@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.RecordedVersions;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
@@ -54,6 +55,7 @@ import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.DependencyMatcher;
 import org.openrewrite.semver.Semver;
+import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.*;
@@ -227,6 +229,16 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         Set<GroupArtifact> catalogLibraries = new HashSet<>();
 
         /**
+         * The same for files that hold a catalog if a marker says so, as their names don't.
+         */
+        Map<Path, Set<GroupArtifact>> possibleCatalogs = new HashMap<>();
+
+        /**
+         * Where the markers of the build's projects say versions come from.
+         */
+        RecordedVersions recorded = new RecordedVersions();
+
+        /**
          * The repositories of every project but the root, which a root {@code subprojects} or {@code allprojects}
          * block's dependencies resolve from.
          */
@@ -248,7 +260,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx);
+                return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx) ||
+                        sourceFile instanceof Toml.Document;
             }
 
             @Override
@@ -259,6 +272,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
                 if (tree instanceof SourceFile && scanCatalog.isAcceptable((SourceFile) tree, ctx)) {
                     scanCatalog.visit(tree, ctx);
+                }
+                VersionCatalog possible = RecordedVersions.possibleCatalog(tree);
+                if (possible != null) {
+                    acc.possibleCatalogs.put(((SourceFile) tree).getSourcePath(), new HashSet<>(possible.getLibraryVersions().keySet()));
                 }
                 if (tree instanceof SourceFile && scanGradle.isAcceptable((SourceFile) tree, ctx)) {
                     scanGradle.visit(tree, ctx);
@@ -290,6 +307,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         return (J) tree;
                     }
                     acc.declarations.record((JavaSourceFile) tree, (JavaSourceFile) tree);
+                    acc.recorded.scan((SourceFile) tree, gradleProject);
                     if (acc.repositories.get() == null || ":".equals(gradleProject.getPath())) {
                         acc.repositories.set(ProjectRepositories.of(gradleProject));
                     }
@@ -665,6 +683,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 elsewhere.keySet().removeIf(ga -> !depMatcher.matches(ga.getGroupId(), ga.getArtifactId()) ||
                         acc.failedResolutions.contains(ga));
                 Set<GroupArtifact> catalog = new HashSet<>(acc.catalogLibraries);
+                acc.possibleCatalogs.forEach((file, libraries) -> {
+                    if (acc.recorded.isCatalog(file)) {
+                        catalog.addAll(libraries);
+                    }
+                });
                 catalog.removeIf(ga -> !depMatcher.matches(ga.getGroupId(), ga.getArtifactId()));
                 if (elsewhere.isEmpty() && catalog.isEmpty()) {
                     return gradleProject;
@@ -839,7 +862,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
         DependencyMatcher propsMatcher = requireNonNull(DependencyMatcher.build(oldGroupId + ":" + oldArtifactId).getValue());
         DependencyMatcher catalogDependencyMatcher = new DependencyMatcher(oldGroupId, oldArtifactId, null);
-        TreeVisitor<?, ExecutionContext> updateVersionCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
+        TreeVisitor<?, ExecutionContext> updateVersionCatalog = acc.recorded.catalogVisitor((catalog, ctx) -> {
             ProjectRepositories repositories = acc.repositories.get();
             return changeVersionCatalog(catalog, catalogDependencyMatcher, repositories == null ? null : repositories.getRepositories(), ctx);
         });
@@ -977,10 +1000,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
     private boolean canSafelyUpdateVariable(String varName, DependencyMatcher depMatcher,
                                             @Nullable DependencyMatcher alsoAllowed, Accumulator acc) {
-        Set<GroupArtifact> usages = acc.versionVariableUsages.get(varName);
-        if (usages == null) {
-            return true;
-        }
+        Set<GroupArtifact> usages = new HashSet<>(acc.versionVariableUsages.getOrDefault(varName, Collections.emptySet()));
+        usages.addAll(acc.recorded.getUses(varName).keySet());
         for (GroupArtifact ga : usages) {
             if (!depMatcher.matches(ga.getGroupId(), ga.getArtifactId()) &&
                     (alsoAllowed == null || !alsoAllowed.matches(ga.getGroupId(), ga.getArtifactId()))) {

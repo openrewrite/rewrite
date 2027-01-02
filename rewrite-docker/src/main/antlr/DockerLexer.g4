@@ -10,15 +10,41 @@ import java.util.Queue;}
 
 @lexer::members
 {
-    // Use a queue (FIFO) for heredoc markers so they are matched in order of declaration
-    private Queue<String> heredocIdentifiers = new LinkedList<String>();
-    private boolean heredocIdentifierCaptured = false;
+    // Use a queue (FIFO) for the heredoc openers (`<<EOF`, `<<-"EOF"`) so they are matched in order of declaration
+    private Queue<String> heredocOpeners = new LinkedList<String>();
     // Track if we're at the start of a logical line (where instructions can appear)
     private boolean atLineStart = true;
     // Track if we're after FROM to recognize AS as a keyword (for stage aliasing)
     private boolean afterFrom = false;
     // Track if we're after HEALTHCHECK to recognize CMD/NONE as keywords
     private boolean afterHealthcheck = false;
+    // Track if only parser directives came before, since Docker reads `# key=value` as a comment anywhere else
+    private boolean directivesAllowed = true;
+    // Track if the instruction goes on after a line continuation, past any comments and empty lines
+    private boolean continued = false;
+
+    @Override
+    public void emit(Token token) {
+        int type = token.getType();
+        directivesAllowed &= type == PARSER_DIRECTIVE || type == NEWLINE;
+        if (type == LINE_CONTINUATION) {
+            continued = true;
+        } else if (token.getChannel() == Token.DEFAULT_CHANNEL) {
+            continued = false;
+        }
+        super.emit(token);
+    }
+
+    private boolean closesHeredoc(String line) {
+        String opener = heredocOpeners.peek();
+        if (opener == null) {
+            return false;
+        }
+        // `<<-` lets tabs precede the closing marker
+        boolean indented = opener.charAt(2) == '-';
+        String marker = opener.substring(indented ? 3 : 2).replaceAll("[\"']", "");
+        return marker.equals(indented ? line.replaceFirst("^\t+", "") : line);
+    }
 }
 
 options {
@@ -26,8 +52,7 @@ options {
 }
 
 // Parser directives (must be at the beginning of file)
-// After a parser directive, we're at line start (it consumes the newline)
-PARSER_DIRECTIVE : '#' WS_CHAR* [A-Z_]+ WS_CHAR* '=' WS_CHAR* ~[\r\n]* NEWLINE_CHAR { atLineStart = true; };
+PARSER_DIRECTIVE : '#' WS_CHAR* [A-Z_]+ WS_CHAR* '=' ~[\r\n]* { if (!directivesAllowed) { setType(COMMENT); setChannel(HIDDEN); } };
 
 // Comments (after parser directives) - HIDDEN in main mode
 COMMENT : '#' ~[\r\n]* -> channel(HIDDEN);
@@ -62,16 +87,14 @@ MAINTAINER : 'MAINTAINER' { if (!atLineStart) setType(UNQUOTED_TEXT); atLineStar
 // AS is only a keyword after FROM (for stage aliasing)
 AS         : 'AS' { if (!afterFrom) setType(UNQUOTED_TEXT); atLineStart = false; afterFrom = false; };
 
-// Heredoc start - captures <<EOF or <<-EOF including the identifier and switches to HEREDOC_PREAMBLE mode
-HEREDOC_START : '<<' '-'? [A-Z_][A-Z0-9_]* {
-    // Extract and store the heredoc marker identifier in FIFO order
-    String text = getText();
-    int prefixLen = text.charAt(2) == '-' ? 3 : 2;
-    String marker = text.substring(prefixLen);
-    heredocIdentifiers.add(marker);
-    heredocIdentifierCaptured = true;
+// Heredoc start - captures <<EOF, <<-EOF or <<"EOF" including the identifier and switches to HEREDOC_PREAMBLE mode
+HEREDOC_START : HEREDOC_OPENER {
+    heredocOpeners.add(getText());
     atLineStart = false;
 } -> pushMode(HEREDOC_PREAMBLE);
+
+fragment HEREDOC_OPENER : '<<' '-'? ( HEREDOC_MARKER | '"' HEREDOC_MARKER '"' | '\'' HEREDOC_MARKER '\'' );
+fragment HEREDOC_MARKER : [A-Z_][A-Z0-9_]*;
 
 // Line continuation - HIDDEN in main mode
 // Supports both backslash (Linux) and backtick (Windows with # escape=`)
@@ -104,7 +127,10 @@ DASH_DASH  : '--' { if (!afterHealthcheck) atLineStart = false; };
 // This matches text that doesn't start with -- or <<
 // Note: < is excluded to allow HEREDOC_START (<<) to match
 fragment UNQUOTED_CHAR : ~[ \t\r\n\\"'$[\]=<];
-fragment ESCAPED_CHAR : '\\' .;
+fragment ESCAPED_CHAR : '\\' ~[\r\n];
+// A word that goes on at the very start of the next line, where a `#` would start a comment instead
+fragment CONTINUED_CHAR : '\\' '\r'? '\n' ~[# \t\r\n\\"'$[\]=<];
+fragment WORD_CHAR : UNQUOTED_CHAR | ESCAPED_CHAR | CONTINUED_CHAR;
 
 // String literals
 // Double-quoted strings support escape sequences, line continuation, and bare newlines
@@ -132,9 +158,8 @@ ENV_VAR : ('$' '{' [A-Z_][A-Z0-9_]* ( ':-' | ':+' | ':' )? ~[}]* '}' | '$' [A-Z_
 SPECIAL_VAR : '$' [!$?#@*0-9] { atLineStart = false; };
 
 // Command substitution $(command) or $((arithmetic))
-// Handles nested parentheses by counting them
-COMMAND_SUBST : '$(' ( COMMAND_SUBST | ~[()] | '(' COMMAND_SUBST_INNER* ')' )* ')' { atLineStart = false; };
-fragment COMMAND_SUBST_INNER : COMMAND_SUBST | ~[()];
+COMMAND_SUBST : '$' PARENTHESIZED { atLineStart = false; };
+fragment PARENTHESIZED : '(' ( ~[()] | PARENTHESIZED )* ')';
 
 // Backtick command substitution `command`
 // First char after backtick must NOT be whitespace/newline (which would be line continuation)
@@ -151,12 +176,13 @@ DOLLAR : '$' { atLineStart = false; };
 // We structure this to not match text starting with -- (so DASH_DASH can match first)
 // Also exclude < from starting char to allow HEREDOC_START (<<) to match
 UNQUOTED_TEXT
-    : ( ~[-< \t\r\n\\"'$[\]=] ( UNQUOTED_CHAR | ESCAPED_CHAR )*   // Start with non-hyphen, non-<, non-space
-    | '-' ~[- \t\r\n\\"'$[\]=<] ( UNQUOTED_CHAR | ESCAPED_CHAR )*  // Single hyphen followed by non-hyphen, non-space
+    : ( ~[-< \t\r\n\\"'$[\]=] WORD_CHAR*   // Start with non-hyphen, non-<, non-space
+    | '-' ~[- \t\r\n\\"'$[\]=<] WORD_CHAR*  // Single hyphen followed by non-hyphen, non-space
     | '-'  // Just a hyphen by itself
-    | '<' ~[< \t\r\n\\"'$[\]=] ( UNQUOTED_CHAR | ESCAPED_CHAR )*  // Single < followed by non-<
+    | '<' ~[< \t\r\n\\"'$[\]=] WORD_CHAR*  // Single < followed by non-<
     | '<'  // Just a < by itself
-    | ESCAPED_CHAR ( UNQUOTED_CHAR | ESCAPED_CHAR )*  // Start with escaped char (e.g., \; in find -exec)
+    | '<<<'  // A here-string, whose text is on the same line
+    | ESCAPED_CHAR WORD_CHAR*  // Start with escaped char (e.g., \; in find -exec)
     ) { if (!afterHealthcheck) atLineStart = false; }
     ;
 
@@ -166,7 +192,7 @@ WS : WS_CHAR+ -> channel(HIDDEN);
 fragment WS_CHAR : [ \t];
 
 // Newlines - HIDDEN in main mode, reset state for next line
-NEWLINE : NEWLINE_CHAR+ { atLineStart = true; afterFrom = false; afterHealthcheck = false; } -> channel(HIDDEN);
+NEWLINE : NEWLINE_CHAR+ { if (!continued) { atLineStart = true; afterFrom = false; afterHealthcheck = false; } } -> channel(HIDDEN);
 
 fragment NEWLINE_CHAR : [\r\n];
 
@@ -188,13 +214,7 @@ HP_COMMENT : '/*' .*? '*/'  -> channel(HIDDEN);
 HP_LINE_COMMENT : ('//' | '#') ~[\r\n]* '\r'? -> channel(HIDDEN);
 
 // Additional heredoc marker in preamble (for multi-heredoc support)
-HP_HEREDOC_START : '<<' '-'? [A-Z_][A-Z0-9_]* {
-    // Extract and store the heredoc marker identifier in FIFO order
-    String text = getText();
-    int prefixLen = text.charAt(2) == '-' ? 3 : 2;
-    String marker = text.substring(prefixLen);
-    heredocIdentifiers.add(marker);
-} -> type(HEREDOC_START);
+HP_HEREDOC_START : HEREDOC_OPENER { heredocOpeners.add(getText()); } -> type(HEREDOC_START);
 
 // Any text on the heredoc line after the marker (destination paths, interpreter names, shell commands, etc.)
 // Exclude < to allow HP_HEREDOC_START to match <<
@@ -202,6 +222,7 @@ HP_HEREDOC_START : '<<' '-'? [A-Z_][A-Z0-9_]* {
 HP_UNQUOTED_TEXT : ( ~[<\\` \t\r\n]+
                    | '<' ~[< \t\r\n] ~[ \t\r\n]*  // single < followed by non-< char
                    | '<'  // standalone <
+                   | '<<<'
                    ) -> type(UNQUOTED_TEXT);
 
 // ----------------------------------------------------------------------------------------------
@@ -210,17 +231,18 @@ HP_UNQUOTED_TEXT : ( ~[<\\` \t\r\n]+
 // ----------------------------------------------------------------------------------------------
 mode HEREDOC;
 
-H_NEWLINE : '\n' -> type(NEWLINE);
+H_NEWLINE : '\r'? '\n' -> type(NEWLINE);
+H_CARRIAGE_RETURN : '\r' -> type(HEREDOC_CONTENT);
 
 // Match heredoc content lines - emit as HEREDOC_CONTENT unless it's an ending identifier
 // For multi-heredoc, we only popMode when the queue is empty (all markers matched in FIFO order)
-HEREDOC_CONTENT : ~[\n]+
+HEREDOC_CONTENT : ~[\r\n]+
 {
-  if(!heredocIdentifiers.isEmpty() && getText().equals(heredocIdentifiers.peek())) {
+  if(closesHeredoc(getText())) {
       setType(UNQUOTED_TEXT);
-      heredocIdentifiers.poll();  // Remove from front of queue (FIFO)
+      heredocOpeners.poll();  // Remove from front of queue (FIFO)
       // Only pop mode when all heredoc markers have been matched
-      if(heredocIdentifiers.isEmpty()) {
+      if(heredocOpeners.isEmpty()) {
           popMode();
           atLineStart = true;  // After heredoc ends, next line is at line start
       }

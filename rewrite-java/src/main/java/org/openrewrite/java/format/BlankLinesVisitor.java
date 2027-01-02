@@ -135,7 +135,8 @@ public class BlankLinesVisitor<P> extends JavaIsoVisitor<P> {
 
         if (!hasImports && firstClass) {
             if (cu.getPackageDeclaration() == null) {
-                if (!j.getPrefix().getWhitespace().isEmpty()) {
+                // Other languages allow statements before the first class, which its line break ends
+                if (cu instanceof J.CompilationUnit && !j.getPrefix().getWhitespace().isEmpty()) {
                     j = j.withPrefix(j.getPrefix().withWhitespace(""));
                 }
             } else {
@@ -156,7 +157,8 @@ public class BlankLinesVisitor<P> extends JavaIsoVisitor<P> {
     public J.Import visitImport(J.Import import_, P p) {
         J.Import i = super.visitImport(import_, p);
         JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
-        if (!cu.getImports().isEmpty() && i.equals(cu.getImports().get(0)) && cu.getPackageDeclaration() == null && cu.getPrefix().equals(Space.EMPTY)) {
+        // Other languages allow statements before the first import, which its line break ends
+        if (cu instanceof J.CompilationUnit && !cu.getImports().isEmpty() && i.equals(cu.getImports().get(0)) && cu.getPackageDeclaration() == null && cu.getPrefix().equals(Space.EMPTY)) {
             i = i.withPrefix(i.getPrefix().withWhitespace(""));
         }
         return i;

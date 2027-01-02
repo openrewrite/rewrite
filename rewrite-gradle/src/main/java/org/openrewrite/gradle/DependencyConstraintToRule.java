@@ -28,10 +28,13 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.kotlin.KotlinTemplate;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.Markers;
+import org.openrewrite.maven.tree.GroupArtifact;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
@@ -63,15 +66,39 @@ public class DependencyConstraintToRule extends Recipe {
                     return (J) tree;
                 }
                 List<GroupArtifactVersionBecause> gavs = new ArrayList<>();
-                JavaSourceFile cu = (JavaSourceFile) new RemoveConstraints().visitNonNull(tree, gavs);
+                JavaSourceFile cu = (JavaSourceFile) new RemoveConstraints(null).visitNonNull(tree, gavs);
                 if (gavs.isEmpty()) {
                     return (J) tree;
                 }
-                cu = (JavaSourceFile) new MaybeAddEachDependency().visitNonNull(cu, ctx);
-                cu = (JavaSourceFile) new UpdateEachDependency(gavs, cu instanceof K.CompilationUnit).visitNonNull(cu, ctx);
-                return new MaybeRemoveDependencyBlock().visitNonNull(cu, ctx);
+                return new MaybeRemoveDependencyBlock().visitNonNull(addRules(cu, gavs, ctx), ctx);
             }
         });
+    }
+
+    /**
+     * Sets the versions of these dependencies with a resolution rule, which replaces any constraint on them. Other
+     * constraints are left alone.
+     */
+    static JavaSourceFile useRules(JavaSourceFile cu, Map<GroupArtifact, String> versions, @Nullable String because, ExecutionContext ctx) {
+        List<GroupArtifactVersionBecause> replaced = new ArrayList<>();
+        cu = (JavaSourceFile) new RemoveConstraints(versions.keySet()).visitNonNull(cu, replaced);
+        List<GroupArtifactVersionBecause> gavs = new ArrayList<>();
+        versions.forEach((ga, version) -> {
+            String reason = because;
+            for (GroupArtifactVersionBecause constraint : replaced) {
+                if (reason == null && ga.equals(new GroupArtifact(constraint.getGroupId(), constraint.getArtifactId()))) {
+                    reason = constraint.getBecause();
+                }
+            }
+            gavs.add(new GroupArtifactVersionBecause(ga.getGroupId(), ga.getArtifactId(), version, reason));
+        });
+        cu = addRules(cu, gavs, ctx);
+        return replaced.isEmpty() ? cu : (JavaSourceFile) new MaybeRemoveDependencyBlock().visitNonNull(cu, ctx);
+    }
+
+    private static JavaSourceFile addRules(JavaSourceFile cu, List<GroupArtifactVersionBecause> gavs, ExecutionContext ctx) {
+        cu = (JavaSourceFile) new MaybeAddEachDependency().visitNonNull(cu, ctx);
+        return (JavaSourceFile) new UpdateEachDependency(gavs, cu instanceof K.CompilationUnit).visitNonNull(cu, ctx);
     }
 
     @Value
@@ -88,7 +115,13 @@ public class DependencyConstraintToRule extends Recipe {
         String because;
     }
 
+    @RequiredArgsConstructor
     static class RemoveConstraints extends JavaIsoVisitor<List<GroupArtifactVersionBecause>> {
+
+        /**
+         * The dependencies whose constraints to remove, or null for all of them.
+         */
+        final @Nullable Set<GroupArtifact> only;
 
         @Override
         public J.Block visitBlock(J.Block block, List<GroupArtifactVersionBecause> groupArtifactVersions) {
@@ -131,7 +164,7 @@ public class DependencyConstraintToRule extends Recipe {
                     }
                     J.Literal rawGav = (J.Literal) constraint.getArguments().get(0);
                     String[] gav = rawGav.getValue().toString().split(":");
-                    if (gav.length != 3) {
+                    if (gav.length != 3 || only != null && !only.contains(new GroupArtifact(gav[0], gav[1]))) {
                         return statement;
                     }
                     AtomicReference<String> because = new AtomicReference<>(null);
@@ -146,7 +179,7 @@ public class DependencyConstraintToRule extends Recipe {
                         }
                     }.visit(constraint.getArguments(), 0);
 
-                    groupArtifactVersions.add(new GroupArtifactVersionBecause(gav[0], gav[1], gav[2], because.get()));
+                    groupArtifactVersions.add(new GroupArtifactVersionBecause(gav[0], gav[1], withoutStrictShorthand(gav[2]), because.get()));
                     return null;
                 });
                 // If nothing remains in the constraints{} it can be removed entirely
@@ -158,6 +191,11 @@ public class DependencyConstraintToRule extends Recipe {
             }
             return m;
         }
+    }
+
+    // A rule's version is always strict, and Gradle rejects the shorthand there
+    private static String withoutStrictShorthand(String version) {
+        return version.endsWith("!!") ? version.substring(0, version.length() - 2) : version;
     }
 
     @Value
@@ -187,7 +225,6 @@ public class DependencyConstraintToRule extends Recipe {
 
         final boolean isKotlinDsl;
 
-        boolean containsAnyIfStatement;
         boolean containsMatchingIfStatement;
 
         @Override
@@ -239,33 +276,30 @@ public class DependencyConstraintToRule extends Recipe {
             };
 
             Cursor scope = new Cursor(getCursor().getParentOrThrow(), m);
-            if (containsAnyIfStatement) {
-                J.If endOfChain = endOfChain(m);
-                return endOfChain == null ? m :
-                        branch.apply(scope, endOfChain.getCoordinates().addElseBranch(), values);
-            }
-            return branch.apply(scope, closureBody.getCoordinates().firstStatement(), values);
+            J.If endOfChain = endOfChain(closureBody);
+            // The last version that a rule sets wins, so a new branch goes after what the closure already does
+            return branch.apply(scope, endOfChain == null ?
+                    closureBody.getCoordinates().lastStatement() :
+                    endOfChain.getCoordinates().addElseBranch(), values);
         }
 
-        // The innermost `if` of a chain, which is the one a new branch hangs off
-        private static J.@Nullable If endOfChain(J.MethodInvocation m) {
-            AtomicReference<J.If> end = new AtomicReference<>();
-            new JavaIsoVisitor<Integer>() {
-                @Override
-                public J.If visitIf(J.If iff, Integer p) {
-                    super.visitIf(iff, p);
-                    if (end.get() == null && (iff.getElsePart() == null || iff.getElsePart().getBody() instanceof J.Block)) {
-                        end.set(iff);
+        // The last `if` of the closure's own chain, which is the one a new branch hangs off. An `if` nested in
+        // another statement, such as a loop, only applies there.
+        private static J.@Nullable If endOfChain(J.Block closureBody) {
+            for (Statement statement : closureBody.getStatements()) {
+                if (statement instanceof J.If) {
+                    J.If end = (J.If) statement;
+                    while (end.getElsePart() != null && end.getElsePart().getBody() instanceof J.If) {
+                        end = (J.If) end.getElsePart().getBody();
                     }
-                    return iff;
+                    return end;
                 }
-            }.visit(m, 0);
-            return end.get();
+            }
+            return null;
         }
 
         @Override
         public J.If visitIf(J.If iff, ExecutionContext ctx) {
-            containsAnyIfStatement = true;
             J.If f = super.visitIf(iff, ctx);
             if (predicateRelatesToGav(f, groupArtifactVersion)) {
                 containsMatchingIfStatement = true;
@@ -394,11 +428,11 @@ public class DependencyConstraintToRule extends Recipe {
                 JavaSourceFile added = eachDependency.apply(new Cursor(getCursor(), sourceFile), anchor == null ?
                         statements.get(statements.size() - 1).getCoordinates().after() :
                         anchor.getCoordinates().before());
-                // Separated from what precedes it as the statement it is placed before, or after, is
+                // Separated from what precedes it as the statement it is placed before is
                 int index = anchor == null ? statements.size() : statements.indexOf(anchor);
-                Statement reference = anchor == null ? statements.get(statements.size() - 1) : anchor;
+                String whitespace = anchor == null ? "\n\n" : anchor.getPrefix().getWhitespace();
                 return index == 0 ? added : mapStatement(added, index, s ->
-                        s.withPrefix(s.getPrefix().withWhitespace(reference.getPrefix().getWhitespace())));
+                        s.withPrefix(s.getPrefix().withWhitespace(whitespace)));
             }
             return super.visit(tree, ctx);
         }
