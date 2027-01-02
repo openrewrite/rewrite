@@ -164,6 +164,25 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     ScannedPreconditions preconditions;
 
     /**
+     * The source files as they were when this cycle began.
+     */
+    @NonFinal
+    @Nullable
+    LSS sourceSet;
+
+    /**
+     * Reads another source file, as it was when this cycle began, whichever files have been visited since. Reading can
+     * be slow, so only ask for a file that is needed.
+     *
+     * @param sourcePath The path the source file had when this cycle began.
+     * @return The source file, or null if there was none at that path, or this isn't part of a recipe run.
+     */
+    @Incubating(since = "8.151.0")
+    public @Nullable SourceFile getSourceFile(Path sourcePath) {
+        return sourceSet == null ? null : sourceSet.getSourceFile(sourcePath);
+    }
+
+    /**
      * Whether the elapsed time for this cycle has exceeded the run timeout, firing the
      * timeout callbacks (at most once) if so. The run timeout is fixed for the duration of a
      * cycle, so it is resolved from the {@link ExecutionContext} lazily on first access and
@@ -228,6 +247,7 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     public LSS scanSources(LSS sourceSet) {
+        this.sourceSet = sourceSet;
         if (isScanningRequired()) {
             return sourceSetEditor.apply(sourceSet, sourceFile -> {
                 BatchState scanBatch = new BatchState();

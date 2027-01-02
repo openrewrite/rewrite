@@ -46,6 +46,9 @@ public class InMemoryLargeSourceSet implements LargeSourceSet {
     @Nullable
     private ClassLoader recipeClassLoader;
 
+    @Nullable
+    private Map<Path, SourceFile> byPath;
+
     public InMemoryLargeSourceSet(List<SourceFile> ls) {
         this(null, null, ls, null);
     }
@@ -164,6 +167,18 @@ public class InMemoryLargeSourceSet implements LargeSourceSet {
             }
         }
         return null;
+    }
+
+    @Override
+    public @Nullable SourceFile getSourceFile(Path sourcePath) {
+        if (byPath == null) {
+            Map<Path, SourceFile> files = new HashMap<>();
+            for (SourceFile s : ls) {
+                files.putIfAbsent(s.getSourcePath(), s);
+            }
+            byPath = files;
+        }
+        return byPath.get(sourcePath);
     }
 
     @RequiredArgsConstructor

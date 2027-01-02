@@ -91,6 +91,18 @@ public interface LargeSourceSet {
     SourceFile getBefore(Path sourcePath);
 
     /**
+     * Get a source file as it is now, with the edits of earlier cycles. An implementation that edits files in place
+     * returns it as it was when the cycle began. The default is only right in the first cycle.
+     *
+     * @param sourcePath The path the source file has now.
+     * @return The source file, or null if there is none at that path.
+     */
+    @Incubating(since = "8.151.0")
+    default @Nullable SourceFile getSourceFile(Path sourcePath) {
+        return getBefore(sourcePath);
+    }
+
+    /**
      * Called when a recipe's {@code generate()} produces a file whose path collides with
      * an existing source file or with another generated file. The generated file is silently
      * dropped. Implementations may override this to detect the collision (e.g. the test
