@@ -20,13 +20,26 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Validated;
 import org.openrewrite.internal.StringUtils;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 @Value
 public class LatestPatch implements VersionComparator {
+    /**
+     * A release train names its versions after places or people, like {@code Hoxton.RELEASE} and then {@code Hoxton.SR12}.
+     */
+    private static final Pattern RELEASE_TRAIN = Pattern.compile("([A-Za-z]+)[.-](?:RELEASE|SR-?(\\d{1,9}))");
+
     @Nullable
     String metadataPattern;
 
     @Override
     public boolean isValid(@Nullable String currentVersion, String version) {
+        Matcher train = releaseTrain(currentVersion);
+        if (train != null) {
+            Matcher candidate = releaseTrain(version);
+            return candidate != null && train.group(1).equals(candidate.group(1));
+        }
         Validated<? extends VersionComparator> validated = currentVersion == null ?
                 LatestRelease.buildLatestRelease("latest.release", metadataPattern) :
                 TildeRange.build(buildTildeRange(currentVersion), metadataPattern, true);
@@ -47,10 +60,25 @@ public class LatestPatch implements VersionComparator {
                     .compare(null, v1, v2);
         }
 
+        Matcher train1 = releaseTrain(v1);
+        Matcher train2 = releaseTrain(v2);
+        if (train1 != null && train2 != null && train1.group(1).equals(train2.group(1))) {
+            return Integer.compare(serviceRelease(train1), serviceRelease(train2));
+        }
+
         //noinspection ConstantConditions
         return TildeRange.build(buildTildeRange(currentVersion), metadataPattern)
                 .getValue()
                 .compare(currentVersion, v1, v2);
+    }
+
+    private @Nullable Matcher releaseTrain(@Nullable String version) {
+        Matcher train = version == null || metadataPattern != null ? null : RELEASE_TRAIN.matcher(version);
+        return train != null && train.matches() ? train : null;
+    }
+
+    private static int serviceRelease(Matcher train) {
+        return train.group(2) == null ? 0 : Integer.parseInt(train.group(2));
     }
 
     private static String buildTildeRange(String currentVersion) {
