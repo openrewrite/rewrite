@@ -3405,16 +3405,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 : new Empty(Tree.RandomId(), Space.Empty, Markers.Empty);
 
             var type = _typeMapping?.PatternType(node);
+            var deconstruction = WithCalledMethods(
+                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
+                _typeMapping?.ImplicitExtensionMethods(node));
             if (node.PropertyPatternClause == null && node.Designation == null)
             {
-                return new DeconstructionPattern(Tree.RandomId(), prefix, Markers.Empty, deconstructor, nested, type);
+                return deconstruction.WithPrefix(prefix);
             }
 
             return new PositionalPattern(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
-                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
+                deconstruction,
                 node.PropertyPatternClause != null
                     ? new PropertyPattern(Tree.RandomId(), Space.Empty, Markers.Empty, null, ParseSubpatterns(node.PropertyPatternClause))
                     : null,
@@ -3821,8 +3824,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.CloseBraceToken.Span.End;
 
         var containerBefore = Space.Empty; // Space before { is in prefix
-        return new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
-            new JContainer<Expression>(containerBefore, elements, Markers.Empty));
+        return WithCalledMethods(new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
+            new JContainer<Expression>(containerBefore, elements, Markers.Empty)), _typeMapping?.ImplicitExtensionMethods(node));
     }
 
     public override J VisitDefaultExpression(DefaultExpressionSyntax node)
@@ -4380,13 +4383,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Statement but got {bodyStmt?.GetType().Name}");
         }
 
-        var forEachLoop = new ForEachLoop(
+        var forEachLoop = WithCalledMethods(new ForEachLoop(
             Tree.RandomId(),
             hasAwait ? Space.Empty : prefix,
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        );
+        ), _typeMapping?.ImplicitExtensionMethods(node));
 
         if (hasAwait)
         {
@@ -5162,13 +5165,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {expression?.GetType().Name}");
         }
 
-        return new AwaitExpression(
+        return WithCalledMethods(new AwaitExpression(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             expr,
             _typeMapping?.Type(node)
-        );
+        ), _typeMapping?.ImplicitExtensionMethods(node));
     }
 
     private static string Truncate(string s, int maxLen = 120) =>
@@ -5371,14 +5374,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Simple assignment (=) vs compound assignment (+=, -=, etc.)
         if (node.Kind() == SyntaxKind.SimpleAssignmentExpression)
         {
-            return new Assignment(
+            return WithCalledMethods(new Assignment(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
                 leftExpr,
                 new JLeftPadded<Expression>(operatorPrefix, rightExpr),
                 _typeMapping?.Type(node)
-            );
+            ), _typeMapping?.ImplicitExtensionMethods(node));
         }
         else
         {
@@ -6171,94 +6174,26 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
-    /// Converts a lambda parameter. For lambdas, parameters can be:
-    /// - Just an identifier (type inferred): x
-    /// - Typed: int x
-    /// - With modifiers: ref int x
+    /// Converts a lambda parameter: an identifier when only its name is written, otherwise as a method parameter.
     /// </summary>
     private J ConvertLambdaParameter(ParameterSyntax node)
     {
+        if (node.Type != null || node.Modifiers.Count > 0 || node.AttributeLists.Count > 0)
+        {
+            return ConvertParameter(node);
+        }
+
         var prefix = ExtractPrefix(node);
-
-        // If parameter has no type and no modifiers, return just an identifier.
-        // Lambda parameters can carry modifiers without a type (e.g. "(ref reader) => ..."),
-        // so those must fall through to the VariableDeclarations path to preserve the modifier.
-        if (node.Type == null && node.Modifiers.Count == 0)
-        {
-            _cursor = node.Identifier.Span.End;
-            var lambdaParamVarType = _typeMapping?.VariableType(node);
-            return new Identifier(
-                Tree.RandomId(),
-                prefix, // Use the param prefix as identifier prefix
-                Markers.Empty,
-                [],
-                node.Identifier.Text,
-                lambdaParamVarType?.Type,
-                lambdaParamVarType
-            );
-        }
-
-        // Otherwise, return a VariableDeclarations (same as method parameters)
-        // Parse modifiers (ref, out, params, etc.)
-        var modifiers = new List<Modifier>();
-        foreach (var mod in node.Modifiers)
-        {
-            var modPrefix = ExtractSpaceBefore(mod);
-            _cursor = mod.Span.End;
-            modifiers.Add(CreateModifier(modPrefix, mod));
-        }
-
-        // Parse the type (may be null for modifier-only lambda parameters like "ref reader")
-        var typeExpr = node.Type != null ? VisitType(node.Type) : null;
-
-        // Parse the parameter name
-        var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
-        var typedLambdaParamVarType = _typeMapping?.VariableType(node);
-        var name = new Identifier(
-            Tree.RandomId(),
-            Space.Empty,
-            Markers.Empty,
-            [],
-            node.Identifier.Text,
-            typedLambdaParamVarType?.Type,
-            typedLambdaParamVarType
-        );
-
-        // Parse default value if present (C# 12+ for lambdas)
-        JLeftPadded<Expression>? initializer = null;
-        if (node.Default != null)
-        {
-            var equalsPrefix = ExtractSpaceBefore(node.Default.EqualsToken);
-            _cursor = node.Default.EqualsToken.Span.End;
-
-            var initExpr = Visit(node.Default.Value);
-            if (initExpr is Expression expr)
-            {
-                initializer = new JLeftPadded<Expression>(equalsPrefix, expr);
-            }
-        }
-
-        var namedVar = new NamedVariable(
-            Tree.RandomId(),
-            namePrefix,
-            Markers.Empty,
-            name,
-            [],
-            initializer,
-            _typeMapping?.VariableType(node)
-        );
-
-        return new VariableDeclarations(
+        var variableType = _typeMapping?.VariableType(node);
+        return new Identifier(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             [],
-            modifiers,
-            typeExpr,
-            null,
-            [],
-            [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
+            node.Identifier.Text,
+            variableType?.Type,
+            variableType
         );
     }
 
@@ -10440,13 +10375,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse body
         var bodyStatement = (Statement)Visit(node.Statement)!;
 
-        var forEachVariableLoop = new ForEachVariableLoop(
+        var forEachVariableLoop = WithCalledMethods(new ForEachVariableLoop(
             Tree.RandomId(),
             hasAwait ? Space.Empty : prefix,
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        );
+        ), _typeMapping?.ImplicitExtensionMethods(node));
 
         if (hasAwait)
         {

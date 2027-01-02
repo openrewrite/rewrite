@@ -266,7 +266,7 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             var first = cu.Usings[0];
             return cu.WithUsings([added, first.WithElement(J.SetPrefix(first.Element, from)), .. cu.Usings.Skip(1)]);
         }
-        return WithDeclarationPrefix(cu.WithUsings([added]), _ => from);
+        return AddUsing.WithDeclarationPrefix(cu.WithUsings([added]), _ => from);
     }
 
     private List<JRightPadded<Statement>> InsertAboveDirectiveLine(IList<JRightPadded<Statement>> list, int index,
@@ -489,28 +489,10 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             return cu;
         }
         var blank = newline + newline;
-        return WithDeclarationPrefix(cu, prefix =>
+        return AddUsing.WithDeclarationPrefix(cu, prefix =>
             moved.Count > 0 ? new Space(blank, moved.Concat(prefix.Comments).ToList())
             : prefix.Whitespace.Contains('\n') ? prefix
             : prefix.WithWhitespace(blank));
-    }
-
-    /// <summary>Maps the prefix of the first assembly attribute list, else of the first member, else
-    /// the end of the file.</summary>
-    private static CompilationUnit WithDeclarationPrefix(CompilationUnit cu, Func<Space, Space> map)
-    {
-        if (cu.AttributeLists.Count > 0)
-        {
-            var list = cu.AttributeLists[0];
-            return cu.WithAttributeLists([list.WithPrefix(map(list.Prefix)), .. cu.AttributeLists.Skip(1)]);
-        }
-        if (cu.Members.Count > 0)
-        {
-            var first = cu.Members[0];
-            return cu.WithMembers([first.WithElement(J.SetPrefix(first.Element, map(first.Element.Prefix))),
-                .. cu.Members.Skip(1)]);
-        }
-        return cu.WithEof(map(cu.Eof));
     }
 
     private UsingDirective CreateUsing(Space prefix) =>
@@ -724,6 +706,24 @@ public static class AddUsing
                 }
             }
         }
+    }
+
+    /// <summary>Maps the prefix of the first assembly attribute list, else of the first member, else
+    /// the end of the file.</summary>
+    internal static CompilationUnit WithDeclarationPrefix(CompilationUnit cu, Func<Space, Space> map)
+    {
+        if (cu.AttributeLists.Count > 0)
+        {
+            var list = cu.AttributeLists[0];
+            return cu.WithAttributeLists([list.WithPrefix(map(list.Prefix)), .. cu.AttributeLists.Skip(1)]);
+        }
+        if (cu.Members.Count > 0)
+        {
+            var first = cu.Members[0];
+            return cu.WithMembers([first.WithElement(J.SetPrefix(first.Element, map(first.Element.Prefix))),
+                .. cu.Members.Skip(1)]);
+        }
+        return cu.WithEof(map(cu.Eof));
     }
 
     /// <summary>The dotted text of a possibly-qualified name, as written.</summary>

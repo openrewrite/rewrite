@@ -419,6 +419,36 @@ internal class CSharpTypeMapping
         return methods;
     }
 
+    /// <summary>
+    /// The extension methods that <paramref name="node"/> calls without naming them: <c>GetAwaiter</c> for an
+    /// <c>await</c>, <c>GetEnumerator</c> or <c>GetAsyncEnumerator</c> for a loop, <c>Deconstruct</c> for a
+    /// deconstruction or a positional pattern, and <c>Add</c> for a collection initializer, each overload once.
+    /// A method that the type itself declares can be found on the type and is left out.
+    /// </summary>
+    public IReadOnlyList<JavaType.Method> ImplicitExtensionMethods(SyntaxNode node)
+    {
+        IEnumerable<ISymbol?> called = node switch
+        {
+            AwaitExpressionSyntax await => [_model.GetAwaitExpressionInfo(await).GetAwaiterMethod],
+            ForEachVariableStatementSyntax loop =>
+                [_model.GetForEachStatementInfo(loop).GetEnumeratorMethod, ..DeconstructMethods(_model.GetDeconstructionInfo(loop))],
+            CommonForEachStatementSyntax loop => [_model.GetForEachStatementInfo(loop).GetEnumeratorMethod],
+            AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax } assignment =>
+                DeconstructMethods(_model.GetDeconstructionInfo(assignment)),
+            RecursivePatternSyntax { PositionalPatternClause: not null } pattern =>
+                [(_model.GetOperation(pattern) as IRecursivePatternOperation)?.DeconstructSymbol],
+            InitializerExpressionSyntax initializer when initializer.IsKind(SyntaxKind.CollectionInitializerExpression) =>
+                initializer.Expressions.Select(element => _model.GetCollectionInitializerSymbolInfo(element).Symbol)
+                    .Distinct(SymbolEqualityComparer.Default),
+            _ => []
+        };
+        return called.OfType<IMethodSymbol>()
+            .Where(m => m.IsExtensionMethod || m.ContainingType is { IsExtension: true }).Select(MapMethod).ToList();
+    }
+
+    private static IEnumerable<IMethodSymbol?> DeconstructMethods(DeconstructionInfo deconstruction) =>
+        deconstruction.Nested.SelectMany(DeconstructMethods).Prepend(deconstruction.Method);
+
     private static (bool Reads, bool Writes) AccessKind(ExpressionSyntax access)
     {
         SyntaxNode node = access;

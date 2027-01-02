@@ -17,11 +17,16 @@ package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.Comparator;
+import java.util.stream.Stream;
 
+import static java.util.Collections.emptyMap;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -547,6 +552,219 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    /** The source set lists the types that other files of the project declare. */
+    private static JavaSourceSet sourceSet(String... names) {
+        return new JavaSourceSet(randomId(), "main", Stream.of(names).<JavaType.FullyQualified>map(JavaType.ShallowClass::build).toList(), emptyMap());
+    }
+
+    @Test
+    void inheritedFromClassInAnotherFile() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("Long.compare(1, 2)")),
+          java(
+            """
+              package p;
+
+              public class Base {
+                  static class Long {
+                      static int compare(long a, long b) {
+                          return 99;
+                      }
+                  }
+                  static int old() {
+                      return 0;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              class A extends Base {
+                  int i = old();
+              }
+              class B {
+                  int i = Base.old();
+              }
+              """,
+            """
+              package p;
+
+              class A extends Base {
+                  int i = java.lang.Long.compare(1, 2);
+              }
+              class B {
+                  int i = Long.compare(1, 2);
+              }
+              """,
+            spec -> spec.markers(sourceSet("p.Base", "p.Base$Long", "p.A", "p.B", "java.lang.Long"))
+          )
+        );
+    }
+
+    @Test
+    void classOfTheSamePackageInAnotherFile() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("Long.compare(Integer.MAX_VALUE, 2)")),
+          java(
+            """
+              package p;
+
+              class Long {
+                  static int compare(long a, long b) {
+                      return 99;
+                  }
+                  static int old() {
+                      return 0;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              class A {
+                  int i = Long.old();
+              }
+              """,
+            """
+              package p;
+
+              class A {
+                  int i = java.lang.Long.compare(Integer.MAX_VALUE, 2);
+              }
+              """,
+            spec -> spec.markers(sourceSet("p.Long", "p.A", "q.Integer", "java.lang.Long", "java.lang.Integer"))
+          )
+        );
+    }
+
+    @Test
+    void classOfTheSamePackageThatAnImportOutranks() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("Long.compare(1, 2)")),
+          java(
+            """
+              package p;
+
+              class Long {
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import java.lang.Long;
+
+              class A {
+                  Long l;
+                  int i = old();
+                  static int old() {
+                      return 0;
+                  }
+              }
+              """,
+            """
+              package p;
+
+              import java.lang.Long;
+
+              class A {
+                  Long l;
+                  int i = Long.compare(1, 2);
+                  static int old() {
+                      return 0;
+                  }
+              }
+              """,
+            spec -> spec.markers(sourceSet("p.Long", "p.A", "java.lang.Long"))
+          )
+        );
+    }
+
+    @Test
+    void classOfAPackageImportedOnDemand() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("Long.compare(1, 2)")),
+          java(
+            """
+              package q;
+
+              public class Long {
+                  public static int old() {
+                      return 0;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import q.*;
+
+              class A {
+                  int i = q.Long.old();
+              }
+              """,
+            """
+              package p;
+
+              import q.*;
+
+              class A {
+                  int i = java.lang.Long.compare(1, 2);
+              }
+              """,
+            spec -> spec.markers(sourceSet("q.Long", "p.A", "java.lang.Long"))
+          )
+        );
+    }
+
+    @Test
+    void nestedClassImportedOnDemand() {
+        rewriteRun(
+          spec -> spec.recipe(replaceOld("Long.compare(1, 2)")),
+          java(
+            """
+              package q;
+
+              public class Outer {
+                  public static class Long {
+                  }
+                  public static int old() {
+                      return 0;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              import q.Outer.*;
+
+              class A {
+                  int i = q.Outer.old();
+              }
+              """,
+            """
+              package p;
+
+              import q.Outer.*;
+
+              class A {
+                  int i = java.lang.Long.compare(1, 2);
+              }
+              """,
+            spec -> spec.markers(sourceSet("q.Outer", "q.Outer$Long", "p.A", "java.lang.Long"))
           )
         );
     }

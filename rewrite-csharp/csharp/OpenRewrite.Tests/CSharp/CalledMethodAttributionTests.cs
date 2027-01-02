@@ -23,7 +23,7 @@ using OpenRewrite.Test;
 namespace OpenRewrite.Tests.CSharp;
 
 /// <summary>
-/// A use of an operator, a conversion, an indexer or a query clause calls a method its source does not name.
+/// A use of an operator, a conversion, an indexer, a query clause or a loop calls a method its source does not name.
 /// The tree of the use carries that method in a <see cref="CalledMethod"/> marker.
 /// </summary>
 public class CalledMethodAttributionTests
@@ -161,6 +161,58 @@ public class CalledMethodAttributionTests
         Assert.Equal(2, where.ParameterTypes!.Count);
         Assert.Equal(["OrderByDescending"], Called(Find<Ordering>(cu, "n descending")).Select(m => m.Name));
         Assert.Equal(["Select"], Called(Find<SelectClause>(cu, "select n * 2")).Select(m => m.Name));
+    }
+
+    [Fact]
+    public async Task AwaitsLoopsDeconstructionsAndInitializersCarryTheExtensionMethodsTheyCall()
+    {
+        var cu = await ParseAsync("""
+            using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            class Point { public void Deconstruct(out int x, out Inner y) { x = 1; y = new(); } }
+            class Inner { }
+            static class Extensions
+            {
+                public static TaskAwaiter GetAwaiter(this int i) => Task.Delay(i).GetAwaiter();
+                public static IEnumerator<Point> GetEnumerator(this Point p) { yield return p; }
+                public static void Deconstruct(this Inner p, out int x, out int y) => x = y = 0;
+                extension(List<int> l) { public void Add(string s) { } }
+            }
+            class Use
+            {
+                async Task M(Point p, IAsyncEnumerable<int> stream, Task t, (int, Point) tuple, int[] array, object o)
+                {
+                    await 1;
+                    await t;
+                    foreach (var x in array) { }
+                    foreach (var x in p) { }
+                    foreach (var (_, (x, y)) in p) { }
+                    await foreach (var x in stream) { }
+                    var (i, (j, (k, l))) = tuple;
+                    (i, j) = (j, i);
+                    List<int> list = new() { 1, "a", "b" };
+                    var nested = new { List = new Dictionary<int, int> { { 1, 2 }, { 3, 4 } } };
+                    var property = new Use { Numbers = { "a" } };
+                    if (o is Point(1, Inner(2, _) { } q)) { }
+                    if (tuple is (1, _)) { }
+                }
+                List<int> Numbers { get; } = new();
+            }
+            """);
+
+        Assert.Equal(
+            [
+                "await 1: Extensions.GetAwaiter",
+                "foreach (var x in p) { }: Extensions.GetEnumerator",
+                "foreach (var (_, (x, y)) in p) { }: Extensions.GetEnumerator, Extensions.Deconstruct",
+                "var (i, (j, (k, l))) = tuple: Extensions.Deconstruct",
+                "{ 1, \"a\", \"b\" }: Extensions.Add",
+                "{ \"a\" }: Extensions.Add",
+                "Inner(2, _): Extensions.Deconstruct"
+            ],
+            FindAll<J>(cu).Where(j => j is not ExpressionStatement && Called(j).Count > 0).Select(j =>
+                $"{new CSharpPrinter<object>().Print(j).Trim()}: {string.Join(", ", Called(j).Select(m => $"{TypeUtils.WithoutArity(TypeUtils.GetFullyQualifiedName(m.DeclaringType)!.Split('.')[^1])}.{m.Name}"))}"));
     }
 
     [Fact]

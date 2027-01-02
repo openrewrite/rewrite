@@ -18,6 +18,7 @@ package org.openrewrite.scala;
 import lombok.EqualsAndHashCode;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
+import org.openrewrite.java.marker.Quoted;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.scala.marker.CommaContinuation;
@@ -25,6 +26,7 @@ import org.openrewrite.scala.tree.S;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -40,6 +42,17 @@ import static org.openrewrite.scala.RemoveUnusedImports.*;
 @EqualsAndHashCode(callSuper = false)
 public class AddImport<P> extends ScalaIsoVisitor<P> {
     private static final Set<String> DEFAULT_IMPORTS = new HashSet<>(Arrays.asList("java.lang", "scala", "scala.Predef"));
+
+    /** A name made of letters and digits, optionally ending in {@code _} and an operator, or an operator. */
+    private static final Pattern PLAIN_NAME = Pattern.compile(
+            "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*(?:(?<=_)[-!#%&*+/:<=>?@\\\\^|~]+)?|[-!#%&*+/:<=>?@\\\\^|~]+");
+
+    private static final Set<String> RESERVED_WORDS = new HashSet<>(Arrays.asList(
+            "abstract", "case", "catch", "class", "def", "do", "else", "enum", "export", "extends", "false", "final",
+            "finally", "for", "forSome", "given", "if", "implicit", "import", "lazy", "macro", "match", "new", "null",
+            "object", "override", "package", "private", "protected", "return", "sealed", "super", "then", "this",
+            "throw", "trait", "true", "try", "type", "val", "var", "while", "with", "yield",
+            ":", "=", "=>", "<-", "<:", "<%", ">:", "#", "@", "=>>", "?=>"));
 
     /**
      * The aliases the {@code scala} package and {@code Predef} declare for types that live elsewhere, by the path
@@ -338,7 +351,7 @@ public class AddImport<P> extends ScalaIsoVisitor<P> {
     }
 
     private J.Import newImport(Space prefix, @Nullable JavaType type) {
-        J.Identifier id = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), name, type, null);
+        J.Identifier id = identifier(name, type);
         J.FieldAccess qualid = new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
                 qualifier(Space.EMPTY), JLeftPadded.build(id), type);
         return new J.Import(Tree.randomId(), prefix, Markers.EMPTY, JLeftPadded.build(ofMember), qualid, null);
@@ -347,7 +360,7 @@ public class AddImport<P> extends ScalaIsoVisitor<P> {
     private Expression qualifier(Space prefix) {
         Expression qualifier = null;
         for (String segment : owner.split("\\.")) {
-            J.Identifier id = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), segment, null, null);
+            J.Identifier id = identifier(segment, null);
             qualifier = qualifier == null ? id :
                     new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY, qualifier, JLeftPadded.build(id), null);
         }
@@ -357,10 +370,16 @@ public class AddImport<P> extends ScalaIsoVisitor<P> {
     private S.ImportSelector renamingSelector() {
         JavaType type = JavaType.ShallowClass.build(fullyQualifiedName());
         return S.ImportSelector.build(Tree.randomId(), Space.EMPTY, Markers.EMPTY, false, null, false, false,
-                new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), name, type, null),
+                identifier(name, type),
                 new JLeftPadded<>(Space.SINGLE_SPACE,
-                        new J.Identifier(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY, emptyList(), Objects.requireNonNull(alias), type, null),
+                        identifier(Objects.requireNonNull(alias), type).withPrefix(Space.SINGLE_SPACE),
                         Markers.EMPTY),
                 false);
+    }
+
+    private static J.Identifier identifier(String name, @Nullable JavaType type) {
+        Markers markers = PLAIN_NAME.matcher(name).matches() && !RESERVED_WORDS.contains(name) ? Markers.EMPTY :
+                Markers.build(singletonList(new Quoted(Tree.randomId())));
+        return new J.Identifier(Tree.randomId(), Space.EMPTY, markers, emptyList(), name, type, null);
     }
 }

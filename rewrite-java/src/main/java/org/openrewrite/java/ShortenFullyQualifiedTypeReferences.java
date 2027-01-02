@@ -278,7 +278,7 @@ public class ShortenFullyQualifiedTypeReferences extends Recipe {
     private static boolean isInheritedMemberType(Cursor cursor, String simpleName, String fullyQualifiedName) {
         JavaSourceFile sourceFile = cursor.firstEnclosing(JavaSourceFile.class);
         JavaSourceSet sourceSet = sourceFile == null ? null : sourceFile.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
-        Set<String> owners = sourceSet == null ? null : MemberTypes.of(sourceSet).get(simpleName);
+        Set<String> owners = sourceSet == null ? null : DeclaringNames.of(sourceSet).get(simpleName);
         if (owners == null) {
             return false;
         }
@@ -309,35 +309,62 @@ public class ShortenFullyQualifiedTypeReferences extends Recipe {
     }
 
     /**
-     * The member types on a source set's classpath, each simple name with the types that declare it. Reading them
+     * Whether another class hides a type of {@code java.lang} in this file. One of the same package does, and one that
+     * an on-demand import brings in makes the name ambiguous. An import of the type itself outranks both, and is for
+     * the caller to look for.
+     */
+    static boolean isJavaLangTypeHidden(Cursor cursor, String simpleName) {
+        JavaSourceFile sourceFile = cursor.firstEnclosing(JavaSourceFile.class);
+        JavaSourceSet sourceSet = sourceFile == null ? null : sourceFile.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
+        Set<String> owners = sourceSet == null ? null : DeclaringNames.of(sourceSet).get(simpleName);
+        if (owners == null) {
+            return false;
+        }
+        String packageName = sourceFile.getPackageDeclaration() == null ? "" : sourceFile.getPackageDeclaration().getPackageName();
+        if (!"java.lang".equals(packageName) && owners.contains(packageName)) {
+            return true;
+        }
+        for (J.Import import_ : sourceFile.getImports()) {
+            if (!import_.isStatic() && "*".equals(import_.getQualid().getSimpleName())) {
+                // `q.*` or `q.Outer$*`
+                String imported = import_.getTypeName();
+                imported = imported.substring(0, imported.length() - 2);
+                if (!"java.lang".equals(imported) && owners.contains(imported)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The types on a source set's classpath, each simple name with the types and packages that declare it. Reading them
      * takes a pass over the whole classpath, so that is done once per source set and not for every reference.
      */
-    private static class MemberTypes {
-        private static final Map<JavaSourceSet, MemberTypes> BY_SOURCE_SET = Collections.synchronizedMap(new WeakHashMap<>());
+    private static class DeclaringNames {
+        private static final Map<JavaSourceSet, DeclaringNames> BY_SOURCE_SET = Collections.synchronizedMap(new WeakHashMap<>());
 
         // Source sets are equal by id, and keep that when a recipe changes their classpath
         private final WeakReference<List<JavaType.FullyQualified>> classpath;
         private final Map<String, Set<String>> ownersBySimpleName = new HashMap<>();
 
-        private MemberTypes(List<JavaType.FullyQualified> classpath) {
+        private DeclaringNames(List<JavaType.FullyQualified> classpath) {
             this.classpath = new WeakReference<>(classpath);
             for (JavaType.FullyQualified type : classpath) {
                 String name = type.getFullyQualifiedName();
-                int simpleName = name.lastIndexOf('$') + 1;
-                if (simpleName > 0) {
-                    ownersBySimpleName.computeIfAbsent(name.substring(simpleName), k -> new HashSet<>())
-                            .add(name.substring(0, simpleName - 1));
-                }
+                int simpleName = Math.max(name.lastIndexOf('.'), name.lastIndexOf('$')) + 1;
+                ownersBySimpleName.computeIfAbsent(name.substring(simpleName), k -> new HashSet<>(2))
+                        .add(name.substring(0, Math.max(simpleName - 1, 0)));
             }
         }
 
         static Map<String, Set<String>> of(JavaSourceSet sourceSet) {
-            MemberTypes memberTypes = BY_SOURCE_SET.get(sourceSet);
-            if (memberTypes == null || memberTypes.classpath.get() != sourceSet.getClasspath()) {
-                memberTypes = new MemberTypes(sourceSet.getClasspath());
-                BY_SOURCE_SET.put(sourceSet, memberTypes);
+            DeclaringNames names = BY_SOURCE_SET.get(sourceSet);
+            if (names == null || names.classpath.get() != sourceSet.getClasspath()) {
+                names = new DeclaringNames(sourceSet.getClasspath());
+                BY_SOURCE_SET.put(sourceSet, names);
             }
-            return memberTypes.ownersBySimpleName;
+            return names.ownersBySimpleName;
         }
     }
 

@@ -257,4 +257,24 @@ class RenameVariableTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void qualifierOfMemberNamedClass() {
+        rewriteRun(
+          scala(
+            """
+              class Html(val `class`: List[String])
+              object O {
+                def f(renamed: Html) = renamed.`class`
+              }
+              """,
+            """
+              class Html(val `class`: List[String])
+              object O {
+                def f(z: Html) = z.`class`
+              }
+              """
+          )
+        );
+    }
 }

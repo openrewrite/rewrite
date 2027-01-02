@@ -22,6 +22,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.cleanup.RenameJavaDocParamNameVisitor;
+import org.openrewrite.java.marker.Quoted;
 import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 
@@ -145,6 +146,8 @@ public class RenameVariable<P> extends JavaIsoVisitor<P> {
         @Override
         public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, P p) {
             if ("class".equals(fieldAccess.getName().getSimpleName()) &&
+                    // a quoted name is a member called `class`, not a class literal
+                    !fieldAccess.getName().getMarkers().findFirst(Quoted.class).isPresent() &&
                     fieldAccess.getType() instanceof JavaType.Parameterized &&
                     ((JavaType.Parameterized) fieldAccess.getType()).getType() instanceof JavaType.Class) {
                 return fieldAccess; // Avoid renaming `Foo` in `Foo.class`

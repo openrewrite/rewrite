@@ -16,8 +16,15 @@
 package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.java.marker.Quoted;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.scala.ScalaIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.scala.Assertions.scala;
 
 class IdentifierTest implements RewriteTest {
@@ -122,6 +129,41 @@ class IdentifierTest implements RewriteTest {
                 def f(x: Any): Any = x.`type`()
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void backtickIdentifierAfterDot() {
+        rewriteRun(
+          scala(
+            """
+              class A extends Foo.`type` {
+                val a: Foo.`type`[Int] = Foo . `type`
+                val b = new Foo.`type`(1)
+                val c = Foo.`type`[String, Long]
+                val d = Foo . /*c*/ `type` [Int].`type`
+                val e = `type`[Int]
+                Foo.`type` = 1
+                def f(x: Any) = x match { case Foo.`type` => 1 }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<J.Identifier> quoted = new ArrayList<>();
+                new ScalaIsoVisitor<Integer>() {
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+                        if (identifier.getSimpleName().contains("type")) {
+                            quoted.add(identifier);
+                        }
+                        return super.visitIdentifier(identifier, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(quoted).hasSize(10).allSatisfy(identifier -> {
+                    assertThat(identifier.getSimpleName()).isEqualTo("type");
+                    assertThat(identifier.getMarkers().findFirst(Quoted.class)).isPresent();
+                });
+            })
           )
         );
     }

@@ -854,11 +854,12 @@ internal static class TemplateEngine
         var parameters = new List<string>();
         foreach (var parameter in lambda.Params.Elements)
         {
-            switch (parameter.Element)
+            switch (parameter.Element is AnnotatedStatement annotated ? annotated.Statement : parameter.Element)
             {
                 case Empty:
                     break;
                 case Identifier:
+                case VariableDeclarations { Modifiers.Count: 0, TypeExpression: null }:
                     parameters.Add($"__p{parameters.Count}");
                     break;
                 case VariableDeclarations { Modifiers.Count: 0, Variables: [{ Element: { Initializer: null } variable }] }
