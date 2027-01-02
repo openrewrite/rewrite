@@ -837,4 +837,69 @@ class UpgradeDependencyVersionBomTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void leaveInterpolatedVersionNewerThanPlatform() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.apache.commons", "commons-lang3", "3.15.0", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '3.17'
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation "org.apache.commons:commons-lang3:${v}.0"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doesNotOverrideBomPropertyForInterpolatedVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-transport-native-epoll", "4.1.115.Final", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+                  id 'org.springframework.boot' version '3.3.3'
+                  id 'io.spring.dependency-management' version '1.1.6'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '4.1.100.Final'
+              dependencies {
+                  implementation "io.netty:netty-transport-native-epoll:${v}:linux-x86_64"
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+                  id 'org.springframework.boot' version '3.3.3'
+                  id 'io.spring.dependency-management' version '1.1.6'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '4.1.115.Final'
+              dependencies {
+                  implementation "io.netty:netty-transport-native-epoll:${v}:linux-x86_64"
+              }
+              """
+          )
+        );
+    }
 }

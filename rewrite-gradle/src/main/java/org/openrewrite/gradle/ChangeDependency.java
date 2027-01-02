@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RecordedVersions;
@@ -640,10 +641,12 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
-                    boolean unmanaged = !StringUtils.isBlank(newVersion) && StringUtils.isBlank(declaredVersion) &&
+                    boolean versionless = StringUtils.isBlank(declaredVersion) &&
+                                          !AffixedVersion.usesVariable(dep.getTree(), dep.getCursor());
+                    boolean unmanaged = !StringUtils.isBlank(newVersion) && versionless &&
                                         !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep.getConfigurationName(),
                                                 newCoordinates(dep.getGroupId(), dep.getArtifactId()), ctx);
-                    if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) ||
+                    if (!StringUtils.isBlank(newVersion) && (!versionless ||
                             Boolean.TRUE.equals(overrideManagedVersion) || unmanaged)) {
                         String resolvedVersion;
                         try {

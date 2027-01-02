@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
+import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.tree.Dependency;
@@ -41,6 +42,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -152,9 +154,12 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
 
 
                 DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+                boolean matches = gradleDependencyMatcher.matcher(dependencyMatcher).get(getCursor()).isPresent();
                 if (kotlin && matchedDependency.isPresent()) {
-                    return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
-                            changeConfiguration(m) : m;
+                    return matches ? changeConfiguration(m) : m;
+                }
+                if (declaresOther(dependencyMatcher)) {
+                    return m;
                 }
                 List<Expression> args = m.getArguments();
                 if (args.get(0) instanceof J.Literal) {
@@ -167,19 +172,8 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                     if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
                         return m;
                     }
-                } else if (args.get(0) instanceof G.GString) {
-                    G.GString gString = (G.GString) args.get(0);
-                    List<J> strings = gString.getStrings();
-                    if (strings.size() != 2 || !(strings.get(0) instanceof J.Literal) || !(strings.get(1) instanceof G.GString.Value)) {
-                        return m;
-                    }
-                    J.Literal groupArtifact = (J.Literal) strings.get(0);
-                    if (!(groupArtifact.getValue() instanceof String)) {
-                        return m;
-                    }
-
-                    Dependency dependency = DependencyNotation.parse((String) groupArtifact.getValue());
-                    if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
+                } else if (args.get(0) instanceof G.GString || args.get(0) instanceof J.Binary) {
+                    if (!matches) {
                         return m;
                     }
                 } else if (args.get(0) instanceof G.MapEntry) {
@@ -250,7 +244,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                     }
                     List<Expression> innerArgs = inner.getArguments();
                     if (!(innerArgs.get(0) instanceof J.Literal)) {
-                        return m;
+                        return matches ? changeConfiguration(m) : m;
                     }
                     J.Literal value = (J.Literal) innerArgs.get(0);
                     if (!(value.getValue() instanceof String)) {
@@ -274,6 +268,17 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                 }
 
                 return changeConfiguration(m);
+            }
+
+            private boolean declaresOther(DependencyMatcher dependencyMatcher) {
+                return GradleMultiDependency.matcher().matcher(dependencyMatcher).get(getCursor())
+                        .filter(GradleMultiDependency::isVarargs)
+                        .map(multi -> {
+                            AtomicInteger matching = new AtomicInteger();
+                            multi.forEach(d -> matching.incrementAndGet());
+                            return matching.get() < multi.getTree().getArguments().size();
+                        })
+                        .orElse(false);
             }
 
             private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
