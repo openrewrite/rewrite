@@ -951,6 +951,152 @@ class InlineMethodCallsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "1 / a",
+      "1 % a > 0",
+      "array[0]",
+      "array.length",
+      "lib.count",
+      "(String) o",
+      "!boxed",
+      "number + 1",
+      "number > 0",
+      "b ? boxed : b",
+      "new int[a]",
+      "new int[]{number}",
+      "\"\" + o",
+      "(java.util.function.Supplier<String>) lib::toString",
+      "1 / (a - a) > 0"
+    })
+    void droppedArgumentThatMayThrowIsSkipped(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static final int CONSTANT = 1;
+                  int count;
+
+                  @Deprecated
+                  static int old(int x, Object y) { return x; }
+
+                  @Deprecated
+                  static int old(int x, boolean y) { return x; }
+
+                  int usage(int a, int[] array, Lib lib, Object o, Boolean boxed, Integer number, String s, boolean b) {
+                      return %s;
+                  }
+              }
+              """.formatted("old(a, " + argument + ")")
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentThatIsUnboxedIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, boolean)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  static int old(int x, boolean y) { return x; }
+
+                  int usage(int a, Boolean boxed) {
+                      return old(a, boxed);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "a / 2",
+      "1.0 / a",
+      "a > 0 && !b",
+      "a + 1",
+      "(long) a",
+      "(Object) s",
+      "(String) null",
+      "o instanceof String",
+      "number",
+      "\"\" + number",
+      "s + a",
+      "s == null",
+      "b ? a : 1",
+      "(b)",
+      "String.class",
+      "int.class",
+      "Lib.CONSTANT",
+      "this.count",
+      "Lib.this.count",
+      "lib.CONSTANT",
+      "new String[0]",
+      "new int[]{a}",
+      "(Runnable) () -> System.out.println(1 / a)",
+      "(java.util.function.Supplier<String>) String::new"
+    })
+    void droppedArgumentThatCanNotThrowIsInlined(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static final int CONSTANT = 1;
+                  int count;
+
+                  @Deprecated
+                  static int old(int x, Object y) { return x; }
+
+                  @Deprecated
+                  static int old(int x, boolean y) { return x; }
+
+                  int usage(int a, int[] array, Lib lib, Object o, Boolean boxed, Integer number, String s, boolean b) {
+                      return %s;
+                  }
+              }
+              """.formatted("old(a, " + argument + ")"),
+            """
+              class Lib {
+                  static final int CONSTANT = 1;
+                  int count;
+
+                  @Deprecated
+                  static int old(int x, Object y) { return x; }
+
+                  @Deprecated
+                  static int old(int x, boolean y) { return x; }
+
+                  int usage(int a, int[] array, Lib lib, Object o, Boolean boxed, Integer number, String s, boolean b) {
+                      return %s;
+                  }
+              }
+              """.formatted("a")
+          )
+        );
+    }
+
     @Test
     void droppedArgumentWithSideEffectIsSkipped() {
         //language=java
