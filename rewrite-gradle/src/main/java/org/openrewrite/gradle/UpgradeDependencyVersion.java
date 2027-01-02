@@ -1168,7 +1168,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         @Override
         public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+            DependencyPlan plan = DependencyPlan.current(ctx);
+            if (plan != null) {
+                plan.settle();
+            }
             useRecordedVersions(acc);
+            resolveBomCandidates(acc, ctx);
             return acc.shared.hasDeclarations(sourceFile.getSourcePath());
         }
 
@@ -1499,7 +1504,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private GradleProject constrainBomGoverned(GradleProject gradleProject, ExecutionContext ctx) {
                 Map<String, Set<GroupArtifactVersion>> constraints = new HashMap<>();
                 for (String property : acc.bomPropertiesPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptySet())) {
-                    String version = safeUpdatedVersion(property, updateGradle.dependencyMatcher, acc, gradleProject, ctx);
+                    String version = agreedVersion(property, updateGradle.dependencyMatcher, acc, gradleProject, null, ctx);
                     if (version == null) {
                         continue;
                     }
@@ -2385,7 +2390,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 continue;
             }
             acc.gaToNewVersion.put(ga, selected);
-            acc.bomPropertiesPerModule.computeIfAbsent(candidate.getProjectKey(), k -> new HashSet<>()).add(property.getName());
+            if (acc.bomPropertiesPerModule.computeIfAbsent(candidate.getProjectKey(), k -> new HashSet<>()).add(property.getName())) {
+                acc.shared.governs(acc.source(property.getName()), property.getGoverned());
+            }
             acc.versionPropNameToGA.computeIfAbsent(property.getName(), k -> new HashMap<>())
                     .computeIfAbsent(ga, k -> new HashSet<>())
                     .add(candidate.getConfigurationName());
@@ -2435,10 +2442,24 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Nullable GradleProject gradleProject,
             @Nullable String currentVersion,
             ExecutionContext ctx) {
+        return acc.shared.isUsedByOthers(acc.source(variable), ctx) ? null :
+                agreedVersion(variable, dependencyMatcher, acc, gradleProject, currentVersion, ctx);
+    }
+
+    /**
+     * Like {@link #safeUpdatedVersion}, for a module that can be given its own value when others use the variable too.
+     */
+    private @Nullable String agreedVersion(
+            String variable,
+            DependencyMatcher dependencyMatcher,
+            DependencyVersionState acc,
+            @Nullable GradleProject gradleProject,
+            @Nullable String currentVersion,
+            ExecutionContext ctx) {
         String varName = acc.source(variable);
         Map<GroupArtifact, Set<String>> usages = acc.variableNames.get(varName);
         if (usages == null || usages.isEmpty() || acc.catalogVersionsOfPlugins.contains(varName) ||
-                acc.untraceableVariables.contains(varName) || acc.shared.isUsedByOthers(varName, ctx)) {
+                acc.untraceableVariables.contains(varName)) {
             return null;
         }
         if (acc.catalogVersionLibraries.containsKey(varName)) {
@@ -2762,6 +2783,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * Declares each BOM property override the script does not set yet. Properties the script already sets are
          * updated in {@code postVisit}, and those defined in gradle.properties by {@code UpdateProperties}.
          * The script itself is read too, since the scan misses a declaration an earlier recipe made this cycle.
+         * A value set elsewhere that has to stay for other modules is overridden here.
          */
         private JavaSourceFile declareBomProperties(JavaSourceFile cu, ExecutionContext ctx) {
             if (gradleProject == null || !scope.isApplicable()) {
@@ -2770,11 +2792,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             Set<String> bomProperties = acc.bomPropertiesPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptySet());
             Set<String> declaredInScript = bomProperties.isEmpty() ? emptySet() : SpringBomProperty.declaredProperties(cu);
             for (String property : bomProperties) {
-                if (acc.gradlePropertiesKeys.contains(property) || acc.declaredExtProperties.contains(property) ||
-                        declaredInScript.contains(property)) {
+                boolean declaredElsewhere = acc.gradlePropertiesKeys.contains(property) || acc.declaredExtProperties.contains(property);
+                if (declaredInScript.contains(property) ||
+                        declaredElsewhere && !acc.shared.isUsedByOthers(acc.source(property), ctx)) {
                     continue;
                 }
-                String version = safeUpdatedVersion(property, dependencyMatcher, acc, gradleProject, ctx);
+                String version = agreedVersion(property, dependencyMatcher, acc, gradleProject, null, ctx);
                 if (version != null) {
                     cu = SpringBomProperty.addDeclaration(new Cursor(getCursor(), cu), property, version);
                 }

@@ -24,6 +24,7 @@ import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.maven.internal.ApplicableFiles;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.ResolvedDependency;
 
 import java.nio.file.Path;
 import java.util.*;
@@ -49,6 +50,13 @@ public class SharedVersions {
     private final Map<GroupArtifact, Set<Path>> requestedIn = new HashMap<>();
 
     /**
+     * The build files that the Spring dependency management plugin is applied to, and by artifact which of them resolve it.
+     * Bits keep this small, as every project resolves most of the same artifacts.
+     */
+    private final List<Path> managedBuildFiles = new ArrayList<>();
+    private final Map<GroupArtifact, BitSet> managedIn = new HashMap<>();
+
+    /**
      * The files that the recipe's preconditions don't apply to, known once it gets to them.
      */
     private final Set<Path> notApplicable = new HashSet<>();
@@ -72,6 +80,9 @@ public class SharedVersions {
     }
 
     public void scan(SourceFile buildFile, GradleProject project) {
+        if (SpringBomProperty.isPluginApplied(project)) {
+            scanManaged(buildFile, project);
+        }
         List<GradleDependencyConfiguration> configurations = new ArrayList<>(project.getConfigurations());
         configurations.addAll(project.getBuildscript().getConfigurations());
         for (GradleDependencyConfiguration configuration : configurations) {
@@ -81,6 +92,25 @@ public class SharedVersions {
             for (GradleDependencyConstraint constraint : configuration.getConstraints()) {
                 requests(buildFile, constraint.getGroupId(), constraint.getArtifactId());
             }
+        }
+    }
+
+    private void scanManaged(SourceFile buildFile, GradleProject project) {
+        int index = managedBuildFiles.size();
+        managedBuildFiles.add(buildFile.getSourcePath());
+        for (GradleDependencyConfiguration configuration : project.getConfigurations()) {
+            for (ResolvedDependency resolved : configuration.getResolved()) {
+                managedIn.computeIfAbsent(resolved.getGav().asGroupArtifact(), k -> new BitSet()).set(index);
+            }
+        }
+    }
+
+    /**
+     * Count every build file that resolves one of these as using the version, since a BOM's property isn't named where it is used.
+     */
+    public void governs(String version, Collection<GroupArtifact> governed) {
+        for (GroupArtifact ga : governed) {
+            managedIn.getOrDefault(ga, new BitSet()).stream().forEach(i -> uses(managedBuildFiles.get(i), version));
         }
     }
 

@@ -109,7 +109,7 @@ class UpgradeDependencyVersionPreconditionTest implements RewriteTest {
     @Test
     void propertyThatAnotherModuleUsesToo() {
         rewriteRun(
-          spec -> spec.recipeFromYaml(upgradeCaffeineWhereGuavaIsUsed(), "org.example.UpgradeWhereUsed"),
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("com.github.ben-manes.caffeine", "caffeine", "2.9.x"), "org.example.UpgradeWhereUsed"),
           properties("caffeineVersion=2.8.8", spec -> spec.path("gradle.properties")),
           settingsGradle("include 'a', 'b'"),
           mavenProject("a", buildGradle("""
@@ -240,7 +240,7 @@ class UpgradeDependencyVersionPreconditionTest implements RewriteTest {
     @Test
     void catalogVersionThatAnotherModuleUsesToo() {
         rewriteRun(
-          spec -> spec.recipeFromYaml(upgradeCaffeineWhereGuavaIsUsed(), "org.example.UpgradeWhereUsed")
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("com.github.ben-manes.caffeine", "caffeine", "2.9.x"), "org.example.UpgradeWhereUsed")
             .expectedCyclesThatMakeChanges(0),
           toml("""
               [versions]
@@ -283,7 +283,7 @@ class UpgradeDependencyVersionPreconditionTest implements RewriteTest {
     @Test
     void catalogVersionReadInAScript() {
         rewriteRun(
-          spec -> spec.recipeFromYaml(upgradeCaffeineWhereGuavaIsUsed(), "org.example.UpgradeWhereUsed"),
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("com.github.ben-manes.caffeine", "caffeine", "2.9.x"), "org.example.UpgradeWhereUsed"),
           toml("""
               [versions]
               caffeine = "2.8.8"
@@ -369,6 +369,363 @@ class UpgradeDependencyVersionPreconditionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void bomPropertyOfTheOnlyModule() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(upgradeWhereUsed("org.yaml", "snakeyaml", "1.33"), "org.example.UpgradeWhereUsed"),
+          properties("snakeyaml.version=1.28", "snakeyaml.version=1.33", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          mavenProject("a", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """)),
+          mavenProject("b", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.apache.commons:commons-lang3'
+              }
+              """))
+        );
+    }
+
+    @Test
+    void bomPropertyThatAnotherModuleUsesToo() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("org.yaml", "snakeyaml", "1.33"), "org.example.UpgradeWhereUsed"),
+          properties("snakeyaml.version=1.28", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          mavenProject("a", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """, """
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['snakeyaml.version'] = '1.33'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """)),
+          mavenProject("b", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """))
+        );
+    }
+
+    @Test
+    void bomPropertyThatAnotherModuleUsesTransitively() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("org.yaml", "snakeyaml", "1.33"), "org.example.UpgradeWhereUsed"),
+          properties("snakeyaml.version=1.28", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          mavenProject("a", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """, """
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['snakeyaml.version'] = '1.33'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """)),
+          mavenProject("b", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.springframework.boot:spring-boot-starter'
+              }
+              """))
+        );
+    }
+
+    @Test
+    void bomPropertyThatAnotherModuleUsesForAnotherArtifact() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("io.dropwizard.metrics", "metrics-core", "4.1.29"), "org.example.UpgradeWhereUsed"),
+          properties("dropwizard-metrics.version=4.1.25", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          mavenProject("a", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-core'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """, """
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['dropwizard-metrics.version'] = '4.1.29'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-core'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """)),
+          mavenProject("b", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'io.dropwizard.metrics:metrics-annotation'
+              }
+              """))
+        );
+    }
+
+    @Test
+    void bomPropertyThatAModuleWithoutThePluginDoesNotUse() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(upgradeWhereGuavaIsUsed("org.yaml", "snakeyaml", "1.33"), "org.example.UpgradeWhereUsed"),
+          properties("snakeyaml.version=1.28", "snakeyaml.version=1.33", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          mavenProject("a", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+                  implementation 'com.google.guava:guava:31.0-jre'
+              }
+              """)),
+          mavenProject("b", buildGradle("""
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml:1.28'
+              }
+              """))
+        );
+    }
+
+    @Test
+    void bomPropertyInTheRootScript() {
+        rewriteRun(
+          spec -> spec.recipeFromYaml(upgradeWhereUsed("org.yaml", "snakeyaml", "1.33"), "org.example.UpgradeWhereUsed"),
+          buildGradle("ext['snakeyaml.version'] = '1.28'", "ext['snakeyaml.version'] = '1.33'"),
+          settingsGradle("include 'a', 'b'"),
+          mavenProject("a", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """)),
+          mavenProject("b", buildGradle("""
+              plugins {
+                  id 'java-library'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.apache.commons:commons-lang3'
+              }
+              """))
+        );
+    }
+
     private static String upgradeWhereUsed(String groupId, String artifactId, String newVersion) {
         return """
           type: specs.openrewrite.org/v1beta/recipe
@@ -387,7 +744,7 @@ class UpgradeDependencyVersionPreconditionTest implements RewriteTest {
           """.formatted(groupId, artifactId, newVersion);
     }
 
-    private static String upgradeCaffeineWhereGuavaIsUsed() {
+    private static String upgradeWhereGuavaIsUsed(String groupId, String artifactId, String newVersion) {
         return """
           type: specs.openrewrite.org/v1beta/recipe
           name: org.example.UpgradeWhereUsed
@@ -399,9 +756,9 @@ class UpgradeDependencyVersionPreconditionTest implements RewriteTest {
                 artifactIdPattern: "guava"
           recipeList:
             - org.openrewrite.gradle.UpgradeDependencyVersion:
-                groupId: com.github.ben-manes.caffeine
-                artifactId: "caffeine"
-                newVersion: 2.9.x
-          """;
+                groupId: %s
+                artifactId: "%s"
+                newVersion: %s
+          """.formatted(groupId, artifactId, newVersion);
     }
 }
