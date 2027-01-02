@@ -271,7 +271,7 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
                 getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, RENAME_TO_KEY, newPackageName);
 
                 if (!newPackageName.isEmpty()) {
-                    pkg = JavaTemplate.builder(newPackageName).contextSensitive().build().apply(getCursor(), pkg.getCoordinates().replace());
+                    pkg = pkg.withExpression(PackageNameUtils.rename(pkg.getExpression(), newPackageName));
                 } else {
                     // Covers unlikely scenario where the package is removed.
                     getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "UPDATE_PREFIX", true);
@@ -286,14 +286,10 @@ public class ChangePackage extends Recipe implements RenamingRecipe {
             return pkg;
         }
 
-        /**
-         * Replaces only the part of the name that is the old package. The segments after it stay as written, because
-         * in Scala a segment can have a package clause of its own, which makes the members of the package around it
-         * visible.
-         */
+        /** Renames only the part of the name that is the old package, and keeps the segments after it as written. */
         private Expression renameParentPackage(J.Package pkg, Expression name) {
             if (PackageNameUtils.getPackageName(pkg.withExpression(name)).equals(oldPackageName)) {
-                return ((Expression) TypeTree.build(newPackageName)).withPrefix(name.getPrefix());
+                return PackageNameUtils.rename(name, newPackageName);
             }
             J.FieldAccess subpackage = (J.FieldAccess) name;
             return subpackage.withTarget(renameParentPackage(pkg, subpackage.getTarget()));

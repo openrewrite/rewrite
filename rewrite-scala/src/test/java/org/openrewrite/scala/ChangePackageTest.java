@@ -44,4 +44,26 @@ class ChangePackageTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsPackageClauseAroundRenamedPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("org.old.app", "org.old.web", true)),
+          scala(
+            """
+              package org.old
+              package app
+
+              class A
+              """,
+            """
+              package org.old
+              package web
+
+              class A
+              """,
+            spec -> spec.path("org/old/app/A.scala")
+          )
+        );
+    }
 }

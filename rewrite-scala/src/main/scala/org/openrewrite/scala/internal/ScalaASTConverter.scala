@@ -130,7 +130,7 @@ class ScalaASTConverter {
    * Converts the body statements of a package (or the compilation unit) into a flat
    * list, visiting in source order so the visitor's cursor advances monotonically.
    * Braced packages nested among the statements become [[S.PackageDeclaration]] so
-   * they keep their own scope; non-braced nested packages are not yet modeled.
+   * they keep their own scope; indented packages next to other statements are not yet modeled.
    */
   private def convertBody(rawStats: Seq[Trees.Tree[?]], visitor: ScalaTreeVisitor): util.ArrayList[JRightPadded[Statement]] = {
     val out = new util.ArrayList[JRightPadded[Statement]]()
