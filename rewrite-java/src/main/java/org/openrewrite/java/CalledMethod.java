@@ -78,6 +78,10 @@ final class CalledMethod {
                 count++;
             }
         }
+        return candidates(type, name, count);
+    }
+
+    static List<JavaType.Method> candidates(JavaType.FullyQualified type, String name, int count) {
         List<JavaType.Method> candidates = new ArrayList<>();
         collect(type, false, name, candidates, new HashSet<>());
         for (Iterator<JavaType.Method> methods = candidates.iterator(); methods.hasNext(); ) {
@@ -108,6 +112,38 @@ final class CalledMethod {
         int parameters = method.getParameterTypes().size();
         return parameters == 1 ? "equals".equals(method.getName()) :
                 parameters == 0 && ("hashCode".equals(method.getName()) || "toString".equals(method.getName()));
+    }
+
+    /**
+     * Whether javac could pass {@code arguments} to {@code method}, boxed and unboxed where that is needed. An
+     * argument whose type doesn't tell is taken as one that it could.
+     */
+    static boolean mayTake(JavaType.Method method, List<Expression> arguments) {
+        List<JavaType> parameterTypes = method.getParameterTypes();
+        for (int i = 0; i < arguments.size(); i++) {
+            JavaType argumentType = arguments.get(i) instanceof J.Empty ? null : tellingType(arguments.get(i));
+            if (argumentType == null) {
+                continue;
+            }
+            JavaType parameterType = parameterTypes.get(Math.min(i, parameterTypes.size() - 1));
+            if (method.hasFlags(Flag.Varargs) && i >= parameterTypes.size() - 1 && parameterType instanceof JavaType.Array &&
+                mayTakeBoxed(((JavaType.Array) parameterType).getElemType(), argumentType)) {
+                continue;
+            }
+            if (!mayTakeBoxed(parameterType, argumentType)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean mayTakeBoxed(JavaType parameter, JavaType argument) {
+        if (argument == JavaType.Primitive.Null) {
+            return !(parameter instanceof JavaType.Primitive) || parameter == JavaType.Primitive.String;
+        }
+        JavaType.Primitive unboxed = parameter instanceof JavaType.Primitive && argument instanceof JavaType.Class ?
+                JavaType.Primitive.fromClassName(((JavaType.Class) argument).getFullyQualifiedName()) : null;
+        return mayTake(parameter, argument) || unboxed != null && mayTake(parameter, unboxed);
     }
 
     /**

@@ -1089,6 +1089,198 @@ class ChangeMethodNameTest implements RewriteTest {
     }
 
     @Test
+    void renamedCallDoesNotReachAnOverloadOfASubtype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(long, Object)", "neu", null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                  public boolean old(long l, Object o) { return true; }
+                  public boolean neu(long l, Object o) { return true; }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+
+              class Sub extends A {
+                  boolean neu(int i, String s) { return false; }
+
+                  class Inner {
+                      boolean test(int i) {
+                          return old(i, null);
+                      }
+                  }
+              }
+              """,
+            """
+              import a.A;
+
+              class Sub extends A {
+                  boolean neu(int i, String s) { return false; }
+
+                  class Inner {
+                      boolean test(int i) {
+                          return neu((long) i, (java.lang.Object) null);
+                      }
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Test {
+                  void test(Sub sub, Object o, String s) {
+                      sub.old(1, s);
+                      sub.old(-1, "a" + s);
+                      sub.old(1, o);
+                      sub.old(1L, s);
+                  }
+
+                  <T extends Sub> void bound(T sub) {
+                      sub.old(/*one*/ 1, "a");
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void test(Sub sub, Object o, String s) {
+                      sub.neu((long) 1, (Object) s);
+                      sub.neu((long) -1, (Object) ("a" + s));
+                      sub.neu(1, o);
+                      sub.neu(1L, s);
+                  }
+
+                  <T extends Sub> void bound(T sub) {
+                      sub.neu(/*one*/ (long) 1, (Object) "a");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamedCallInAnAnonymousClassDoesNotReachItsOverload() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(Number)", "neu", null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                  public void old(Number n) { }
+                  public void neu(Number n) { }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+
+              class Test {
+                  A a = new A() {
+                      void neu(Integer i) { }
+                      void test(Integer boxed) {
+                          old(1);
+                          old(boxed);
+                          old(1.0);
+                      }
+                  };
+              }
+              """,
+            """
+              import a.A;
+
+              class Test {
+                  A a = new A() {
+                      void neu(Integer i) { }
+                      void test(Integer boxed) {
+                          neu((java.lang.Number) 1);
+                          neu((java.lang.Number) boxed);
+                          neu(1.0);
+                      }
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void methodReferenceKeepsItsNameWhereASubtypeOverloadsTheNewOne() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(long)", "neu", null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                  public void old(long l) { }
+                  public void neu(long l) { }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import java.util.function.IntConsumer;
+
+              class Sub extends A {
+                  void neu(int i) { }
+                  void test(Sub sub, A a) {
+                      IntConsumer onSub = sub::old;
+                      IntConsumer onA = a::old;
+                  }
+              }
+              """,
+            """
+              import a.A;
+              import java.util.function.IntConsumer;
+
+              class Sub extends A {
+                  void neu(int i) { }
+                  void test(Sub sub, A a) {
+                      IntConsumer onSub = sub::old;
+                      IntConsumer onA = a::neu;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callKeepsItsNameWhereNoCastKeepsItFromAnOverloadOfASubtype() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(java.util.Collection)", "neu", null, null)),
+          java(
+            """
+              package a;
+              import java.util.Collection;
+              public class A {
+                  public void old(Collection<String> c) { }
+                  public void neu(Collection<String> c) { }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import java.util.List;
+
+              class Sub extends A {
+                  void neu(List<String> l) { }
+                  void test(List<String> l) {
+                      old(l);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void methodReferenceKeepsItsNameWhereAnOverloadedOneWouldNotCompile() {
         rewriteRun(
           spec -> spec.recipe(new ChangeMethodName("a.A old(char)", "neu", null, null)),
