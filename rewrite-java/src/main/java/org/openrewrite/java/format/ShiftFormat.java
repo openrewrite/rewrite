@@ -68,7 +68,7 @@ public class ShiftFormat {
                 J.Literal l = super.visitLiteral(literal, p);
                 String valueSource = l.getValueSource();
                 if (hasTextBlocks && valueSource != null && valueSource.startsWith("\"\"\"")) {
-                    return l.withValueSource(shiftLines(valueSource));
+                    return l.withValueSource(shiftTextBlock(valueSource));
                 }
                 return l;
             }
@@ -105,6 +105,40 @@ public class ShiftFormat {
                     shifted.append('\n').append(i < lines.length - 1 && StringUtils.isBlank(line) ? line : shiftLine(line));
                 }
                 return shifted.toString();
+            }
+
+            // Java strips the indent that all lines share, so only a change to that indent keeps the value
+            private String shiftTextBlock(String source) {
+                String[] lines = source.split("\n", -1);
+                String margin = null;
+                for (int i = 1; i < lines.length; i++) {
+                    if (i == lines.length - 1 || !StringUtils.isBlank(lines[i])) {
+                        margin = StringUtils.commonMargin(margin, margin == null ? leadingWhitespace(lines[i]) : lines[i]);
+                    }
+                }
+                if (margin == null) {
+                    return source;
+                }
+                String shiftedMargin = shiftLine(margin);
+                StringBuilder shifted = new StringBuilder(lines[0]);
+                for (int i = 1; i < lines.length; i++) {
+                    String line = lines[i];
+                    shifted.append('\n');
+                    if (i < lines.length - 1 && StringUtils.isBlank(line)) {
+                        shifted.append(line);
+                    } else {
+                        shifted.append(shiftedMargin).append(line, margin.length(), line.length());
+                    }
+                }
+                return shifted.toString();
+            }
+
+            private String leadingWhitespace(String line) {
+                int end = 0;
+                while (end < line.length() && Character.isWhitespace(line.charAt(end))) {
+                    end++;
+                }
+                return line.substring(0, end);
             }
 
             private String shiftLine(String line) {
