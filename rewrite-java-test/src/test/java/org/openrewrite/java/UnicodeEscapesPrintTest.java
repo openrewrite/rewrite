@@ -26,6 +26,7 @@ import org.openrewrite.java.tree.TextComment;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import static java.util.Comparator.comparing;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -144,6 +145,88 @@ class UnicodeEscapesPrintTest implements RewriteTest {
             """
               class A {
                   /* a\\*/ int a = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotationFromATemplate() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations variables, ExecutionContext ctx) {
+                  return !variables.getLeadingAnnotations().isEmpty() ? variables :
+                    JavaTemplate.apply("@Deprecated", getCursor(),
+                      variables.getCoordinates().addAnnotation(comparing(J.Annotation::getSimpleName)));
+              }
+          })),
+          java(
+            """
+              class A\\u003cT> \\u007b
+                  Runnable value;
+              }
+              """,
+            """
+              class A\\u003cT> \\u007b
+                  @Deprecated
+                  Runnable value;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentsFromATemplate() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  return method.getArguments().size() != 1 ? method :
+                    JavaTemplate.apply("1, 2", getCursor(), method.getCoordinates().replaceArguments());
+              }
+          })),
+          java(
+            """
+              class A {
+                  void m(int... a) {
+                      m(0\\u0029;
+                  }
+              }
+              """,
+            """
+              class A {
+                  void m(int... a) {
+                      m(1, 2\\u0029;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void importWithAnEscapeIsTheSameImport() {
+        rewriteRun(
+          spec -> spec.recipe(new OrderImports(false, null)),
+          java(
+            """
+              import java.util\\u002eList;
+              import java\\u002eio.File;
+              import java.util.List;
+
+              class A {
+                  List<File> files;
+              }
+              """,
+            """
+              import java\\u002eio.File;
+              import java.util\\u002eList;
+
+              class A {
+                  List<File> files;
               }
               """
           )

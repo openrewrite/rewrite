@@ -32,6 +32,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
+    /**
+     * An element printed on its own is read by other code, such as a template that looks for its last brace, so it has no
+     * unicode escapes. They are for the file that is written.
+     */
+    private boolean printsFile;
+
     protected void visitRightPadded(List<? extends JRightPadded<? extends J>> nodes, JRightPadded.Location location, String suffixBetween, PrintOutputCapture<P> p) {
         for (int i = 0; i < nodes.size(); i++) {
             JRightPadded<? extends J> node = nodes.get(i);
@@ -106,9 +112,12 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
 
     @Override
     public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
+        if (tree instanceof JavaSourceFile) {
+            printsFile = true;
+        }
         int start = p.out.length();
         J j = super.visit(tree, p);
-        if (tree instanceof J && !((J) tree).getMarkers().getMarkers().isEmpty()) {
+        if (printsFile && tree instanceof J && !((J) tree).getMarkers().getMarkers().isEmpty()) {
             ((J) tree).getMarkers().findFirst(UnicodeEscapes.class)
                     .ifPresent(escapes -> UnicodeEscapeTranslator.restore(p.out, start, escapes.getText()));
         }
