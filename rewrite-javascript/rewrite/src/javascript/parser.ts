@@ -351,17 +351,39 @@ export class JavaScriptParser extends Parser {
             this.oldPrograms.delete(project.key);
         }
 
-        // A JavaScriptTypeMapping deduplicates by `ts.Type.id`, which is only unique within
-        // the TypeChecker that issued it, so each program needs its own.
-        const typeMapping = new JavaScriptTypeMapping(program.getTypeChecker(), this.relativeTo);
-        if (!this.ctx.getBoolean(RESOLVE_NAMES, false)) {
-            return {program, typeMapping};
-        }
         const resolveModule = (specifier: ts.StringLiteralLike) => {
             const file = specifier.getSourceFile();
             return host.resolveModuleNameLiterals!([specifier], file.fileName, undefined, project.options, file, undefined)[0]
                 .resolvedModule?.resolvedFileName;
         };
+        const resolveModuleSpecifier = (specifier: string, usage: ts.StringLiteralLike) => {
+            if (specifier === usage.text) {
+                return resolveModule(usage);
+            }
+            const file = usage.getSourceFile();
+            return ts.resolveModuleName(
+                specifier,
+                path.normalize(file.fileName),
+                project.options,
+                host,
+                host.getModuleResolutionCache?.(),
+                undefined,
+                ts.getModeForUsageLocation(file, usage, project.options)
+            ).resolvedModule?.resolvedFileName;
+        };
+
+        // A JavaScriptTypeMapping deduplicates by `ts.Type.id`, which is only unique within
+        // the TypeChecker that issued it, so each program needs its own.
+        const typeMapping = new JavaScriptTypeMapping(
+            program.getTypeChecker(),
+            this.relativeTo,
+            false,
+            undefined,
+            resolveModuleSpecifier
+        );
+        if (!this.ctx.getBoolean(RESOLVE_NAMES, false)) {
+            return {program, typeMapping};
+        }
         return {
             program,
             typeMapping,

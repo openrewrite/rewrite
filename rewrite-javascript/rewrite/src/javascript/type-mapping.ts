@@ -63,6 +63,37 @@ function isGlobalAugmentation(declaration: ts.Declaration): boolean {
     return ts.isModuleDeclaration(declaration) && (declaration.flags & ts.NodeFlags.GlobalAugmentation) !== 0;
 }
 
+const MODULE_FILE_EXTENSION = /\.[cm]?[jt]sx?$/;
+
+/** Whether a non-relative package specifier includes a subpath beyond the package name itself. */
+function hasPackageSubpath(specifier: string): boolean {
+    if (specifier.startsWith('.') || specifier.startsWith('/')) {
+        return false;
+    }
+    const firstSlash = specifier.indexOf('/');
+    if (firstSlash < 0) {
+        return false;
+    }
+    return !specifier.startsWith('@') || specifier.indexOf('/', firstSlash + 1) >= 0;
+}
+
+/** Shorter candidate spellings of a package subpath specifier, shortest first. */
+function shorterModuleSpecifiers(specifier: string): string[] {
+    const candidates: string[] = [];
+    const withoutExt = MODULE_FILE_EXTENSION.test(specifier) ? specifier.replace(MODULE_FILE_EXTENSION, '') : undefined;
+    const base = withoutExt ?? specifier;
+    if (base.endsWith('/index')) {
+        const withoutIndex = base.slice(0, -'/index'.length);
+        if (withoutIndex && (!withoutIndex.startsWith('@') || withoutIndex.includes('/'))) {
+            candidates.push(withoutIndex);
+        }
+    }
+    if (withoutExt) {
+        candidates.push(withoutExt);
+    }
+    return candidates;
+}
+
 /**
  * A module as a class with no body, which is what a call on it is declared by: `lodash` in `lodash.map`.
  */
@@ -214,6 +245,9 @@ export class JavaScriptTypeMapping {
     // that would populate it, for {@link completeClass}.
     private readonly shallowClasses = new Map<Type.Class, ts.Type>();
 
+    // Canonical module name cached per specifier literal so repeated lookups don't re-run module resolution.
+    private readonly canonicalSpecifiers = new WeakMap<ts.StringLiteralLike, string>();
+
     private readonly checker: ts.TypeChecker;
 
     /**
@@ -223,12 +257,16 @@ export class JavaScriptTypeMapping {
      * @param bodiesFor The files whose classes are mapped with their bodies. A class declared in none
      * of them is a {@link Type.ShallowClass}, a name only, as a dependency's types are where another
      * table defines them. Every class gets its body where this is not given.
+     * @param resolveModuleSpecifier Resolves a module specifier as written at {@code usage} to its
+     * file path, used to canonicalize alternate spellings (such as {@code pkg/headers.js} or
+     * {@code pkg/index}) that resolve to the same file as a shorter spelling.
      */
     constructor(
         checker: ts.TypeChecker,
         private readonly sourceRoot?: string,
         private readonly sourceIsPackage: boolean = false,
-        private readonly bodiesFor?: (file: ts.SourceFile) => boolean
+        private readonly bodiesFor?: (file: ts.SourceFile) => boolean,
+        private readonly resolveModuleSpecifier?: (specifier: string, usage: ts.StringLiteralLike) => string | undefined
     ) {
         this.checker = ignoringNullish(checker);
         this.regExpSymbol = checker.resolveName(
@@ -916,7 +954,39 @@ export class JavaScriptTypeMapping {
 
     private moduleSpecifierArgument(call: ts.CallExpression): string | undefined {
         const argument = call.arguments[0];
-        return argument && ts.isStringLiteralLike(argument) ? moduleName(argument.text) : undefined;
+        return argument && ts.isStringLiteralLike(argument) ? this.canonicalModuleName(argument) : undefined;
+    }
+
+    /**
+     * The canonical name for the module imported by {@code specifier}. Drops a redundant JS/TS
+     * extension or trailing {@code /index} on a package subpath when the shorter spelling resolves
+     * to the same file, so imports under different spellings share one declaring type.
+     */
+    private canonicalModuleName(specifier: ts.StringLiteralLike): string {
+        const cached = this.canonicalSpecifiers.get(specifier);
+        if (cached !== undefined) {
+            return cached;
+        }
+        const normalized = moduleName(specifier.text);
+        let canonical = normalized;
+        if (this.resolveModuleSpecifier && hasPackageSubpath(normalized)) {
+            const candidates = shorterModuleSpecifiers(normalized);
+            if (candidates.length > 0) {
+                const resolved = this.resolveModuleSpecifier(specifier.text, specifier);
+                if (resolved) {
+                    const normalizedResolved = path.normalize(resolved);
+                    for (const candidate of candidates) {
+                        const candidateResolved = this.resolveModuleSpecifier(candidate, specifier);
+                        if (candidateResolved && path.normalize(candidateResolved) === normalizedResolved) {
+                            canonical = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        this.canonicalSpecifiers.set(specifier, canonical);
+        return canonical;
     }
 
     /**
@@ -962,7 +1032,7 @@ export class JavaScriptTypeMapping {
             if (!ts.isStringLiteral(specifier)) {
                 return undefined;
             }
-            const module = moduleName(specifier.text);
+            const module = this.canonicalModuleName(specifier);
             if (ts.isNamespaceImport(declaration)) {
                 return {module, kind: 'namespace'};
             }
@@ -972,7 +1042,7 @@ export class JavaScriptTypeMapping {
         if (ts.isImportEqualsDeclaration(declaration)) {
             const reference = declaration.moduleReference;
             return ts.isExternalModuleReference(reference) && ts.isStringLiteral(reference.expression) ?
-                {module: moduleName(reference.expression.text), kind: 'namespace'} : undefined;
+                {module: this.canonicalModuleName(reference.expression), kind: 'namespace'} : undefined;
         }
         if (declaration.getSourceFile() !== location.getSourceFile()) {
             return undefined;
