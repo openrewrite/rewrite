@@ -26,6 +26,7 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.SourceSpec;
 
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
@@ -1291,6 +1292,35 @@ class RemoveImportTest implements RewriteTest {
 
               class Test {
                   Map<Integer, Integer> m = new ConcurrentHashMap<>();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotUnfoldStaticStarImportThatSharesAMethodNameWithAnother() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("java.util.Objects")),
+          java(
+            """
+              package a;
+              public class Own {
+                 public static String hash(String s) { return s; }
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package b;
+
+              import static a.Own.*;
+              import static java.util.Objects.*;
+
+              class B {
+                 String own = hash("x");
+                 int library = hash(1, 2);
               }
               """
           )

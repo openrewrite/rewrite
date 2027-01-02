@@ -183,6 +183,9 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                         } else if (!isPackageAlwaysFolded(importLayoutStyle.getPackagesToFold(), import_) &&
                                 methodsAndFieldsUsed.size() + otherMethodsAndFieldsInTypeUsed.size() < importLayoutStyle.getNameCountToUseStarImport()) {
                             methodsAndFieldsUsed.addAll(otherMethodsAndFieldsInTypeUsed);
+                            if (hidesMethodOfOtherStarImport(import_, methodsAndFieldsUsed, cu)) {
+                                return import_;
+                            }
                             return unfoldStarImport(import_, methodsAndFieldsUsed, cu);
                         }
                     } else if (TypeUtils.fullyQualifiedNamesAreEqual(typeName, type) && !methodsAndFieldsUsed.contains(imported) &&
@@ -244,6 +247,24 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
         }
 
         return j;
+    }
+
+    /**
+     * A static import of one name hides every method of that name that another static star import provides.
+     */
+    private static boolean hidesMethodOfOtherStarImport(J.Import starImport, Set<String> names, JavaSourceFile cu) {
+        boolean otherStarImport = cu.getImports().stream().anyMatch(i -> i.isStatic() &&
+                "*".equals(i.getQualid().getSimpleName()) && !i.getTypeName().equals(starImport.getTypeName()));
+        return otherStarImport && new JavaIsoVisitor<AtomicBoolean>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean hides) {
+                if (method.getSelect() == null && method.getMethodType() != null && names.contains(method.getSimpleName()) &&
+                        !TypeUtils.fullyQualifiedNamesAreEqual(method.getMethodType().getDeclaringType().getFullyQualifiedName(), starImport.getTypeName())) {
+                    hides.set(true);
+                }
+                return super.visitMethodInvocation(method, hides);
+            }
+        }.reduce(cu, new AtomicBoolean()).get();
     }
 
     // Java member imports are always static; other languages, e.g. Scala, can import a member without `static`
