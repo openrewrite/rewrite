@@ -577,6 +577,64 @@ class UseStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepQualifiedWhereAnImportCannotReachTheMethod() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("a..* *(..)")),
+          java(
+            """
+              package a;
+              public class Base {
+                  protected static void inherited() {}
+              }
+              """
+          ),
+          java(
+            """
+              package a.b;
+              import a.Base;
+              class Test extends Base {
+                  private static class Hidden {
+                      static void inHidden() {}
+                  }
+                  static class Nested {
+                      private static void hidden() {}
+                      static void visible() {}
+                  }
+                  void test() {
+                      Hidden.inHidden();
+                      Nested.hidden();
+                      Nested.visible();
+                      Base.inherited();
+                  }
+              }
+              """,
+            """
+              package a.b;
+              import a.Base;
+
+              import static a.b.Test.Nested.visible;
+
+              class Test extends Base {
+                  private static class Hidden {
+                      static void inHidden() {}
+                  }
+                  static class Nested {
+                      private static void hidden() {}
+                      static void visible() {}
+                  }
+                  void test() {
+                      Hidden.inHidden();
+                      Nested.hidden();
+                      visible();
+                      Base.inherited();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepQualifiedWhereTheDeclaringTypeIsInTheUnnamedPackage() {
         rewriteRun(
           spec -> spec.recipe(new UseStaticImport("Util method()")),

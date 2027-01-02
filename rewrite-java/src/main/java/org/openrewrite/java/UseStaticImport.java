@@ -87,6 +87,7 @@ public class UseStaticImport extends Recipe {
 
                 if (m.getMethodType() == null ||
                         !m.getMethodType().hasFlags(Flag.Static) ||
+                        !isAccessibleToImport(m.getMethodType(), getCursor()) ||
                         hasConflictingImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor()) ||
                         hasConflictingMethod(m.getSimpleName(), getCursor()) ||
                         // Java allows no unqualified call of a method named `yield`
@@ -158,6 +159,27 @@ public class UseStaticImport extends Recipe {
         JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
         return cu != null && cu.getClasses().stream()
                 .anyMatch(c -> TypeUtils.isOfClassType(c.getType(), type.getFullyQualifiedName()));
+    }
+
+    /**
+     * Whether an import reaches the method. It stands outside every class body, so it reaches no private member, not even
+     * one of a class in its own file, and no protected member of another package.
+     */
+    private static boolean isAccessibleToImport(JavaType.Method method, Cursor cursor) {
+        if (method.hasFlags(Flag.Private)) {
+            return false;
+        }
+        for (JavaType.FullyQualified t = method.getDeclaringType(); t != null; t = t.getOwningClass()) {
+            if (t.hasFlags(Flag.Private)) {
+                return false;
+            }
+        }
+        if (method.hasFlags(Flag.Public)) {
+            return true;
+        }
+        JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
+        return cu != null && cu.getPackageDeclaration() != null &&
+               method.getDeclaringType().getPackageName().equals(cu.getPackageDeclaration().getPackageName());
     }
 
     private static boolean hasConflictingImport(String typeName, String methodName, Cursor cursor) {
