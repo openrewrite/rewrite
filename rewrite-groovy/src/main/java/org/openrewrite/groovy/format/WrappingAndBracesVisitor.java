@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.groovy.marker.LambdaStyle;
+import org.openrewrite.groovy.marker.MultiVariable;
 import org.openrewrite.java.style.SpacesStyle;
 import org.openrewrite.java.style.WrappingAndBracesStyle;
 import org.openrewrite.java.tree.J;
@@ -40,7 +41,8 @@ public class WrappingAndBracesVisitor<P> extends org.openrewrite.java.format.Wra
 
     @Override
     public <T> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, JRightPadded.Location loc, P p) {
-        if (loc == JRightPadded.Location.BLOCK_STATEMENT && isSingleLineClosureBody(getCursor())) {
+        if (loc == JRightPadded.Location.BLOCK_STATEMENT && (isSingleLineClosureBody(getCursor()) ||
+                right != null && continuesDeclaration(right.getElement()))) {
             loc = JRightPadded.Location.LANGUAGE_EXTENSION;
         }
         return super.visitRightPadded(right, loc, p);
@@ -51,10 +53,19 @@ public class WrappingAndBracesVisitor<P> extends org.openrewrite.java.format.Wra
         // The base visitor gives every statement in a block, and every block's closing brace, a line of its own
         if (loc == Space.Location.BLOCK_END ?
                 isSingleLineClosureBody(getCursor()) :
-                loc.name().endsWith("_PREFIX") && isSingleLineClosureBody(getCursor().getParentTreeCursor())) {
+                loc.name().endsWith("_PREFIX") && isSingleLineClosureBody(getCursor().getParentTreeCursor()) ||
+                loc == Space.Location.VARIABLE_DECLARATIONS_PREFIX && continuesDeclaration(getCursor().getValue())) {
             loc = Space.Location.LANGUAGE_EXTENSION;
         }
         return super.visitSpace(space, loc, p);
+    }
+
+    /**
+     * The variables of `int a, b` are statements of their own. A line break before the comma would end the first one.
+     */
+    private static boolean continuesDeclaration(@Nullable Object statement) {
+        return statement instanceof J.VariableDeclarations &&
+               ((J.VariableDeclarations) statement).getMarkers().findFirst(MultiVariable.class).isPresent();
     }
 
     /**

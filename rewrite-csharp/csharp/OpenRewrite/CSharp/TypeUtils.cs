@@ -27,10 +27,14 @@ public static partial class TypeUtils
     /// Check if a type is a specific fully-qualified class type (exact match, no inheritance).
     /// A generic type is named with its arity, as .NET metadata names it
     /// (<c>System.Collections.Generic.List`1</c>), and a name without arity names only the
-    /// non-generic type.
+    /// non-generic type. A type with a C# keyword goes by its .NET name as well (<c>int</c> and
+    /// <c>System.Int32</c>).
     /// </summary>
     public static bool IsOfClassType(JavaType? type, string fullyQualifiedName)
     {
+        if (type is JavaType.Primitive primitive && PrimitiveToFqn(primitive.Kind) == fullyQualifiedName)
+            return true;
+
         var fqn = GetFullyQualifiedName(type);
         return fqn != null && string.Equals(fqn, fullyQualifiedName, StringComparison.Ordinal);
     }
@@ -209,12 +213,36 @@ public static partial class TypeUtils
     }
 
     /// <summary>
+    /// Whether the <c>==</c> or <c>!=</c> of <paramref name="expression"/> calls a user-defined operator
+    /// (its <see cref="CalledMethod"/>) that can answer a null check differently than the null pattern
+    /// (<c>is null</c>, <c>is not null</c>), which tests the reference only. The operators the compiler
+    /// synthesizes for records and those declared by <c>System</c> types are null-safe, and a struct's
+    /// operator is lifted, which answers without calling it when an operand is null, so they do not.
+    /// </summary>
+    public static bool OverridesNullCheck(J expression)
+    {
+        foreach (var marker in expression.Markers.MarkerList)
+        {
+            if (marker is not CalledMethod { MethodType: { Name: "op_Equality" or "op_Inequality" } method })
+                continue;
+            if (AsClass(method.DeclaringType) is not { } declaringType)
+                return true;
+            return declaringType.ClassKind is not (JavaType.FullyQualified.FullyQualifiedKind.Record
+                       or JavaType.FullyQualified.FullyQualifiedKind.Value) &&
+                   !declaringType.FullyQualifiedName.StartsWith("System.", StringComparison.Ordinal);
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Get the type of an expression, handling common node types.
     /// </summary>
     public static JavaType? GetType(Expression expr)
     {
         return expr switch
         {
+            // nameof calls no method
+            MethodInvocation { MethodType: null, Select: null, Name.SimpleName: "nameof" } => JavaType.Primitive.Of(JavaType.PrimitiveKind.String),
             MethodInvocation mi => mi.MethodType?.ReturnType,
             NewClass nc => nc.ConstructorType?.DeclaringType,
             Identifier id => id.Type,
@@ -227,11 +255,14 @@ public static partial class TypeUtils
     private static bool IsAssignableToName(JavaType type, string fullyQualifiedName)
     {
         // Primitives (int, bool, string, etc.) have no Class representation —
-        // map to their .NET FQN and compare directly
+        // map to their .NET FQN and compare directly, or to the base classes they all have
         if (type is JavaType.Primitive prim)
         {
             var primFqn = PrimitiveToFqn(prim.Kind);
-            return primFqn != null && string.Equals(primFqn, fullyQualifiedName, StringComparison.Ordinal);
+            return primFqn != null &&
+                   (string.Equals(primFqn, fullyQualifiedName, StringComparison.Ordinal) ||
+                    fullyQualifiedName == "System.Object" ||
+                    fullyQualifiedName == "System.ValueType" && prim.Kind != JavaType.Primitive.PrimitiveKind.String);
         }
 
         // Arrays implement a known set of non-generic interfaces
@@ -537,7 +568,7 @@ public static partial class TypeUtils
     /// Map a <see cref="JavaType.Primitive.PrimitiveKind"/> to its .NET fully-qualified type name.
     /// Returns null for non-value primitives (Null, None, Void).
     /// </summary>
-    private static string? PrimitiveToFqn(JavaType.Primitive.PrimitiveKind kind) => kind switch
+    internal static string? PrimitiveToFqn(JavaType.Primitive.PrimitiveKind kind) => kind switch
     {
         JavaType.Primitive.PrimitiveKind.Boolean => "System.Boolean",
         JavaType.Primitive.PrimitiveKind.Byte => "System.Byte",
@@ -609,7 +640,7 @@ public static partial class TypeUtils
         return IsObject(targetElem) || IsAssignableTo(sourceElem, targetElem);
     }
 
-    private static bool AreEquivalent(JavaType? a, JavaType? b)
+    internal static bool AreEquivalent(JavaType? a, JavaType? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a == null || b == null) return false;

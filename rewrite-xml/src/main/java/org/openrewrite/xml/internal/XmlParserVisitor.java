@@ -39,6 +39,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -60,7 +62,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// The first unbalanced tag found, thrown only once the whole document has been visited: it may be an artifact
     /// of ANTLR recovering from a later malformed attribute, whose own error then pinpoints the cause instead.
     private @Nullable IllegalStateException unbalancedTag;
-    private boolean unclosedElement;
 
     /**
      * Track position within the file by character
@@ -137,7 +138,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 roots.get(),
                 source.substring(cursor))
         );
-        if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
+        if (unbalancedTag != null) {
             throw unbalancedTag;
         }
         requireNothingAfterRoot(document.getEof(), !document.getRoots().isEmpty());
@@ -201,6 +202,14 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// [org.openrewrite.xml.XmlParser] reads as plain text in HTML.
     public static class ContentOutsideRootException extends IllegalStateException {
         ContentOutsideRootException(String message) {
+            super(message);
+        }
+    }
+
+    /// A malformed start tag in HTML that holds template syntax, which [org.openrewrite.xml.XmlParser] reads as
+    /// plain text.
+    public static class TemplatedStartTagException extends IllegalStateException {
+        TemplatedStartTagException(String message) {
             super(message);
         }
     }
@@ -464,27 +473,25 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                     List<Xml.Attribute> attributes = ctx.attribute().stream().map(this::visitAttribute).collect(toList());
 
                     List<Content> content = null;
-                    String beforeTagDelimiterPrefix;
                     Xml.Tag.Closing closeTag = null;
                     Markers markers = Markers.EMPTY;
 
-                    if (ctx.SLASH_CLOSE() != null) {
-                        beforeTagDelimiterPrefix = prefix(ctx.SLASH_CLOSE());
-                        advanceCursor(ctx.SLASH_CLOSE().getSymbol().getStopIndex() + 1);
-                    } else if (ctx.voidClose() != null) {
+                    TerminalNode tagDelimiter = ctx.SLASH_CLOSE() != null ? ctx.SLASH_CLOSE() : ctx.CLOSE(0);
+                    String beforeTagDelimiterPrefix = prefix(tagDelimiter);
+                    if (tagDelimiter != null) {
+                        skip(tagDelimiter);
+                    }
+                    // Before the content, so that the first malformed start tag is the one reported
+                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix) &&
+                                               // ANTLR may recover without the `>`, as for `<a b<?php echo "c" ?>>`
+                                               (isSourceToken(tagDelimiter) || !htmlMode ||
+                                                !isTemplated(c.getStart())), c);
+
+                    if (ctx.voidClose() != null) {
                         // HTML void element written without a self-closing slash, e.g. <br>.
                         // It has no content and no closing tag, but prints with a bare '>'.
-                        beforeTagDelimiterPrefix = ctx.CLOSE(0) == null ? "" : prefix(ctx.CLOSE(0));
-                        if (ctx.CLOSE(0) != null) {
-                            advanceCursor(ctx.CLOSE(0).getSymbol().getStopIndex() + 1);
-                        }
                         markers = markers.add(new HtmlVoidElement(randomId()));
-                    } else {
-                        beforeTagDelimiterPrefix = ctx.CLOSE(0) == null ? "" : prefix(ctx.CLOSE(0));
-                        if (ctx.CLOSE(0) != null) {
-                            advanceCursor(ctx.CLOSE(0).getSymbol().getStopIndex() + 1);
-                        }
-
+                    } else if (ctx.SLASH_CLOSE() == null) {
                         content = ctx.content().stream()
                                 .map(this::visit)
                                 .map(Content.class::cast)
@@ -493,7 +500,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                         recordUnbalancedTag(name, c);
 
                         if (ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
-                            // HTML allows the end tag to be left off, which the lexer supplied without any width
+                            // The end tag was left off, which the lexer supplied without any width
                             markers = markers.add(new HtmlImpliedClose(randomId()));
                             content = withoutTrailingWhitespace(content, ctx.OPEN(1).getSymbol().getStartIndex());
                         } else
@@ -517,8 +524,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                             advanceCursor(codePointCursor + 1);
                         }
                     }
-
-                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix), c);
 
                     return new Xml.Tag(randomId(), prefix, markers, name, attributes,
                             content, closeTag, beforeTagDelimiterPrefix);
@@ -554,27 +559,21 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// two names, so `<a><b></a>` would otherwise close `<b>` with `</a>` and shift every enclosing close tag by
     /// one level, leaving ANTLR to recover at end of input by discarding the outermost element's content.
     ///
-    /// HTML and JSP tolerate a mismatch as long as every element still gets a closing tag, since misnested inline
-    /// markup like `<b><i>x</b></i>` and scriptlet-conditional tags round-trip exactly; only once an element is left
-    /// unclosed is the first mismatch reported, as the likely cause of the shift.
+    /// In HTML and JSP, [HtmlXmlLexer] has already balanced the tags.
     private void recordUnbalancedTag(String name, XMLParser.ElementContext ctx) {
-        Token open = ctx.getStart();
-        if (ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
+        if (unbalancedTag != null || ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
             return;
         }
+        Token open = ctx.getStart();
         if (!isSourceToken(ctx.OPEN(1)) || !isSourceToken(ctx.SLASH()) ||
             !isSourceToken(ctx.Name(1)) || !isSourceToken(ctx.CLOSE(1))) {
-            unclosedElement = true;
-            if (unbalancedTag != null) {
-                return;
-            }
             unbalancedTag = new IllegalStateException(String.format(
                     "Unclosed element <%s> in %s opened at line %d, column %d.",
                     name, path, open.getLine(), open.getCharPositionInLine() + 1));
             return;
         }
         String closeName = ctx.Name(1).getText();
-        if (unbalancedTag == null && (htmlMode ? !closeName.equalsIgnoreCase(name) : !closeName.equals(name))) {
+        if (htmlMode ? !closeName.equalsIgnoreCase(name) : !closeName.equals(name)) {
             Token close = ctx.OPEN(1).getSymbol();
             unbalancedTag = new IllegalStateException(String.format(
                     "Mismatched closing tag </%s> at line %d, column %d for <%s> opened at line %d, column %d in %s.",
@@ -639,13 +638,47 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     private void requireWellFormedAttribute(boolean wellFormed, ParserRuleContext ctx) {
         if (!wellFormed) {
             Token start = ctx.getStart();
-            throw new IllegalStateException(String.format(
+            String message = String.format(
                     "Malformed attribute in %s at line %d, column %d. The markup here is not a well-formed " +
                     "name=\"value\" attribute; common causes are a literal '\"' inside a double-quoted value, which " +
                     "XML 1.0 section 2.3 does not permit (write it as &quot; or delimit the value with single " +
                     "quotes), an unquoted value, or an HTML-style attribute written without a value.",
-                    path, start.getLine(), start.getCharPositionInLine() + 1));
+                    path, start.getLine(), start.getCharPositionInLine() + 1);
+            ParserRuleContext tag = ctx instanceof XMLParser.AttributeContext ? ctx.getParent() : ctx;
+            if (htmlMode && tag instanceof XMLParser.ElementContext && isTemplated(tag.getStart())) {
+                throw new TemplatedStartTagException(message);
+            }
+            throw new IllegalStateException(message);
         }
+    }
+
+    /// A JSP element, custom tag or EL expression, which [HtmlXmlLexer] reads as a unit in a start tag.
+    private static final String JSP_IN_TAG =
+            "(?:<%(?:[^%]|%(?!>))*+%>|" +
+            "</?[a-zA-Z][-_.a-zA-Z0-9]*+:(?:[^\"'>]|\"[^\"]*+\"|'[^']*+')*+>|" +
+            "[$#]\\{(?:[^\"'}\\\\]|\\\\[\\s\\S]|\"(?:[^\"\\\\]|\\\\[\\s\\S])*+\"|'(?:[^'\\\\]|\\\\[\\s\\S])*+')*+})";
+
+    /// A start tag up to its `>`, skipping any `>` in a quoted value or in [#JSP_IN_TAG]. A value that would end in `=`
+    /// is not skipped, because its closing quote is missing and the quote found is the opening one of a later
+    /// attribute.
+    private static final Pattern START_TAG = Pattern.compile(
+            "<(?:[^<>=$#]++|" + JSP_IN_TAG + "|=\\s*+(?:" +
+            "\"(?:[^\"<$#]++|" + JSP_IN_TAG + "|[<$#])*+(?<!=)\"|" +
+            "'(?:[^'<$#]++|" + JSP_IN_TAG + "|[<$#])*+(?<!=)')|[<=$#])*+>");
+
+    /// How Jinja, Go, Liquid, Twig, PHP, FreeMarker and Velocity begin a directive or an expression. JSP elements and
+    /// `${...}` are absent because [HtmlXmlLexer] reads them in a start tag.
+    private static final Pattern TEMPLATE_SYNTAX = Pattern.compile("\\{\\{|\\{%|<\\?|<#|#if\\s*\\(");
+
+    /// A Twirl expression. `@@` is an escaped `@`, and in any other page `@click` is a Vue attribute.
+    private static final Pattern TWIRL_SYNTAX = Pattern.compile("(?<!@)@[\\p{L}_({]");
+
+    private boolean isTemplated(Token startTag) {
+        Matcher tag = START_TAG.matcher(source);
+        tag.region(source.offsetByCodePoints(0, startTag.getStartIndex()), source.length());
+        return tag.lookingAt() &&
+               (TEMPLATE_SYNTAX.matcher(tag.group()).find() ||
+                path.toString().endsWith(".scala.html") && TWIRL_SYNTAX.matcher(tag.group()).find());
     }
 
     @Override

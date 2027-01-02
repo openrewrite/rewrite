@@ -733,13 +733,13 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
             for (Attribute attribute : ((Attribute.Array) value).values) {
                 list.add(annotationElementValue(attribute));
             }
-            return list.toArray(!list.isEmpty() && list.get(0) instanceof JavaType ? JavaType.EMPTY_JAVA_TYPE_ARRAY : new Object[0]);
+            return list.toArray();
         } else if (value instanceof List<?>) {
             List<@Nullable Object> list = new ArrayList<>();
             for (Object o : ((List<?>) value)) {
                 list.add(annotationElementValue(o));
             }
-            return list.toArray(!list.isEmpty() && list.get(0) instanceof JavaType ? JavaType.EMPTY_JAVA_TYPE_ARRAY : new Object[0]);
+            return list.toArray();
         } else if (value instanceof Attribute.Class) {
             return type(((Attribute.Class) value).classType);
         } else if (value instanceof Attribute.Compound) {

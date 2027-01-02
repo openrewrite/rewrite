@@ -822,7 +822,7 @@ class UpgradePluginVersionTest implements RewriteTest {
         void doesNotPinPropertyManagedVersions() {
             rewriteRun(
               spec -> spec
-                .recipe(new UpgradePluginVersion("org.springframework.boot", "2.5.x", null)),
+                .recipe(new UpgradePluginVersion("org.springframework.boot", "2.5.15", null)),
               buildGradle(
                 """
                   plugins {
@@ -857,5 +857,139 @@ class UpgradePluginVersionTest implements RewriteTest {
               )
             );
         }
+    }
+
+    @Test
+    void latestPatchSettingsPluginVersionInProperties() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "latest.patch", null)),
+          properties(
+            """
+              rewriteVersion=5.40.0
+              """,
+            """
+              rewriteVersion=5.40.6
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          settingsGradle(
+            """
+              pluginManagement {
+                  plugins {
+                      id 'org.openrewrite.rewrite' version "$rewriteVersion"
+                  }
+              }
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'org.openrewrite.rewrite'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchKeepsSettingsVariableAndBuildScriptLiteralOnTheirOwnLines() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "latest.patch", null)),
+          properties(
+            """
+              rewriteVersion=5.39.0
+              """,
+            """
+              rewriteVersion=5.39.5
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          settingsGradle(
+            """
+              pluginManagement {
+                  plugins {
+                      id 'org.openrewrite.rewrite' version "$rewriteVersion"
+                  }
+              }
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'org.openrewrite.rewrite' version '5.40.0'
+              }
+              """,
+            """
+              plugins {
+                  id 'org.openrewrite.rewrite' version '5.40.6'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void pluginVersionReadWithProvidersGradleProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "5.40.x", null)),
+          properties(
+            """
+              rewriteVersion=5.40.0
+              """,
+            """
+              rewriteVersion=5.40.6
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          settingsGradle(
+            """
+              pluginManagement {
+                  plugins {
+                      id 'org.openrewrite.rewrite' version providers.gradleProperty('rewriteVersion').get()
+                  }
+              }
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'org.openrewrite.rewrite'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void pluginVersionReadFromSettingsExtra() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradePluginVersion("org.openrewrite.rewrite", "5.40.x", null)),
+          properties(
+            """
+              rewritePluginVersion=5.40.0
+              """,
+            """
+              rewritePluginVersion=5.40.6
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          settingsGradleKts(
+            """
+              pluginManagement {
+                  val rewriteVersion = settings.extra["rewritePluginVersion"] as String
+                  plugins {
+                      id("org.openrewrite.rewrite") version rewriteVersion
+                  }
+              }
+              """
+          ),
+          buildGradleKts(
+            """
+              plugins {
+                  id("org.openrewrite.rewrite")
+              }
+              """
+          )
+        );
     }
 }

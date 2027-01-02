@@ -19,13 +19,13 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.StringUtils;
-import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
@@ -163,33 +163,26 @@ public class RemoveDependency extends ScanningRecipe<SharedDeclarations> {
         };
     }
 
-    private JavaIsoVisitor<ExecutionContext> removeDeclarations() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            final GradleDependency.Matcher gradleDependencyMatcher = new GradleDependency.Matcher()
-                    .configuration(configuration)
-                    .groupId(groupId)
-                    .artifactId(artifactId);
+    private RemoveStatementsVisitor<ExecutionContext> removeDeclarations() {
+        return new RemoveStatementsVisitor<ExecutionContext>() {
             final GradleMultiDependency.Matcher gradleMultiDependencyMatcher = GradleMultiDependency.matcher()
                     .configuration(configuration)
                     .groupId(groupId)
                     .artifactId(artifactId);
 
             @Override
-            public J.@Nullable Return visitReturn(J.Return return_, ExecutionContext ctx) {
-                boolean dependencyInvocation = return_.getExpression() instanceof J.MethodInvocation && gradleDependencyMatcher.get(return_.getExpression(), getCursor()).isPresent();
-                J.Return r = super.visitReturn(return_, ctx);
-                if (dependencyInvocation && r.getExpression() == null) {
-                    //noinspection DataFlowIssue
-                    return null;
-                }
-                return r;
-            }
-
-            @Override
-            public J.@Nullable MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
                 Optional<GradleMultiDependency> multiDependency = gradleMultiDependencyMatcher.get(getCursor());
-                return multiDependency.isPresent() ? multiDependency.get().map(dependency -> null) : m;
+                if (!multiDependency.isPresent()) {
+                    return m;
+                }
+                J.MethodInvocation remaining = multiDependency.get().map(dependency -> null);
+                if (remaining == null) {
+                    remove(m);
+                    return m;
+                }
+                return remaining;
             }
         };
     }

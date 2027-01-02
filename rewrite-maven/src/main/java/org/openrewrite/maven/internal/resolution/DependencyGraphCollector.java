@@ -61,7 +61,6 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.eclipse.aether.impl.ArtifactDescriptorReader;
-import org.eclipse.aether.impl.MetadataResolver;
 import org.eclipse.aether.impl.VersionResolver;
 
 import java.io.Closeable;
@@ -77,7 +76,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class DependencyGraphCollector implements Closeable {
 
-    private final RepositorySystem system = new SystemSupplier().get();
+    private final SystemSupplier supplier = new SystemSupplier();
+    private final RepositorySystem system = supplier.get();
 
     // Scoped by reactor state (epoch + projectPoms) so sibling modules in the same reactor reuse DataPool
     // descriptors and declaredDependencies, while any reactor edit or different project gets a fresh cache.
@@ -101,10 +101,9 @@ public class DependencyGraphCollector implements Closeable {
 
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
                                   List<MavenRepository> requestRepositories, EffectiveSettings settings,
-                                  ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
-                                  ExecutionContext ctx) {
-        return collect(rootEffectiveModel, requested, requestRepositories, settings, resolverSettings, reactor, scratch,
-                ctx, false);
+                                  ResolverSettings resolverSettings, ReactorWorkspace reactor, ExecutionContext ctx) {
+        return collect(rootEffectiveModel, requested, requestRepositories, settings, resolverSettings, reactor, ctx,
+                false);
     }
 
     /**
@@ -112,11 +111,10 @@ public class DependencyGraphCollector implements Closeable {
      */
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
                                   List<MavenRepository> requestRepositories, EffectiveSettings settings,
-                                  ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
-                                  ExecutionContext ctx, boolean directOnly) {
+                                  ResolverSettings resolverSettings, ReactorWorkspace reactor, ExecutionContext ctx,
+                                  boolean directOnly) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         MavenPomCache pomCache = mctx.getPomCache();
-        Path materializeDir = scratch.resolve("materialize");
 
         Collection<ResolvedGroupArtifactVersion> pinnedSnapshots = mctx.getPinnedSnapshotVersions();
         int epoch = reactor.getEpoch();
@@ -127,11 +125,11 @@ public class DependencyGraphCollector implements Closeable {
                 pinnedSnapshots.isEmpty() ? Collections.emptySet() : new HashSet<>(pinnedSnapshots));
         ReactorState state = reactorStates.at(epoch).get(cacheKey, k -> new ReactorState());
 
-        CollectContext cc = new CollectContext(system, materializeDir, pomCache, reactor, settings, ctx,
+        CollectContext cc = new CollectContext(system, pomCache, reactor, settings, ctx,
                 requestRepositories, pinnedSnapshots, state.servedBy, state.declaredDependencies,
                 state.reactorPoms);
 
-        try (CloseableSession session = newSession(scratch.resolve("lrm"), state.repositoryCache, resolverSettings, cc, directOnly)) {
+        try (CloseableSession session = newSession(state.repositoryCache, resolverSettings, cc, directOnly)) {
             List<MavenDownloadingException> hardFailures = new ArrayList<>();
             CollectRequest request = collectRequest(session, rootEffectiveModel, requestRepositories, cc, hardFailures);
             DependencyNode root;
@@ -239,10 +237,12 @@ public class DependencyGraphCollector implements Closeable {
 
     // Uses the settings of RepositorySystemSessionFactory.newSession, plus the verbose collect settings and this run's
     // CollectContext. The collector needs its own system, because PomArtifactDescriptorReader is wired into it.
-    private CloseableSession newSession(Path localRepositoryScratch, RepositoryCache repositoryCache,
-                                        ResolverSettings settings, CollectContext cc,
-                                        boolean directOnly) {
-        RepositorySystemSession.SessionBuilder builder = new SessionBuilderSupplier(system).get();
+    private CloseableSession newSession(RepositoryCache repositoryCache, ResolverSettings settings,
+                                        CollectContext cc, boolean directOnly) {
+        SessionBuilderSupplier sessionSupplier = new SessionBuilderSupplier(system);
+        RepositorySystemSession.SessionBuilder builder = sessionSupplier.get()
+                .setDependencyManager(sessionSupplier.getDependencyManager(
+                        cc.getSettings().isDependencyManagementTransitive()));
         if (directOnly) {
             // Still read the direct dependencies' poms for their repository and type, but not their children
             builder.setDependencyTraverser(new StaticDependencyTraverser(false));
@@ -250,14 +250,14 @@ public class DependencyGraphCollector implements Closeable {
         return builder
                 .setCache(repositoryCache)
                 .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
-                .withLocalRepositoryBaseDirectories(localRepositoryScratch)
+                .setLocalRepositoryManager(new NoLocalRepository())
+                .setConfigProperty(RepositoryFiles.SESSION_KEY, supplier.repositoryFiles())
                 .setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_IGNORE)
                 .setUpdatePolicy(null)
                 .setResolutionErrorPolicy(new SimpleResolutionErrorPolicy(0, ResolutionErrorPolicy.CACHE_NOT_FOUND))
                 .setIgnoreArtifactDescriptorRepositories(false)
                 .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
-                // Use in-memory locks, since the local repository is private to this run. File locks keep a file
-                // open per artifact, and a large collect can run out of file handles.
+                // Use in-memory locks. The default is a file per artifact.
                 .setConfigProperty("aether.syncContext.named.factory", "rwlock-local")
                 // Mirror and authenticate repositories declared in POMs the same way as the request repositories
                 .setMirrorSelector(settings.mirrorSelector())
@@ -359,8 +359,8 @@ public class DependencyGraphCollector implements Closeable {
     /**
      * The {@code RepositorySystem} that collects dependencies. It extends
      * {@link RepositorySystemSessionFactory.SystemSupplier}, so it uses the same transport as the system that builds
-     * models. It adds {@link PomArtifactDescriptorReader} to read poms, {@link PinnedVersionResolver} for pinned
-     * snapshots, and {@link RegionMetadataResolver} to cache metadata.
+     * models. It adds {@link PomArtifactDescriptorReader} to read poms and {@link PinnedVersionResolver} for pinned
+     * snapshots.
      */
     static class SystemSupplier extends RepositorySystemSessionFactory.SystemSupplier {
 
@@ -372,11 +372,6 @@ public class DependencyGraphCollector implements Closeable {
         @Override
         protected VersionResolver createVersionResolver() {
             return new PinnedVersionResolver(super.createVersionResolver());
-        }
-
-        @Override
-        protected MetadataResolver createMetadataResolver() {
-            return new RegionMetadataResolver(super.createMetadataResolver());
         }
     }
 }

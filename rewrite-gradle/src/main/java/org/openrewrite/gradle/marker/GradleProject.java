@@ -126,6 +126,14 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
     GroupArtifactVersion publication;
 
     /**
+     * Where this project's versions come from when a script doesn't write them itself. Null when that wasn't recorded,
+     * as on older LSTs. A version that isn't listed can still be in use.
+     */
+    @With
+    @Nullable
+    List<VersionSource> versionSources;
+
+    /**
      * The test framework each {@code Test} task of the project ended up with once Gradle had configured the build,
      * keyed by task name. Unlike what the build script says, this includes what applied plugins and shared build logic
      * (convention plugins, included builds, applied scripts, plugins from other repositories) configured.
@@ -221,21 +229,27 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
      * When transitive is true this function will also return [testCompileClasspath, testRuntimeClasspath].
      */
     public static List<GradleDependencyConfiguration> configurationsExtendingFrom(GradleDependencyConfiguration parentConfiguration, Map<String, GradleDependencyConfiguration> nameToConfiguration, boolean transitive) {
-        List<GradleDependencyConfiguration> result = new ArrayList<>();
+        Map<String, List<GradleDependencyConfiguration>> extendingByName = new HashMap<>();
         for (GradleDependencyConfiguration configuration : nameToConfiguration.values()) {
-            if (configuration == parentConfiguration) {
-                continue;
-            }
             for (GradleDependencyConfiguration extendsFrom : configuration.getExtendsFrom()) {
-                if (extendsFrom.getName().equals(parentConfiguration.getName())) {
-                    result.add(configuration);
-                    if (transitive) {
-                        result.addAll(configurationsExtendingFrom(configuration, nameToConfiguration,true));
-                    }
-                }
+                extendingByName.computeIfAbsent(extendsFrom.getName(), k -> new ArrayList<>()).add(configuration);
             }
         }
-        return result;
+        // By name, as hashing a configuration resolves it
+        Map<String, GradleDependencyConfiguration> result = new LinkedHashMap<>();
+        addExtending(parentConfiguration.getName(), extendingByName, transitive, result);
+        result.remove(parentConfiguration.getName());
+        return new ArrayList<>(result.values());
+    }
+
+    private static void addExtending(String parent, Map<String, List<GradleDependencyConfiguration>> extendingByName,
+                                     boolean transitive, Map<String, GradleDependencyConfiguration> result) {
+        for (GradleDependencyConfiguration extending : extendingByName.getOrDefault(parent, emptyList())) {
+            // Configurations share parents, so one can be reached many ways
+            if (result.putIfAbsent(extending.getName(), extending) == null && transitive) {
+                addExtending(extending.getName(), extendingByName, true, result);
+            }
+        }
     }
 
     public GradleProject withNameToConfiguration(Map<String, GradleDependencyConfiguration> nameToConfiguration) {
@@ -269,6 +283,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 springDependencyManagementPlugin,
                 buildFilePath,
                 publication,
+                versionSources,
                 testFrameworks
         );
     }
@@ -383,6 +398,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 springDependencyManagementPlugin,
                 buildFilePath,
                 publication,
+                versionSources,
                 testFrameworks
         );
 
@@ -433,6 +449,7 @@ public class GradleProject implements ProjectIdentity, Heavyweight, Serializable
                 plugin,
                 buildFilePath,
                 publication,
+                versionSources,
                 testFrameworks
         );
         ProjectResolution resolution = ProjectResolution.of(result, ctx);

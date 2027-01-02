@@ -44,11 +44,12 @@ import java.util.function.Predicate;
  * </B><P>
  * <li>The annotationClass must be fully qualified.</li>
  * <li>The parameter name/value pairs can be in any order</li>
+ * <li>Parameters only match values written on the annotation; the default value of an omitted parameter is not considered.</li>
  *
  * <P><PRE>
  * EXAMPLES:
  * <p>
- * {@literal @}java.lang.SuppressWarnings                                 - Matches java.lang.SuppressWarnings with no parameters.
+ * {@literal @}java.lang.SuppressWarnings                                 - Matches java.lang.SuppressWarnings with any parameters, or none.
  * {@literal @}myhttp.Get(serviceName="payments", path="recentPayments")  - Matches references to myhttp.Get where the parameters are also matched.
  * {@literal @}myhttp.Get(path="recentPayments", serviceName="payments")  - Exactly the same results from the previous example, order of parameters does not matter.
  * {@literal @}java.lang.SuppressWarnings("deprecation")                  - Matches java.langSuppressWarning with a parameter "deprecation", values in array initializer match as well.
@@ -159,7 +160,8 @@ public class AnnotationMatcher {
                 name.equals(((JavaType.Method) elementValue.getElement()).getName())) {
                 Object value = elementValue.getValue();
                 return value instanceof List ?
-                        ((List<?>) value).stream().anyMatch(v -> valueMatches(v, matchText)) :
+                        // An array element that can't be resolved is null, which is not the string "null"
+                        ((List<?>) value).stream().anyMatch(v -> v != null && valueMatches(v, matchText)) :
                         valueMatches(value, matchText);
             }
         }

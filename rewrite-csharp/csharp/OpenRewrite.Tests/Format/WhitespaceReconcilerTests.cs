@@ -113,6 +113,23 @@ public class WhitespaceReconcilerTests
     }
 
     [Fact]
+    public void KeepsMarkersThatTheTextDoesNotShow()
+    {
+        var parser = new CSharpParser();
+        var original = parser.Parse("class C{int[] x={1,};}");
+        var member = original.Members[0];
+        var found = SearchResult.Found((ClassDeclaration)member.Element, "found");
+        original = original.WithMembers([member.WithElement(found)]);
+        var formatted = parser.Parse("class C { int[] x = { 1 , }; }");
+
+        var result = (CompilationUnit)new WhitespaceReconciler().Reconcile(original, formatted);
+
+        Assert.Equal("found", Assert.Single(result.Members[0].Element.Markers.MarkerList.OfType<SearchResult>()).Description);
+        Assert.Equal("class C { int[] x = { 1 , }; }", new CSharpPrinter<int>().Print(result.WithMembers([formatted.Members[0].WithElement(
+            ((ClassDeclaration)result.Members[0].Element).WithMarkers(Markers.Empty))])));
+    }
+
+    [Fact]
     public void StructureMismatchReturnsOriginal()
     {
         const string source1 = """

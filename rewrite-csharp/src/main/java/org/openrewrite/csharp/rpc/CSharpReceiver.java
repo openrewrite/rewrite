@@ -143,6 +143,14 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, RpcReceiveQueue q) {
+        return positionalPattern
+                .withPattern(q.receive(positionalPattern.getPattern(), el -> (J.DeconstructionPattern) visitNonNull(el, q)))
+                .withProperties(q.receive(positionalPattern.getProperties(), el -> (Cs.PropertyPattern) visitNonNull(el, q)))
+                .withDesignation(q.receive(positionalPattern.getDesignation(), el -> (Cs.VariableDesignation) visitNonNull(el, q)));
+    }
+
+    @Override
     public J visitPropertyPattern(Cs.PropertyPattern propertyPattern, RpcReceiveQueue q) {
         return propertyPattern
                 .withTypeQualifier(q.receive(propertyPattern.getTypeQualifier(), el -> (TypeTree) visitNonNull(el, q)))
@@ -505,7 +513,7 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
 
     @Override
     public J visitSlicePattern(Cs.SlicePattern slicePattern, RpcReceiveQueue q) {
-        return slicePattern;
+        return slicePattern.withPattern(q.receive(slicePattern.getPattern(), el -> (Expression) visitNonNull(el, q)));
     }
 
     @Override

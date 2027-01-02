@@ -17,6 +17,7 @@ package org.openrewrite.groovy.format;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
+import org.openrewrite.groovy.marker.MultiVariable;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.tree.J;
@@ -44,8 +45,12 @@ public class MinimumViableSpacingVisitor<P> extends org.openrewrite.java.format.
         TypeTree typeExpression = v.getTypeExpression();
         if (typeExpression instanceof J.Identifier && ((J.Identifier) typeExpression).getSimpleName().isEmpty()) {
             boolean needsLeadingSpace = !v.getLeadingAnnotations().isEmpty() || !v.getModifiers().isEmpty();
-            v = v.withTypeExpression(typeExpression.withPrefix(
-                    typeExpression.getPrefix().withWhitespace(needsLeadingSpace ? " " : "")));
+            // The second variable of `int a, b` follows a comma, where a line break is fine too
+            boolean followsComma = v.getMarkers().findFirst(MultiVariable.class).isPresent();
+            if (!followsComma || typeExpression.getPrefix().getWhitespace().isEmpty()) {
+                v = v.withTypeExpression(typeExpression.withPrefix(
+                        typeExpression.getPrefix().withWhitespace(needsLeadingSpace || followsComma ? " " : "")));
+            }
             if (!v.getVariables().isEmpty()) {
                 v = v.withVariables(Space.formatFirstPrefix(v.getVariables(),
                         v.getVariables().get(0).getPrefix().withWhitespace("")));

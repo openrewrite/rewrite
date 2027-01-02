@@ -16,7 +16,6 @@
 package org.openrewrite.xml.tree;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -33,6 +32,7 @@ import org.openrewrite.internal.WhitespaceValidationService;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.xml.XmlParser;
 import org.openrewrite.xml.XmlVisitor;
+import org.openrewrite.xml.internal.HtmlXmlLexer;
 import org.openrewrite.xml.internal.WithPrefix;
 import org.openrewrite.xml.internal.XmlPrinter;
 import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
@@ -366,7 +366,6 @@ public interface Xml extends Tree {
         /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
         /// instead, or override [XmlVisitor#visitJspDirective], which visits directives wherever they are.
         @Deprecated
-        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         public List<JspDirective> getJspDirectives() {
             return emptyList();
         }
@@ -503,6 +502,7 @@ public interface Xml extends Tree {
                 return this;
             }
             if (closing == null && content != null && !this.name.equalsIgnoreCase(name) &&
+                HtmlXmlLexer.isOptionalEndTag(this.name) &&
                 markers.findFirst(HtmlImpliedClose.class).isPresent()) {
                 // HTML lets the end tag be left off for the old element, which need not hold for the new one
                 return new Tag(id, prefixUnsafe, markers.removeByType(HtmlImpliedClose.class), name, attributes, content,

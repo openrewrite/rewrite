@@ -848,4 +848,86 @@ class OrderImportsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepImportOfTypeWithNamesakeInOwnPackage() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withSourceTypesOnClasspath()),
+          java("package p; public class A { public static int v() { return 1; } }"),
+          java("package p; public class B {}"),
+          java("package p; public class C {}"),
+          java("package p; public class D {}"),
+          java("package p; public class E {}"),
+          java("package q; public class A { public static int v() { return 2; } }"),
+          // with `import p.*`, `A` would be `q.A`
+          java(
+            """
+              package q;
+
+              import p.A;
+              import p.B;
+              import p.C;
+              import p.D;
+              import p.E;
+
+              class T {
+                  B b;
+                  C c;
+                  D d;
+                  E e;
+                  int v = A.v();
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void foldPackageWhoseOtherTypeHasNamesakeInOwnPackage() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withSourceTypesOnClasspath()),
+          java("package p; public class A {}"),
+          java("package p; public class B {}"),
+          java("package p; public class C {}"),
+          java("package p; public class D {}"),
+          java("package p; public class E {}"),
+          java("package p; public class F {}"),
+          java("package q; public class A {}"),
+          // `A` is `q.A` before and after
+          java(
+            """
+              package q;
+
+              import p.B;
+              import p.C;
+              import p.D;
+              import p.E;
+              import p.F;
+
+              class T {
+                  A a;
+                  B b;
+                  C c;
+                  D d;
+                  E e;
+                  F f;
+              }
+              """,
+            """
+              package q;
+
+              import p.*;
+
+              class T {
+                  A a;
+                  B b;
+                  C c;
+                  D d;
+                  E e;
+                  F f;
+              }
+              """
+          )
+        );
+    }
 }

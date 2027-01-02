@@ -1011,4 +1011,80 @@ class GradleDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"@jar", ":classes@jar", ":classes\\$1"})
+    void withDeclaredVersionKeepsTextAfterVersion(String afterVersion) {
+        String build = """
+          plugins { id "java" }
+          repositories { mavenCentral() }
+
+          dependencies {
+              def guiceVersion = "4.2.3"
+              implementation "com.google.inject:guice:%s"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher()
+              .artifactId("guice")
+              .asVisitor(dep -> dep.withDeclaredVersion("5.1.0").getTree()))),
+          buildGradle(
+            build.formatted("${guiceVersion}" + afterVersion),
+            build.formatted("5.1.0" + afterVersion)
+          )
+        );
+    }
+
+    @Test
+    void withDeclaredVersionKeepsDollarSlashyDelimiters() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher()
+              .artifactId("guice")
+              .asVisitor(dep -> dep.withDeclaredVersion("5.1.0").getTree()))),
+          buildGradle(
+            """
+              plugins { id "java" }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  def guiceVersion = "4.2.3"
+                  implementation $/com.google.inject:guice:${guiceVersion}/$
+              }
+              """,
+            """
+              plugins { id "java" }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  def guiceVersion = "4.2.3"
+                  implementation $/com.google.inject:guice:5.1.0/$
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void withDeclaredVersionLeavesInterpolatedArtifactId() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher()
+              .groupId("org.typelevel")
+              .asVisitor(dep -> dep.withDeclaredVersion("2.10.0").getTree()))),
+          buildGradle(
+            """
+              plugins { id "java" }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  def scalaVersion = "2.13"
+                  def catsVersion = "2.9.0"
+                  implementation "org.typelevel:cats-core_${scalaVersion}:${catsVersion}"
+              }
+              """
+          )
+        );
+    }
 }

@@ -42,14 +42,20 @@ rewrite keeps only what it must own.
   version at parse, and the document's `BuildTool` marker names it while recipes run. A project whose Maven is
   unknown gets Maven 3.9's super POM. Hosts such as `rewrite-maven-plugin` and the Moderne CLI pass the version
   they build with.
+- **Dependency management is transitive when the Maven that builds the project makes it so.** Maven 4 applies the
+  `<dependencyManagement>` of a dependency's POM to that dependency's own transitive dependencies. Maven 3 applies
+  only the project's. The same version decides this, and `maven.resolver.dependencyManagerTransitivity` overrides it
+  on Maven 3.10 and later.
 - **rewrite decides where bytes come from, where they are cached and how results are reported.**
   - `HttpSenderTransporter` is Maven Resolver's only network transport. It, `MavenPomDownloader` and
     `MavenArtifactDownloader` send through `MavenRepositoryRequests`, over the host's `HttpSender`. Like Maven, it
     sends anonymously first and with credentials once a repository answers with a 4xx, and also when it does not
     answer at all. A host that showed it needs credentials gets them first for the rest of the run, so it costs one
     extra request per host, not per artifact.
-  - `MavenPomCache` keeps POM bytes, parsed POMs and metadata between runs. Resolution writes to a private scratch
-    local repository, never to `~/.m2`.
+  - `MavenPomCache` keeps POM bytes, parsed POMs and metadata between runs. Resolution never writes files,
+    because it also runs inside recipes. `RepositoryFiles` reads POMs and metadata into memory over Maven
+    Resolver's transports, and the session's local repository rejects writes. Maven's version resolvers can only
+    read metadata from a file, so `MetadataVersionResolver` applies their rules to the metadata in `MavenPomCache`.
   - `EffectivePomMapper` and `DependencyGraphMapper` project Maven's results into `ResolvedPom` and
     `ResolvedDependency`, whose shape and serialized form are unchanged.
 - **Resolution lives in `rewrite-maven`, behind its own classloader.** `org.openrewrite.maven.internal.resolution`

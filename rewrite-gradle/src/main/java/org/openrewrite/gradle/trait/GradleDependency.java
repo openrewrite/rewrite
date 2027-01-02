@@ -24,6 +24,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.groovy.tree.G;
@@ -40,8 +41,10 @@ import org.openrewrite.trait.Trait;
 import org.openrewrite.trait.VisitFunction2;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -101,23 +104,27 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     }
 
     public static boolean isDependencyDeclaration(Cursor cursor) {
+        return isDeclaration(cursor, false);
+    }
+
+    static boolean isDeclaration(Cursor cursor, boolean constraints) {
         Object object = cursor.getValue();
         if (!(object instanceof J.MethodInvocation)) {
             return false;
         }
         J.MethodInvocation methodInvocation = (J.MethodInvocation) object;
 
-        if (!withinDependenciesBlock(cursor)) {
-            return false;
-        }
-
-        if (withinDependencyConstraintsBlock(cursor)) {
-            // A dependency constraint is different from an actual dependency
+        if (!withinDependenciesBlock(cursor) || "constraints".equals(methodInvocation.getSimpleName())) {
             return false;
         }
 
         GradleProject gradleProject = getGradleProject(cursor);
         GradleDependencyConfiguration gdc = getConfiguration(gradleProject, methodInvocation);
+        if (withinDependencyConstraintsBlock(cursor)) {
+            // A dependency constraint is different from an actual dependency
+            return constraints && gdc != null;
+        }
+
         if (gdc == null && !(DEPENDENCY_DSL_MATCHER.matches(methodInvocation) && !"project".equals(methodInvocation.getSimpleName()))) {
             return false;
         }
@@ -142,9 +149,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     ResolvedDependency resolvedDependency;
 
     /**
-     * Like {@code getResolvedDependency()}, but with its transitive dependencies populated. When a recipe has marked
-     * the configuration for re-resolution, the matcher resolves it with
-     * {@link GradleDependencyConfiguration#getDirectResolvedShallow()}, which leaves them empty.
+     * Like {@code getResolvedDependency()}, but looks up its transitive dependencies in the configuration if it has none.
      */
     public ResolvedDependency getResolvedDependencyWithTransitives() {
         if (!resolvedDependency.getDependencies().isEmpty() || resolvedDependency.getDepth() < 0) {
@@ -436,9 +441,18 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     }
 
     /**
+     * Whether this is declared in a {@code constraints} block. Only found by matchers that ask for constraints.
+     */
+    public boolean isConstraint() {
+        return withinDependencyConstraintsBlock(cursor);
+    }
+
+    /**
      * Gets the declared version from the dependency declaration.
      * This may be a literal value or a variable name/expression.
      * For platform dependencies, automatically looks at the inner dependency.
+     * A {@code version} block takes precedence for a constraint, and otherwise counts when the notation has no version.
+     * If it holds more than one version, or one that isn't a literal, the version is null.
      *
      * @return The declared version string (literal or variable name), or null if it cannot be determined
      */
@@ -455,6 +469,42 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             return platformDep != null ? platformDep.getDeclaredVersion() : null;
         }
 
+        String notationVersion = notationVersion();
+        if (isConstraint() || StringUtils.isBlank(notationVersion)) {
+            Set<@Nullable String> versions = versionBlockVersions();
+            if (!versions.isEmpty()) {
+                return versions.size() == 1 ? versions.iterator().next() : null;
+            }
+        }
+        return notationVersion;
+    }
+
+    /**
+     * What a {@code version} block sets, with null for anything that isn't a string literal.
+     */
+    private Set<@Nullable String> versionBlockVersions() {
+        Set<@Nullable String> versions = new LinkedHashSet<>();
+        new JavaVisitor<Integer>() {
+            @Override
+            public J visitMethodInvocation(J.MethodInvocation method, Integer i) {
+                if (isVersionBlockCall(method, getCursor())) {
+                    for (Expression arg : method.getArguments()) {
+                        Object value = arg instanceof J.Literal ? ((J.Literal) arg).getValue() : null;
+                        versions.add(value instanceof String ? (String) value : null);
+                    }
+                }
+                return super.visitMethodInvocation(method, i);
+            }
+        }.visit(getTree(), 0);
+        return versions;
+    }
+
+    private static boolean isVersionBlockCall(J.MethodInvocation method, Cursor cursor) {
+        String name = method.getSimpleName();
+        return ("strictly".equals(name) || "require".equals(name) || "prefer".equals(name)) && withinBlock(cursor, "version");
+    }
+
+    private @Nullable String notationVersion() {
         J.MethodInvocation m = cursor.getValue();
         List<Expression> depArgs = m.getArguments();
 
@@ -474,6 +524,17 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             // Multi-component form: ("group", "artifact", "version") or ("group", "artifact", versionVar)
             if (isMultiComponentDefinition(depArgs) && depArgs.size() >= 3) {
                 return extractValueAsString(depArgs.get(2));
+            }
+            return null;
+        }
+
+        // Interpolated notation with the version written out: "group:artifact:version:$classifier"
+        if (arg instanceof G.GString || arg instanceof K.StringTemplate) {
+            List<J> parts = arg instanceof G.GString ? ((G.GString) arg).getStrings() : ((K.StringTemplate) arg).getStrings();
+            Object start = !parts.isEmpty() && parts.get(0) instanceof J.Literal ? ((J.Literal) parts.get(0)).getValue() : null;
+            if (start instanceof String && endsAfterVersion((String) start)) {
+                Dependency dep = DependencyNotation.parse((String) start);
+                return dep == null || StringUtils.isBlank(dep.getVersion()) ? null : dep.getVersion();
             }
             return null;
         }
@@ -709,7 +770,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         // Handle "group:artifact:$version" patterns with GString
         if (arg instanceof G.GString) {
             List<J> strings = ((G.GString) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof G.GString.Value) {
+            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof G.GString.Value &&
+                    !endsAfterVersion(String.valueOf(((J.Literal) strings.get(0)).getValue()))) {
                 Object versionTree = ((G.GString.Value) strings.get(1)).getTree();
                 if (versionTree instanceof J.Identifier) {
                     return ((J.Identifier) versionTree).getSimpleName();
@@ -736,7 +798,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         // Handle "group:artifact:$version" patterns with Kotlin StringTemplate
         if (arg instanceof K.StringTemplate) {
             List<J> strings = ((K.StringTemplate) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof K.StringTemplate.Expression) {
+            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof K.StringTemplate.Expression &&
+                    !endsAfterVersion(String.valueOf(((J.Literal) strings.get(0)).getValue()))) {
                 Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
                 if (versionTree instanceof J.Identifier) {
                     return ((J.Identifier) versionTree).getSimpleName();
@@ -1262,12 +1325,16 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         J.MethodInvocation updated = m;
         Expression firstArg = m.getArguments().get(0);
 
-        if (firstArg instanceof J.Literal) {
+        //noinspection StatementWithEmptyBody
+        if (notationVersion() == null && !versionBlockVersions().isEmpty()) {
+            // The version is only written in the version block, which is updated below
+        } else if (firstArg instanceof J.Literal) {
             String gav = (String) ((J.Literal) firstArg).getValue();
             if (gav != null) {
                 Dependency dep = DependencyNotation.parse(gav);
-                if (dep != null && !newVersion.equals(dep.getVersion())) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(newVersion));
+                String version = dep == null ? newVersion : keepStrictShorthand(dep.getVersion(), newVersion);
+                if (dep != null && !version.equals(dep.getVersion())) {
+                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(version));
                     updated = m.withArguments(ListUtils.mapFirst(m.getArguments(),
                             arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, DependencyNotation.toStringNotation(updatedDep))));
                 } else if (dep == null && isMultiComponentDefinition(m.getArguments())) {
@@ -1282,20 +1349,13 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 }
             }
         } else if (firstArg instanceof G.GString) {
-            // For GString, collapse to a single-element GString to preserve Groovy command expression formatting
+            // For GString, we convert to a simple string literal unless an expression follows the version
             G.GString gstring = (G.GString) firstArg;
-            List<J> strings = gstring.getStrings();
-            if (strings.size() >= 2 && strings.get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) strings.get(0);
-                Dependency dep = DependencyNotation.parse((String) literal.getValue());
-                if (dep != null) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(newVersion));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(replacement);
-                    G.GString collapsed = gstring.withStrings(singletonList(newLiteral));
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> collapsed));
-                }
+            List<J> strings = withVersion(gstring.getStrings(), newVersion);
+            if (strings != null) {
+                Expression replacement = strings.size() > 1 ? gstring.withStrings(strings) :
+                        ChangeStringLiteral.withoutInterpolation(gstring, (J.Literal) strings.get(0));
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> replacement));
             }
         } else if (firstArg instanceof G.MapEntry || firstArg instanceof G.MapLiteral) {
             List<G.MapEntry> entries = firstArg instanceof G.MapLiteral ?
@@ -1368,20 +1428,17 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 updated = m.withArguments(insertBeforeTrailingClosure(m.getArguments(), versionAssignment));
             }
         } else if (firstArg instanceof K.StringTemplate) {
-            // For StringTemplate, we convert to a simple string literal with the new version
+            // For StringTemplate, we convert to a simple string literal unless an expression follows the version
             K.StringTemplate template = (K.StringTemplate) firstArg;
-            List<J> strings = template.getStrings();
-            if (!strings.isEmpty() && strings.get(0) instanceof J.Literal) {
+            List<J> strings = withVersion(template.getStrings(), newVersion);
+            if (strings != null && strings.size() > 1) {
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> template.withStrings(strings)));
+            } else if (strings != null) {
                 J.Literal literal = (J.Literal) strings.get(0);
-                Dependency dep = DependencyNotation.parse((String) literal.getValue());
-                if (dep != null) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(newVersion));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(template.getDelimiter() + replacement + template.getDelimiter())
-                            .withPrefix(template.getPrefix());
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> newLiteral));
-                }
+                J.Literal newLiteral = literal
+                        .withValueSource(template.getDelimiter() + literal.getValueSource() + template.getDelimiter())
+                        .withPrefix(template.getPrefix());
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> newLiteral));
             }
         }
 
@@ -1391,9 +1448,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, Integer i) {
                 J.MethodInvocation mi = (J.MethodInvocation) super.visitMethodInvocation(method, i);
-                String name = mi.getSimpleName();
-                if (("strictly".equals(name) || "require".equals(name) || "prefer".equals(name)) &&
-                        withinBlock(getCursor(), "version")) {
+                if (isVersionBlockCall(mi, getCursor())) {
                     return mi.withArguments(ListUtils.map(mi.getArguments(), arg ->
                             arg instanceof J.Literal ?
                                     ChangeStringLiteral.withStringValue((J.Literal) arg, newVersion) :
@@ -1410,17 +1465,83 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         return updated == m ? this : new GradleDependency(new Cursor(cursor.getParent(), updated), resolvedDependency);
     }
 
+    /**
+     * @return the parts of an interpolated {@code "group:artifact:version:classifier@extension"} with the new version,
+     * or null when the group and artifact aren't written out.
+     */
+    private static @Nullable List<J> withVersion(List<J> parts, String newVersion) {
+        if (parts.isEmpty() || !(parts.get(0) instanceof J.Literal) ||
+                !(((J.Literal) parts.get(0)).getValue() instanceof String)) {
+            return null;
+        }
+        J.Literal first = (J.Literal) parts.get(0);
+        String coordinates = (String) first.getValue();
+        int versionStart = versionStart(coordinates);
+        if (versionStart < 0) {
+            return null;
+        }
+
+        String afterVersion = "";
+        String afterVersionSource = "";
+        List<J> remaining = emptyList();
+        for (int i = 0; i < parts.size(); i++) {
+            Object value = parts.get(i) instanceof J.Literal ? ((J.Literal) parts.get(i)).getValue() : null;
+            if (value instanceof String) {
+                String text = i == 0 ? coordinates.substring(versionStart) : (String) value;
+                int versionEnd = versionEnd(text);
+                if (versionEnd >= 0) {
+                    afterVersion = text.substring(versionEnd);
+                    String source = ((J.Literal) parts.get(i)).getValueSource();
+                    // The source keeps escapes, such as the one in "\$"
+                    afterVersionSource = source == null ? afterVersion :
+                            source.substring((i == 0 ? versionStart : 0) + versionEnd);
+                    remaining = parts.subList(i + 1, parts.size());
+                    break;
+                }
+            }
+        }
+        String upToVersion = coordinates.substring(0, versionStart) + newVersion;
+        return ListUtils.concat(first.withValue(upToVersion + afterVersion)
+                .withValueSource(upToVersion + afterVersionSource), remaining);
+    }
+
+    private static int versionStart(String notation) {
+        int artifactEnd = notation.indexOf(':', notation.indexOf(':') + 1);
+        return artifactEnd < 0 ? -1 : artifactEnd + 1;
+    }
+
+    private static int versionEnd(String fromVersion) {
+        return StringUtils.indexOf(fromVersion, c -> c == ':' || c == '@');
+    }
+
+    /**
+     * @return true when an expression after this start of a string notation belongs to the classifier or extension.
+     */
+    private static boolean endsAfterVersion(String notationStart) {
+        int versionStart = versionStart(notationStart);
+        return versionStart >= 0 && versionEnd(notationStart.substring(versionStart)) >= 0;
+    }
+
     private static J.@Nullable Literal versionReplacement(Expression declaredVersion, String newVersion,
                                                           List<? extends Expression> quoteFrom) {
         if (declaredVersion instanceof J.Literal) {
             J.Literal literal = (J.Literal) declaredVersion;
-            J.Literal updated = ChangeStringLiteral.withStringValue(literal, newVersion);
+            J.Literal updated = ChangeStringLiteral.withStringValue(literal,
+                    keepStrictShorthand(literal.getValue() instanceof String ? (String) literal.getValue() : null, newVersion));
             return updated == literal ? null : updated;
         }
         String quote = quoteOf(quoteFrom);
         String quotedVersion = quote + newVersion + quote;
         return new J.Literal(randomId(), declaredVersion.getPrefix(), declaredVersion.getMarkers(),
                 newVersion, quotedVersion, null, JavaType.Primitive.String);
+    }
+
+    /**
+     * {@code 1.0!!} is Gradle's shorthand for a strict version, which stays strict when its version changes.
+     */
+    private static String keepStrictShorthand(@Nullable String declaredVersion, String newVersion) {
+        return declaredVersion != null && declaredVersion.endsWith("!!") && !newVersion.contains("!!") ?
+                newVersion + "!!" : newVersion;
     }
 
     private static List<Expression> insertBeforeTrailingClosure(List<Expression> arguments, Expression argument) {
@@ -1495,8 +1616,22 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         @Nullable
         protected DependencyMatcher matcher;
 
+        protected boolean constraints;
+
         public Matcher() {}
 
+        /**
+         * Whether to also match what a {@code constraints} block declares. Off by default.
+         */
+        public Matcher constraints(boolean constraints) {
+            this.constraints = constraints;
+            return this;
+        }
+
+        /**
+         * Only match dependencies declared in this configuration. In a JVM test suite's {@code dependencies} block,
+         * {@code implementation} declares in the suite's own configuration, such as {@code integrationTestImplementation}.
+         */
         public Matcher configuration(@Nullable String configuration) {
             this.configuration = configuration;
             return this;
@@ -1540,14 +1675,14 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         @Override
         protected @Nullable GradleDependency test(Cursor cursor) {
-            if(!isDependencyDeclaration(cursor)) {
+            if (!isDeclaration(cursor, constraints)) {
                 return null;
             }
             J.MethodInvocation methodInvocation = cursor.getValue();
             GradleProject gradleProject = getGradleProject(cursor);
             GradleDependencyConfiguration gdc = getConfiguration(gradleProject, methodInvocation);
 
-            if (!StringUtils.isBlank(configuration) && !methodInvocation.getSimpleName().equals(configuration)) {
+            if (!StringUtils.isBlank(configuration) && !configuration.equals(DependencyDeclarations.configuration(cursor, methodInvocation.getSimpleName()))) {
                 return null;
             }
 
@@ -1576,7 +1711,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
             if (gdc != null) {
                 if (gdc.isCanBeResolved()) {
-                    for (ResolvedDependency resolvedDependency : gdc.getDirectResolvedShallow()) {
+                    for (ResolvedDependency resolvedDependency : gdc.getDirectResolved()) {
                         if (matcher == null || matcher.matches(resolvedDependency.getGroupId(), resolvedDependency.getArtifactId())) {
                             Dependency req = resolvedDependency.getRequested();
                             if ((req.getGroupId() == null || req.getGroupId().equals(dependency.getGroupId())) &&
@@ -1588,7 +1723,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 } else {
                     for (GradleDependencyConfiguration transitiveConfiguration : gradleProject.configurationsExtendingFrom(gdc, true)) {
                         if (transitiveConfiguration.isCanBeResolved()) {
-                            for (ResolvedDependency resolvedDependency : transitiveConfiguration.getDirectResolvedShallow()) {
+                            for (ResolvedDependency resolvedDependency : transitiveConfiguration.getDirectResolved()) {
                                 if (matcher == null || matcher.matches(resolvedDependency.getGroupId(), resolvedDependency.getArtifactId())) {
                                     Dependency req = resolvedDependency.getRequested();
                                     if ((req.getGroupId() == null || req.getGroupId().equals(dependency.getGroupId())) &&

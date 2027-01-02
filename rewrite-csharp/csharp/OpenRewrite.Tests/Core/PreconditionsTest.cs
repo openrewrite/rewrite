@@ -268,7 +268,7 @@ file class RenameClassVisitor(string from, string to) : CSharpVisitor<ExecutionC
         cd = (ClassDeclaration)base.VisitClassDeclaration(cd, ctx);
         if (cd.Name.SimpleName == from)
         {
-            return cd.WithName(cd.Name.WithSimpleName(to));
+            return cd.RenamedTo(to);
         }
         return cd;
     }

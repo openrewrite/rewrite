@@ -272,7 +272,21 @@ public class MavenDependency implements Trait<Xml.Tag> {
                     }
                 }
             }
-            return known ? new MavenDependency(cursor, synthetic(tag, pom)) : null;
+            return known || isRequested(pom, declaredGroupId, declaredArtifactId) ?
+                    new MavenDependency(cursor, synthetic(tag, pom)) : null;
+        }
+
+        /**
+         * Whether the model has read this declaration. It resolves no dependencies while any of them has no version.
+         */
+        private static boolean isRequested(ResolvedPom pom, @Nullable String groupId, @Nullable String artifactId) {
+            for (Dependency requested : pom.getRequested().getDependencies()) {
+                if (Objects.equals(pom.getValue(requested.getGroupId()), groupId) &&
+                    Objects.equals(pom.getValue(requested.getArtifactId()), artifactId)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private @Nullable MavenDependency declared(Cursor cursor) {

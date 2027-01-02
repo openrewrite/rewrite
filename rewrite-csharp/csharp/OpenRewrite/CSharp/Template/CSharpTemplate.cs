@@ -28,12 +28,12 @@ namespace OpenRewrite.CSharp.Template;
 /// <code>
 /// // Simple template (no captures)
 /// var tmpl = CSharpTemplate.Expression($"Console.WriteLine(\"hello\")");
-/// var result = tmpl.Apply(cursor);
+/// var result = tmpl.Apply(this);
 ///
 /// // Template with captures from pattern match
 /// var expr = Capture.Of&lt;Expression&gt;("expr");
 /// var tmpl = CSharpTemplate.Expression($"Console.WriteLine({expr})");
-/// var result = tmpl.Apply(cursor, values: match);
+/// var result = tmpl.Apply(this, values: match);
 ///
 /// // Template with usings
 /// var tmpl = CSharpTemplate.Expression(
@@ -153,7 +153,7 @@ public sealed class CSharpTemplate
     /// </summary>
     public J GetTree()
     {
-        return _cachedTree ??= TemplateEngine.Parse(_code, _captures, _usings, _context, _dependencies, _scaffoldKind);
+        return _cachedTree ??= TemplateEngine.ParseWithTypes(_code, _captures, _usings, _context, _dependencies, _scaffoldKind);
     }
 
     /// <summary>
@@ -161,34 +161,53 @@ public sealed class CSharpTemplate
     /// and returning the generated AST node.
     /// </summary>
     /// <param name="cursor">The cursor pointing to the current location in the tree.</param>
+    /// <inheritdoc cref="Apply{P}(CSharpVisitor{P}, MatchResult?, CSharpCoordinates?, Cursor?)" path="/param[@name='values' or @name='coordinates']|/returns"/>
+    [Obsolete("Use Apply(this, ...), which also makes the names of the template's types resolve in the file. " +
+              "Pass a cursor other than the visitor's as its cursor argument.")]
+    public J? Apply(Cursor cursor, MatchResult? values = null,
+        CSharpCoordinates? coordinates = null) =>
+        Apply(cursor, values, coordinates, tree => tree);
+
+    /// <summary>
+    /// Apply this template where <paramref name="visitor"/> or the given cursor is, and make the names of the types it
+    /// writes resolve in that file. A type whose namespace the file doesn't import gets a using, once the visitor is
+    /// done with the file. A type whose short name means something else in the file is written as
+    /// <c>global::Namespace.Type</c>. Captured code stays as it is.
+    /// </summary>
+    /// <param name="visitor">The visitor that applies the template, usually <c>this</c>.</param>
     /// <param name="values">Optional match result providing values for captures.</param>
     /// <param name="coordinates">Optional coordinates specifying where to apply (defaults to Replace).</param>
+    /// <param name="cursor">Where the result goes, such as <c>new Cursor(Cursor, child)</c> for a child of the visited
+    /// node. Defaults to the visitor's cursor.</param>
     /// <returns>The generated AST node with substitutions and prefix applied, but not formatted.
     /// The caller is responsible for formatting, e.g. via
     /// <see cref="CSharpVisitor{P}.AutoFormat{T}"/> (deferred batch) or
     /// <see cref="Format.AutoFormatVisitor{P}.Format"/> (immediate).</returns>
-    public J? Apply(Cursor cursor, MatchResult? values = null,
-        CSharpCoordinates? coordinates = null)
+    public J? Apply<P>(CSharpVisitor<P> visitor, MatchResult? values = null, CSharpCoordinates? coordinates = null,
+        Cursor? cursor = null) =>
+        Apply(visitor, values, coordinates, cursor ?? visitor.Cursor, visitor.MaybeAddUsing);
+
+    private J Apply<P>(CSharpVisitor<P> visitor, MatchResult? values, CSharpCoordinates? coordinates, Cursor cursor,
+        Action<string, bool> addUsing) =>
+        Apply(cursor, values, coordinates,
+            tree => TemplateUsings.Resolve(tree, cursor, _dependencies,
+                visitor.GetAfterVisit().OfType<AddUsing<P>>().Select(add => add.FullyQualifiedTypeName).ToList(),
+                addUsing));
+
+    private J Apply(Cursor cursor, MatchResult? values, CSharpCoordinates? coordinates, Func<J, J> resolveNames)
     {
         // Unwrap JRightPadded/JLeftPadded to get the J element if the cursor
         // points to a padding wrapper (common when replacing padded children)
         var cursorJ = UnwrapCursorValue(cursor.Value);
         J tree;
 
-        // Phase 1: placeholder substitution. An attribute's arguments don't decide its type, and an empty list
-        // drops its parentheses, so its variadic captures are spliced into the shared tree.
-        if (values == null)
-        {
-            tree = GetTree();
-        }
-        else
-        {
-            tree = (_scaffoldKind == ScaffoldKind.Attribute
-                       ? null
-                       : TemplateEngine.ParseWithVariadicsExpanded(_code, _captures, _usings, _context,
-                           _dependencies, _scaffoldKind, values))
-                   ?? TemplateEngine.ApplySubstitutions(GetTree(), values);
-        }
+        var enclosing = cursor.FirstEnclosing<ClassDeclaration>()?.Type as JavaType.FullyQualified;
+        J Resolve(J template) => TemplateEngine.DeclareIn(resolveNames(template), enclosing);
+
+        // Phase 1: placeholder substitution
+        tree = values == null
+            ? Resolve(GetTree())
+            : TemplateEngine.ParseForValues(_code, _captures, _usings, _context, _dependencies, _scaffoldKind, values, Resolve);
 
         // Before the parentheses: the parenthesizer finds a node's slot by its id, and a capture spliced into two
         // slots would otherwise have one id in both
@@ -257,6 +276,9 @@ public sealed class CSharpTemplate
     /// Create a <see cref="CSharpVisitor{ExecutionContext}"/> that matches a single pattern
     /// and applies a template via <see cref="TreeVisitor{T,P}.PostVisit"/>. The pattern's
     /// fast-reject ensures only nodes whose type matches the pattern root are fully compared.
+    /// A comment outside every capture is lost. Code with an <c>#if</c> inside is left as it is, since the
+    /// result would lose the code of a branch. The types the template writes resolve in the file, as with
+    /// <see cref="Apply{P}(CSharpVisitor{P}, MatchResult?, CSharpCoordinates?)"/>.
     /// </summary>
     /// <example>
     /// <code>
@@ -308,12 +330,25 @@ public sealed class CSharpTemplate
                 var match = before.Match(tree, Cursor);
                 if (match != null)
                 {
-                    var result = after.Apply(Cursor, values: match);
+                    if (Cs.HasConditionalDirective(tree))
+                    {
+                        return tree;
+                    }
+                    var usings = new List<(string Type, bool OnlyIfReferenced)>();
+                    var result = after.Apply(this, match, null, Cursor, (type, onlyIfReferenced) => usings.Add((type, onlyIfReferenced)));
                     if (result == null)
                     {
                         return null;
                     }
-                    return SameTokens(tree, result) ? tree : AutoFormat(result, ctx, Cursor);
+                    if (SameTokens(tree, result))
+                    {
+                        return tree;
+                    }
+                    foreach (var (type, onlyIfReferenced) in usings)
+                    {
+                        MaybeAddUsing(type, onlyIfReferenced);
+                    }
+                    return AutoFormat(result, ctx, Cursor);
                 }
             }
             return tree;

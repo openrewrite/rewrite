@@ -100,7 +100,7 @@ class OpenRewriteModelBuilderTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void centralMirrorPreservesPluginPortal(boolean explicitPluginPortal, @TempDir Path projectDir) throws Exception {
+    void centralMirrorGoesAheadOfPluginPortal(boolean explicitPluginPortal, @TempDir Path projectDir) throws Exception {
         // The test process may also have a mirror configured, whose script uses the same local variable names.
         String init = OpenRewriteModelBuilder.generateInitScriptFromManifest() + "\n({ ->\n" +
           OpenRewriteModelBuilder.mirrorScriptSnippet("https://central-mirror.example/repository", "user", "password") + "\n})()\n";
@@ -117,13 +117,29 @@ class OpenRewriteModelBuilderTest {
           .doesNotContain("https://repo.maven.apache.org/maven2/");
         assertThat(model.getGradleProject().getBuildscript().getMavenRepositories())
           .extracting(MavenRepository::getUri)
-          .containsExactly("https://plugins.gradle.org/m2");
+          .containsSubsequence("https://central-mirror.example/repository", "https://plugins.gradle.org/m2")
+          .endsWith("https://plugins.gradle.org/m2");
         // Boot 2.1 plugin markers were published only to the plugin portal, not Maven Central.
         assertThat(VersionSelector.of("2.1.x", null, null).select(
           new GroupArtifact("org.springframework.boot", "org.springframework.boot.gradle.plugin"), null,
           new MavenPomDownloader(new InMemoryExecutionContext()),
           model.getGradleProject().getBuildscript().getMavenRepositories(), new InMemoryExecutionContext()))
           .matches("2\\.1\\.\\d+\\.RELEASE");
+    }
+
+    @Test
+    void centralMirrorDoesNotAddThePluginPortal(@TempDir Path projectDir) throws Exception {
+        String init = OpenRewriteModelBuilder.generateInitScriptFromManifest() + "\n({ ->\n" +
+          OpenRewriteModelBuilder.mirrorScriptSnippet("https://central-mirror.example/repository", "user", "password") + "\n})()\n";
+        Files.write(projectDir.resolve("settings.gradle"),
+          "pluginManagement { repositories { maven { url = 'https://plugins.example/m2' } } }".getBytes(StandardCharsets.UTF_8));
+        Files.write(projectDir.resolve("build.gradle"), "plugins { id 'java' }".getBytes(StandardCharsets.UTF_8));
+
+        OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(projectDir.toFile(), null, init);
+
+        assertThat(model.getGradleProject().getBuildscript().getMavenRepositories())
+          .extracting(MavenRepository::getUri)
+          .containsExactly("https://plugins.example/m2");
     }
 
     @Test

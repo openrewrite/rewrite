@@ -104,6 +104,32 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
+    public async Task APublicMemberIsNotNamedAfterTheInterfaceMemberItImplements()
+    {
+        // The metadata of the number types lists the interface members their public members implement
+        var cu = await ParseWithSemanticModelAsync(
+            "class Use { System.Int128 M(System.Int128 i) => System.Int128.Abs(i); }");
+
+        var finder = new CallFinder();
+        finder.Visit(cu, 0);
+        Assert.Equal("Abs", finder.Found!.Name);
+        var int128 = Assert.IsType<JavaType.Class>(finder.Found.DeclaringType);
+        Assert.Contains("op_Equality", int128.Methods!.Select(m => m.Name));
+        Assert.Contains("MaxValue", int128.Members!.Select(m => m.Name));
+    }
+
+    private class CallFinder : CSharpVisitor<int>
+    {
+        public JavaType.Method? Found { get; private set; }
+
+        public override J VisitMethodInvocation(MethodInvocation method, int p)
+        {
+            Found = method.MethodType;
+            return base.VisitMethodInvocation(method, p);
+        }
+    }
+
+    [Fact]
     public async Task AnExplicitImplementationIsNamedWithItsInterfacesArity()
     {
         var cu = await ParseWithSemanticModelAsync("""

@@ -865,7 +865,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatSplicedMultiStatementTemplate()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new ReplaceWithMultiStatementTemplateRecipe()),
+            spec => spec.SetRecipe(new ReplaceWithMultiStatementTemplateRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class Test
@@ -914,7 +915,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class Foo : Exception\n{\npublic Foo() : base(){}\npublic Foo(string m) : base(m){}\n}\n",
                 "class Foo : Exception\n{\n    public Foo() : base()\n    {\n    }\n    public Foo(string m) : base(m)\n    {\n    }\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -982,11 +984,13 @@ public class AutoFormatTests : RewriteTest
     public void MaybeAutoFormatAtClassLevelWithSynthesizedConstructor()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithMaybeAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithMaybeAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -998,11 +1002,13 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMember()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1037,7 +1043,8 @@ public class AutoFormatTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1053,7 +1060,9 @@ public class AutoFormatTests : RewriteTest
     {
         RewriteRun(
             spec => spec.SetRecipe(new WriteToWriteLineRecipe()),
-            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine("))
+            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine(")),
+            SharedSources.UsingSystem,
+            SharedSources.FooAndBar
         );
     }
 
@@ -1067,7 +1076,8 @@ public class AutoFormatTests : RewriteTest
             "class C\n{\n\tvoid M(bool b)\n\t{\n\t\tConsole.Write(1);\n\t\tif (b)\n\t\t{\n\t\t\tConsole.Write(2);\n\t\t}\n\t}\n}\n";
         RewriteRun(
             spec => spec.SetRecipe(new WriteToWriteLineRecipe()),
-            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine("))
+            CSharp(before, before.Replace("Console.Write(", "Console.WriteLine(")),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1109,7 +1119,8 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberOfClassAfterBlankLine()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "using System;\n\nclass Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "using System;\n\nclass Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n    public Foo() : base()\n    {\n    }\n}\n"
@@ -1126,12 +1137,14 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberAsTheFileDoes(string indent)
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 $"class Foo : Exception\n{{\n{indent}public Foo(string m) : base(m) {{ }}\n}}\n",
                 $"class Foo : Exception\n{{\n{indent}public Foo(string m) : base(m) {{ }}\n\n" +
                 $"{indent}public Foo() : base()\n{indent}{{\n{indent}}}\n}}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1146,7 +1159,8 @@ public class AutoFormatTests : RewriteTest
             CSharp(
                 "class C\n{\n\tvoid M()\n\t{\n\t\t{\n\t\t\tFoo();\n\t\t\tBar();\n\t\t}\n\t}\n}\n",
                 "class C\n{\n\tvoid M()\n\t{\n\t\tFoo();\n\t\tBar();\n\t}\n}\n"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -1157,12 +1171,14 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberAsTheFileDoesWhereEditorConfigDoesNotSay()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             EditorConfig("root = true\n\n[*.cs]\ncsharp_new_line_before_open_brace = all\n"),
             CSharp(
                 "class Foo : Exception\n{\n\tpublic Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n\tpublic Foo(string m) : base(m) { }\n\n\tpublic Foo() : base()\n\t{\n\t}\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1173,12 +1189,14 @@ public class AutoFormatTests : RewriteTest
     public void AutoFormatIndentsSynthesizedMemberAsEditorConfigSays()
     {
         RewriteRun(
-            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe()),
+            spec => spec.SetRecipe(new AddConstructorWithAutoFormatRecipe())
+                .SetValidations(new Validations { TypesAttributed = false }),
             EditorConfig("root = true\n\n[*.cs]\nindent_style = tab\n"),
             CSharp(
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n}\n",
                 "class Foo : Exception\n{\n    public Foo(string m) : base(m) { }\n\n\tpublic Foo() : base()\n\t{\n\t}\n}\n"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 

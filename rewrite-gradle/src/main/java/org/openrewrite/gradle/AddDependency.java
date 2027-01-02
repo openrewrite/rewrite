@@ -197,7 +197,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             UsesType<ExecutionContext> usesType = null;
             final TreeVisitor<?, ExecutionContext> hasTestSourceSet = new HasSourceSet("test").getVisitor();
             final @Nullable TreeVisitor<?, ExecutionContext> upgradeScanner = acc.upgradeState == null ?
-                    null : upgradeDependencyVersion().getScanner(acc.upgradeState);
+                    null : upgradeDependencyVersion().getScanner(acc.upgradeState, false);
 
             private boolean usesType(SourceFile sourceFile, ExecutionContext ctx) {
                 if (onlyIfUsing == null) {
@@ -314,18 +314,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                                         .visitNonNull(s, ctx);
                             } else {
                                 s = (JavaSourceFile) new AddDependencyVisitor(groupId, artifactId, version, versionPattern, resolvedConfiguration,
-                                        classifier, extension, metadataFailures, this::isTopLevel, null).visitNonNull(s, ctx);
+                                        classifier, extension, metadataFailures, org.openrewrite.gradle.internal.AddDependencyVisitor::isTopLevel, null).visitNonNull(s, ctx);
                             }
                         }
 
                         return s;
-                    }
-
-                    private boolean isTopLevel(Cursor cursor) {
-                        if (cursor.getValue() instanceof J.Block) {
-                            return cursor.getParentOrThrow().getValue() instanceof JavaSourceFile;
-                        }
-                        return cursor.getParentOrThrow().firstEnclosing(J.MethodInvocation.class) == null;
                     }
 
                     private @Nullable JvmTestSuite maybeJvmTestSuite(String configuration, Set<JvmTestSuite> jvmTestSuites) {
@@ -530,17 +523,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 if (!c.isCanBeResolved() && c.findRequestedDependency(groupId, artifactId) != null) {
                     requestingConfigurations.add(c.getName());
                 }
-                Set<String> classpaths = new HashSet<>();
                 if (c.isCanBeResolved()) {
-                    classpaths.add(c.getName());
-                }
-                for (GradleDependencyConfiguration extending : gp.configurationsExtendingFrom(c, true)) {
-                    if (extending.isCanBeResolved()) {
-                        classpaths.add(extending.getName());
+                    classpathsByConfiguration.computeIfAbsent(c.getName(), k -> new HashSet<>()).add(c.getName());
+                    for (GradleDependencyConfiguration parent : c.allExtendsFrom()) {
+                        classpathsByConfiguration.computeIfAbsent(parent.getName(), k -> new HashSet<>()).add(c.getName());
                     }
-                }
-                if (!classpaths.isEmpty()) {
-                    classpathsByConfiguration.put(c.getName(), classpaths);
                 }
             }
             acc.buildProjects.put(gp.getPath(), new BuildProject(

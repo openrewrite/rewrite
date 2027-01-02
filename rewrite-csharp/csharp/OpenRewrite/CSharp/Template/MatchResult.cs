@@ -42,7 +42,7 @@ public sealed class MatchResult
     /// <example>
     /// <code>
     /// var values = MatchResult.Of(("reason", skipLiteral));
-    /// var result = template.Apply(cursor, values: values);
+    /// var result = template.Apply(this, values: values);
     /// </code>
     /// </example>
     public static MatchResult Of(params (string name, J value)[] captures)
@@ -67,7 +67,7 @@ public sealed class MatchResult
     /// var right = Capture.Expression();
     /// var template = CSharpTemplate.Expression($"{left} &amp;&amp; {right}");
     /// var values = MatchResult.Of((left, outerCond), (right, innerCond));
-    /// var result = template.Apply(cursor, values: values);
+    /// var result = template.Apply(this, values: values);
     /// </code>
     /// </example>
     public static MatchResult Of(params (ICapture capture, J value)[] captures)

@@ -20,12 +20,12 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.RemoveContentVisitor;
@@ -169,17 +169,20 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        if (newVersion == null) {
-            return TreeVisitor.noop();
-        }
-        final VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        if (versionComparator == null) {
-            return TreeVisitor.noop();
-        }
         return new MavenIsoVisitor<ExecutionContext>() {
             final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;
             private final MavenDependency.Matcher oldDeclarations = new MavenDependency.Matcher()
                     .groupId(oldGroupId).artifactId(oldArtifactId).pluginDependencies().annotationProcessorPaths();
+
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null) {
+                    plan.renamesDependencies(document, oldGroupId, oldArtifactId);
+                }
+                return newVersion == null || !Semver.validate(newVersion, versionPattern).isValid() ? document :
+                        super.visitDocument(document, ctx);
+            }
 
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {

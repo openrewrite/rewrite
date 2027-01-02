@@ -27,6 +27,7 @@ import org.openrewrite.maven.tree.GroupArtifact;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,6 +53,20 @@ public class AffixedVersion {
      * @return null when the version is not a variable, or is one with nothing around it.
      */
     public static @Nullable AffixedVersion of(J.MethodInvocation declaration, Cursor cursor) {
+        AffixedVersion version = parse(declaration, false, cursor);
+        return version == null || version.prefix.isEmpty() && version.suffix.isEmpty() ? null : version;
+    }
+
+    /**
+     * @return the variable that is the declaration's whole version. Null when there is none, when it has text around it,
+     * or when string notation names the dependency with a variable too, like {@code "g:a_${scala}:${v}"}.
+     */
+    public static @Nullable String wholeVariable(J.MethodInvocation declaration, Cursor cursor) {
+        AffixedVersion version = parse(declaration, true, cursor);
+        return version == null || !version.prefix.isEmpty() || !version.suffix.isEmpty() ? null : version.variable;
+    }
+
+    private static @Nullable AffixedVersion parse(J.MethodInvocation declaration, boolean requireName, Cursor cursor) {
         List<Expression> arguments = declaration.getArguments();
         if (arguments.isEmpty()) {
             return null;
@@ -60,7 +75,7 @@ public class AffixedVersion {
         if (first instanceof J.MethodInvocation &&
             ("platform".equals(((J.MethodInvocation) first).getSimpleName()) ||
              "enforcedPlatform".equals(((J.MethodInvocation) first).getSimpleName()))) {
-            return of((J.MethodInvocation) first, cursor);
+            return parse((J.MethodInvocation) first, requireName, cursor);
         }
         String version = null;
         GroupArtifact groupArtifact = null;
@@ -69,6 +84,9 @@ public class AffixedVersion {
             String[] parts = notation == null ? new String[0] : notation.split(":");
             if (parts.length > 2) {
                 groupArtifact = parts[0].contains("$") || parts[1].contains("$") ? null : new GroupArtifact(parts[0], parts[1]);
+                if (requireName && groupArtifact == null) {
+                    return null;
+                }
                 int extension = parts[2].indexOf('@');
                 version = extension < 0 ? parts[2] : parts[2].substring(0, extension);
             }
@@ -87,11 +105,24 @@ public class AffixedVersion {
             return null;
         }
         Matcher affixed = AFFIXED.matcher(version);
-        if (!affixed.matches() || affixed.group(1).isEmpty() && affixed.group(3).isEmpty()) {
+        if (!affixed.matches()) {
             return null;
         }
         String variable = ExtraProperty.Matcher.referenceName(affixed.group(2));
         return variable == null ? null : new AffixedVersion(groupArtifact, affixed.group(1), variable, affixed.group(3));
+    }
+
+    /**
+     * @return a version as one of the variable's values with text around it, or null if it doesn't contain any.
+     */
+    public static @Nullable AffixedVersion of(GroupArtifact ga, String variable, Set<String> values, String version) {
+        for (String value : values) {
+            int at = value.isEmpty() ? -1 : version.indexOf(value);
+            if (at >= 0) {
+                return new AffixedVersion(ga, version.substring(0, at), variable, version.substring(at + value.length()));
+            }
+        }
+        return null;
     }
 
     /**
@@ -123,7 +154,10 @@ public class AffixedVersion {
         if (tree instanceof K.StringTemplate) {
             return text(((K.StringTemplate) tree).getStrings(), cursor);
         }
-        String name = null;
+        String name = VersionRead.nameOf(tree, cursor);
+        if (name != null) {
+            return "${" + name + "}";
+        }
         if (tree instanceof J.Identifier) {
             name = ((J.Identifier) tree).getSimpleName();
         } else if (tree instanceof J.FieldAccess) {

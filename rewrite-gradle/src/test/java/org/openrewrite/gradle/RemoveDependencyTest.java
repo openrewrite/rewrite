@@ -805,4 +805,250 @@ class RemoveDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepCommentsAboutOtherDependencies() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api("org.slf4j:slf4j-api:2.0.13") // Logging
+
+                  // Section header
+
+                  // About Spring Boot
+                  implementation("org.springframework.boot:spring-boot:2.7.0") // Still on 2.x
+                  // About Guava
+                  implementation("com.google.guava:guava:29.0-jre")
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api("org.slf4j:slf4j-api:2.0.13") // Logging
+
+                  // Section header
+
+                  // About Guava
+                  implementation("com.google.guava:guava:29.0-jre")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCommentsAboutOtherDependenciesKotlinDsl() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api("org.slf4j:slf4j-api:2.0.13") // Logging
+
+                  // Section header
+
+                  // About Spring Boot
+                  implementation("org.springframework.boot:spring-boot:2.7.0") // Still on 2.x
+                  // About Guava
+                  implementation("com.google.guava:guava:29.0-jre")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api("org.slf4j:slf4j-api:2.0.13") // Logging
+
+                  // Section header
+
+                  // About Guava
+                  implementation("com.google.guava:guava:29.0-jre")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepSectionHeaderAboveLastDependency() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api("org.slf4j:slf4j-api:2.0.13")
+
+                  // Section header
+
+                  // About Spring Boot
+                  implementation("org.springframework.boot:spring-boot:2.7.0")
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api("org.slf4j:slf4j-api:2.0.13")
+
+                  // Section header
+
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeFromJvmTestSuiteByItsConfiguration() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.google.guava", "guava", "integrationTestImplementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepInJvmTestSuiteWhenRemovingFromProjectConfiguration() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.google.guava", "guava", "implementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

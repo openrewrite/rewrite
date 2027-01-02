@@ -119,7 +119,7 @@ func projectModulePath(specs []SourceSpec) string {
 }
 
 // mergeGoSumIntoGoMod finds a sibling go.sum spec inside the same expanded
-// project and merges its parsed ResolvedDependencies into the sibling
+// project and attaches its hashes to the ResolvedDependencies of the sibling
 // go.mod's GoResolutionResult marker. Mirrors the Java side, where
 // GoModParser#parseSumSibling reads go.sum off disk during parse — but Go
 // tests don't write to disk, so we do the merge in memory.
@@ -141,12 +141,8 @@ func mergeGoSumIntoGoMod(specs []SourceSpec) {
 	if sumIdx < 0 || modIdx < 0 || markerIdx < 0 {
 		return
 	}
-	resolved := parser.ParseGoSum(specs[sumIdx].Before)
-	if len(resolved) == 0 {
-		return
-	}
 	mrr := specs[modIdx].Markers[markerIdx].(golang.GoResolutionResult)
-	mrr.ResolvedDependencies = resolved
+	mrr.ResolvedDependencies = parser.AttachGoSumHashes(mrr.ResolvedDependencies, parser.ParseGoSum(specs[sumIdx].Before))
 	specs[modIdx].Markers[markerIdx] = mrr
 }
 
@@ -204,8 +200,8 @@ func GoProject(name string, sources ...Sources) Sources {
 // GoResolutionResult marker; the test still round-trips the content
 // verbatim, mirroring the Java goMod test helper's behavior on bad input.
 //
-// When a sibling GoSum(...) exists in the same project, its parsed
-// ResolvedDependencies are merged into the GoResolutionResult marker at
+// When a sibling GoSum(...) exists in the same project, its hashes are
+// attached to the GoResolutionResult marker's ResolvedDependencies at
 // project-expansion time (see project.Expand).
 func GoMod(before string, after ...string) SourceSpec {
 	content := TrimIndent(before)
@@ -225,8 +221,8 @@ func GoMod(before string, after ...string) SourceSpec {
 
 // GoSum creates a SourceSpec for go.sum content. The harness round-trips
 // the content verbatim (no recipe processing today) and, when a sibling
-// GoMod(...) is present in the same GoProject, merges the parsed
-// ResolvedDependencies into the GoMod's GoResolutionResult marker.
+// GoMod(...) is present in the same GoProject, attaches the parsed hashes
+// to the ResolvedDependencies of the GoMod's GoResolutionResult marker.
 func GoSum(before string, after ...string) SourceSpec {
 	content := TrimIndent(before)
 	spec := SourceSpec{

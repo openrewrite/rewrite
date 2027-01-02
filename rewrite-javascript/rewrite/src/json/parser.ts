@@ -78,9 +78,12 @@ export class JsonParser extends Parser {
         for (const sourcePath of sourcePaths) {
             try {
                 const path = this.relativePath(sourcePath);
+                const text = parserInputRead(sourcePath);
+                const charsetBomMarked = text.startsWith('\uFEFF');
                 yield {
-                    ...new JsoncParserReader(parserInputRead(sourcePath)).parse(isJsonLines(path)),
-                    sourcePath: path
+                    ...new JsoncParserReader(charsetBomMarked ? text.slice(1) : text).parse(isJsonLines(path)),
+                    sourcePath: path,
+                    charsetBomMarked
                 };
             } catch (e: any) {
                 // Return a ParseError for files that can't be parsed

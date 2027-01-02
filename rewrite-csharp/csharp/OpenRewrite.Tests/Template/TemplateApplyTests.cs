@@ -39,7 +39,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -53,7 +54,8 @@ public class TemplateApplyTests : RewriteTest
                 CSharpTemplate.Expression($"Console.WriteLine({expr})"))),
             CSharp(
                 "class C { void M() { Console.WriteLine(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -88,7 +90,8 @@ public class TemplateApplyTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -102,7 +105,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Console.WriteLine(\"hello\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -112,10 +116,11 @@ public class TemplateApplyTests : RewriteTest
         var expr = Capture.Of<Expression>("expr");
         var methodName = "Info";
         RewriteRun(
-            spec => spec.SetRecipe(new RawSpliceRecipe(expr, methodName)),
+            spec => spec.SetRecipe(new RawSpliceRecipe(expr, methodName))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
-                "class C { void M() { logger.Debug(\"msg\"); } }",
-                "class C { void M() { logger.Info(\"msg\"); } }"
+                "interface ILogger { void Debug(string message); void Info(string message); } class C { void M(ILogger logger) { logger.Debug(\"msg\"); } }",
+                "interface ILogger { void Debug(string message); void Info(string message); } class C { void M(ILogger logger) { logger.Info(\"msg\"); } }"
             )
         );
     }
@@ -436,7 +441,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { throw new Exception(\"oops\"); } }",
                 "class C { void M() { throw new ArgumentException(\"oops\"); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -447,7 +453,9 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<NewClass>(
                 $"new List({arg})",
-                CSharpTemplate.Expression($"new ArrayList({arg})"))),
+                CSharpTemplate.Expression($"new ArrayList({arg})")))
+                .ExpectInputCompiles(expectedErrors: ["CS0246"])
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { var x = new List(10); } }",
                 "class C { void M() { var x = new ArrayList(10); } }"
@@ -466,7 +474,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { Console.Write(1 + 2); } }",
                 "class C { void M() { Console.WriteLine(1 + 2); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -478,11 +487,13 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<MethodInvocation>(
                 $"Console.{method}({args})",
-                CSharpTemplate.Expression($"Trace.{method}({args})"))),
+                CSharpTemplate.Expression($"Trace.{method}({args})")))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { Console.Write(42); } }",
                 "class C { void M() { Trace.Write(42); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -493,11 +504,13 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<MethodInvocation>(
                 $"Foo({args})",
-                CSharpTemplate.Expression($"Bar({args})"))),
+                CSharpTemplate.Expression($"Bar({args})")))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { Foo(1, 2, 3); } }",
                 "class C { void M() { Bar(1, 2, 3); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -513,7 +526,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { new Random().Next(10); } }",
                 "class C { void M() { Random.Shared.Next(10); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -529,7 +543,8 @@ public class TemplateApplyTests : RewriteTest
             CSharp(
                 "class C { void M() { new Random().NextDouble(); } }",
                 "class C { void M() { Random.Shared.NextDouble(); } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -541,11 +556,13 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<MethodInvocation>(
                 $"Foo({args}, {last})",
-                CSharpTemplate.Expression($"Bar({last}, {args})"))),
+                CSharpTemplate.Expression($"Bar({last}, {args})")))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { Foo(1, 2, 3); } }",
                 "class C { void M() { Bar(3, 1, 2); } }"
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -556,7 +573,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<MethodInvocation>(
                 $"Foo({args})",
-                CSharpTemplate.Expression($"Bar({args})"))),
+                CSharpTemplate.Expression($"Bar({args})")))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C { void M() { Foo(1,2,
@@ -566,7 +584,8 @@ public class TemplateApplyTests : RewriteTest
                 class C { void M() { Bar(1,2,
                     3); } }
                 """
-            )
+            ),
+            SharedSources.FooAndBar
         );
     }
 
@@ -648,7 +667,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(ReplaceAnnotation(
                 $"Fact({args})",
-                $"Test({args})")),
+                $"Test({args})"))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C { [Fact(DisplayName = "test")] void M() {} }
@@ -656,7 +676,8 @@ public class TemplateApplyTests : RewriteTest
                 """
                 class C { [Test(DisplayName = "test")] void M() {} }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -667,7 +688,8 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(ReplaceAnnotation(
                 $"Fact({args})",
-                $"Test({args})")),
+                $"Test({args})"))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C { [Fact] void M() {} }
@@ -675,7 +697,8 @@ public class TemplateApplyTests : RewriteTest
                 """
                 class C { [Test] void M() {} }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -687,7 +710,8 @@ public class TemplateApplyTests : RewriteTest
             CSharpPattern.Attribute($"Fact({args})"),
             CSharpTemplate.Attribute($"Test({args})"));
         RewriteRun(
-            spec => spec.SetRecipe(new RewriteVisitorRecipe(visitor)),
+            spec => spec.SetRecipe(new RewriteVisitorRecipe(visitor))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 """
                 class C
@@ -703,7 +727,8 @@ public class TemplateApplyTests : RewriteTest
                     [Test(DisplayName = "test")] void M2() {}
                 }
                 """
-            )
+            ),
+            SharedSources.FactAttribute
         );
     }
 
@@ -714,11 +739,13 @@ public class TemplateApplyTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(Replace<FieldAccess>(
                 $"DateTime.{field}",
-                CSharpTemplate.Expression($"DateTimeOffset.{field}"))),
+                CSharpTemplate.Expression($"DateTimeOffset.{field}")))
+                .SetValidations(new Validations { TypesAttributed = false }),
             CSharp(
                 "class C { void M() { var x = DateTime.Now; } }",
                 "class C { void M() { var x = DateTimeOffset.Now; } }"
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1224,7 +1251,8 @@ public class TemplateApplyTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -1265,7 +1293,8 @@ public class TemplateApplyTests : RewriteTest
                 }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 

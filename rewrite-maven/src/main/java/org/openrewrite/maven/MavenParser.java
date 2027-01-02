@@ -287,7 +287,9 @@ public class MavenParser implements Parser {
         /**
          * @param mavenVersion The Maven version that builds the project, such as the one its Maven wrapper names.
          *                     Maven 3.10 and later add default encoding and output timestamp properties to every
-         *                     project. When null, poms resolve as they do in Maven 3.9.
+         *                     project. Maven 4 also applies the {@code <dependencyManagement>} of a dependency's pom
+         *                     to that dependency's own transitive dependencies. When null, poms resolve as they do in
+         *                     Maven 3.9.
          */
         public Builder mavenVersion(@Nullable String mavenVersion) {
             this.mavenVersion = mavenVersion;

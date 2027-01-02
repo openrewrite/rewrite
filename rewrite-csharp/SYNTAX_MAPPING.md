@@ -63,7 +63,7 @@ synthetic method from an applied scaffold and prepend it to an eligible
 
 ```csharp
 var template = CSharpTemplate.ClassMember("class C(int value) { }");
-var scaffold = (ClassDeclaration)template.Apply(Cursor)!;
+var scaffold = (ClassDeclaration)template.Apply(this)!;
 var constructor = scaffold.Body.Statements[0];
 var updated = declaration.WithBody(declaration.Body.WithStatements(
     [constructor, .. declaration.Body.Statements]));

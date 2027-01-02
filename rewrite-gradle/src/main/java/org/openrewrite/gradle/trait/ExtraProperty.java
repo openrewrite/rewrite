@@ -366,6 +366,13 @@ public class ExtraProperty implements Trait<J> {
             if (ownerValue instanceof J.VariableDeclarations.NamedVariable) {
                 return qualifiedVariableName(owner, ((J.VariableDeclarations.NamedVariable) ownerValue).getSimpleName());
             }
+            if (ownerValue instanceof J.AssignmentOperation &&
+                ((J.AssignmentOperation) ownerValue).getOperator() == J.AssignmentOperation.Type.Addition) {
+                // versions += [foo: "1.0"] adds to a map declared before
+                Expression variable = ((J.AssignmentOperation) ownerValue).getVariable();
+                return variable instanceof J.Identifier || variable instanceof J.FieldAccess && isExt(((J.FieldAccess) variable).getTarget()) ?
+                        assignedName(variable) : null;
+            }
             return assignedProperty(owner);
         }
 

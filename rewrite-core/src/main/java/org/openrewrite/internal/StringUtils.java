@@ -769,7 +769,7 @@ public class StringUtils {
         for (; cursor < length; cursor++) {
             char current = source.charAt(cursor);
             if (inSingleLineComment) {
-                inSingleLineComment = current != '\n';
+                inSingleLineComment = current != '\n' && current != '\r';
                 continue;
             } else if (length > cursor + 1) {
                 char next = source.charAt(cursor + 1);

@@ -1,0 +1,19 @@
+module example.com/requireonce
+
+go 1.21
+
+require (
+	example.com/a v1.2.0
+	example.com/a v1.10.0
+	example.com/b v1.0.0 // indirect
+	example.com/c v1.0.0
+	example.com/excluded v1.0.0
+)
+
+exclude example.com/excluded v1.0.0
+
+replace (
+	example.com/b => example.com/b v1.1.0
+	example.com/b v1.0.0 => example.com/fork v1.0.1
+	example.com/c v0.9.0 => example.com/fork v1.0.1
+)

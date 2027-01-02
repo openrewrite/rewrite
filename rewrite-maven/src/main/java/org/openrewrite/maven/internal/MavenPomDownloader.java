@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
@@ -152,7 +153,13 @@ public class MavenPomDownloader {
      * @return A downloader with the settings and active profiles of this model, which does not look in the project itself.
      */
     public static MavenPomDownloader of(MavenResolutionResult model, ExecutionContext ctx) {
-        MavenSettings settings = MavenExecutionContextView.view(ctx).effectiveSettings(model);
+        return of(MavenExecutionContextView.view(ctx).effectiveSettings(model), ctx);
+    }
+
+    /**
+     * Like {@link #of(MavenResolutionResult, ExecutionContext)}, for a model's effective settings.
+     */
+    public static MavenPomDownloader of(@Nullable MavenSettings settings, ExecutionContext ctx) {
         return new MavenPomDownloader(emptyMap(), ctx, settings,
                 settings == null || settings.getActiveProfiles() == null ? null : settings.getActiveProfiles().getActiveProfiles());
     }
@@ -331,6 +338,10 @@ public class MavenPomDownloader {
                         //If we have a 400-404, cache an empty result.
                         cacheEmptyResult = true;
                     }
+                } catch (JsonProcessingException e) {
+                    // Not metadata, such as a maintenance page answered with a 200
+                    repositoryResponses.put(repo, e.getMessage());
+                    cacheEmptyResult = true;
                 } catch (IOException e) {
                     repositoryResponses.put(repo, e.getMessage());
                 }

@@ -75,7 +75,7 @@ public class FindCollidingSourceFiles extends ScanningRecipe<FindCollidingSource
                                 p.toString(),
                                 tree.getClass().toString()
                         ));
-                        return SearchResult.found(tree, "Duplicate source file " + p);
+                        return SearchResult.found(tree, "More than one source file has the path `" + p + "`.");
                     }
                 }
                 return tree;

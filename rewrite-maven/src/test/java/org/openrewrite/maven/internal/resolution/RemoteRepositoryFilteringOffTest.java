@@ -39,8 +39,8 @@ class RemoteRepositoryFilteringOffTest {
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender sender =
                     new RecordingHttpSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10)));
-            try (CloseableSession session = factory.newSession(scratch, TestResolverSettings.of(sender))) {
-                GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession session = factory.newSession(TestResolverSettings.of(sender))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1", scratch);
             }
 
             assertFalse(repo.anyPrefixesTxtRequested(), "RRF must be off; server saw: " + repo.requested);

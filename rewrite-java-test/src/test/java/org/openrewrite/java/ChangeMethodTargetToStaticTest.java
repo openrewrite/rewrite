@@ -196,6 +196,105 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
     }
 
     @Test
+    void qualifyTargetTypeHiddenByNestedClass() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
+            new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
+          ),
+          java(
+            """
+              import java.nio.file.*;
+              import java.util.function.Function;
+
+              class Test {
+                  static class Path {
+                      static int of(String first) {
+                          return 1;
+                      }
+                  }
+
+                  Object call() {
+                      return Paths.get("a");
+                  }
+
+                  Function<String, Object> reference() {
+                      return Paths::get;
+                  }
+              }
+              """,
+            """
+              import java.util.function.Function;
+
+              class Test {
+                  static class Path {
+                      static int of(String first) {
+                          return 1;
+                      }
+                  }
+
+                  Object call() {
+                      return java.nio.file.Path.of("a");
+                  }
+
+                  Function<String, Object> reference() {
+                      return java.nio.file.Path::of;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifyTargetTypeOnlyWhereItsNameIsHidden() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeMethodTargetToStatic("java.nio.file.Paths get(..)", "java.nio.file.Path", null, null),
+            new ChangeMethodName("java.nio.file.Path get(..)", "of", null, null)
+          ),
+          java(
+            """
+              import java.nio.file.*;
+
+              class Test {
+                  <Path> Object typeParameter() {
+                      return Paths.get("a");
+                  }
+
+                  Object variable() {
+                      String Path = "a";
+                      return Paths.get(Path);
+                  }
+
+                  Object visible() {
+                      return Paths.get("a");
+                  }
+              }
+              """,
+            """
+              import java.nio.file.Path;
+
+              class Test {
+                  <Path> Object typeParameter() {
+                      return java.nio.file.Path.of("a");
+                  }
+
+                  Object variable() {
+                      String Path = "a";
+                      return java.nio.file.Path.of(Path);
+                  }
+
+                  Object visible() {
+                      return Path.of("a");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void qualifyCallToMethodInheritedByAnonymousClass() {
         rewriteRun(
           spec -> spec.recipe(new ChangeMethodTargetToStatic("a.Logging log(String)", "b.B", null, null)),

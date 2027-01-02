@@ -521,6 +521,10 @@ val gradleResolverWhole = listOf(
     "org/gradle/api/internal/DefaultNamedDomainObject",
     "org/gradle/api/internal/DelegatingDomainObjectSet",
     "org/gradle/internal/snapshot/impl/",
+    // The libraries those packages call, some only to describe a failure
+    "com/google/common/base/",
+    "com/google/common/collect/",
+    "org/apache/commons/lang3/",
     // What only Windows loads, which a recording on another system misses
     "org/apache/tools/ant/util/DeweyDecimal",
     "org/apache/tools/ant/util/JavaEnvUtils",

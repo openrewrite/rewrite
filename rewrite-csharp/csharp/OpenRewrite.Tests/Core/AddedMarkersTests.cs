@@ -167,7 +167,7 @@ public class AddedMarkersTests : RewriteTest
         call.WithMarkers(call.Markers.Add(new Visited(Guid.NewGuid())));
 
     private static MethodInvocation RenameToBar(MethodInvocation call) =>
-        call.WithName(call.Name.WithSimpleName("Bar"));
+        call.RenamedTo("Bar");
 
     /// <summary>A marker of the recipe's own, the kind it might use to remember what it changed.</summary>
     private sealed class Visited(Guid id) : Marker

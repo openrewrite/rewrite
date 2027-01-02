@@ -48,6 +48,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -87,6 +88,27 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
     private final org.openrewrite.gradle.AddDependencyVisitor.@Nullable DependencyModifier dependencyModifier;
 
     private final boolean isKotlinDsl;
+
+    /**
+     * An insert predicate for the build script itself and the {@code dependencies} block directly in it, but not for
+     * blocks nested in another block or in a condition.
+     */
+    public static boolean isTopLevel(Cursor cursor) {
+        for (Cursor c = cursor.getParentTreeCursor(); !c.isRoot(); c = c.getParentTreeCursor()) {
+            Object value = c.getValue();
+            if (value instanceof JavaSourceFile) {
+                return true;
+            }
+            // The Kotlin DSL wraps the statements of a script in a block, and an annotated call in two more elements
+            if (!(value instanceof J.Return) &&
+                !(value instanceof K.ExpressionStatement) &&
+                !(value instanceof K.AnnotatedExpression) &&
+                !(value instanceof J.Block && c.getParentTreeCursor().getValue() instanceof JavaSourceFile)) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     @Override
     public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
@@ -143,7 +165,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             }
 
             Optional<GradleDependency> maybeDependency = new GradleDependency.Matcher()
-                    .configuration(configuration)
+                    .configuration(DependencyDeclarations.configuration(getCursor(), configuration))
                     .groupId(groupId)
                     .artifactId(artifactId)
                     .lower(getCursor())
@@ -422,7 +444,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
         if (isKotlinDsl) {
             return escapeIfNecessary(configuration) + "(" + templatePlatform(templateDependencyNotation(KOTLIN_MAP_SEPARATOR, style)) + ")";
         } else {
-            return escapeIfNecessary(configuration) + " " + templatePlatform(templateDependencyNotation(GROOVY_MAP_SEPARATOR, style));
+            return escapeIfNecessary(configuration) + " " + templatePlatform(withQuotesOf(body, templateDependencyNotation(GROOVY_MAP_SEPARATOR, style)));
         }
     }
 
@@ -441,6 +463,29 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
         } else {
             return "group" + mapSeparator + "\"" + groupId + "\", name" + mapSeparator + "\"" + artifactId + "\"" + (version == null ? "" : ", version" + mapSeparator + "\"" + version + "\"") + (classifier == null ? "" : ", classifier" + mapSeparator + "\"" + classifier + "\"") + (extension == null ? "" : ", ext" + mapSeparator + "\"" + extension + "\"");
         }
+    }
+
+    /**
+     * The Groovy notation in the quotes most strings of the code have. A reference to a version variable needs double quotes.
+     */
+    public static String withQuotesOf(@Nullable J code, String dependencyNotation) {
+        if (code == null || dependencyNotation.contains("$")) {
+            return dependencyNotation;
+        }
+        AtomicInteger singleOverDouble = new AtomicInteger();
+        new JavaIsoVisitor<AtomicInteger>() {
+            @Override
+            public J.Literal visitLiteral(J.Literal literal, AtomicInteger count) {
+                String source = literal.getValueSource();
+                if (source != null && source.startsWith("'")) {
+                    count.incrementAndGet();
+                } else if (source != null && source.startsWith("\"")) {
+                    count.decrementAndGet();
+                }
+                return literal;
+            }
+        }.visit(code, singleOverDouble);
+        return singleOverDouble.get() > 0 ? dependencyNotation.replace('"', '\'') : dependencyNotation;
     }
 
     private String escapeIfNecessary(String configurationName) {
@@ -491,11 +536,11 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
 
     /// A whitespace split into the comments that trail the preceding token on its line, and the rest.
     @Value
-    private static class CommentSplit {
+    public static class CommentSplit {
         Space sameLine;
         Space rest;
 
-        static CommentSplit of(Space space) {
+        public static CommentSplit of(Space space) {
             List<Comment> comments = space.getComments();
             if (comments.isEmpty() || space.getWhitespace().contains("\n")) {
                 return new CommentSplit(Space.EMPTY, space);
@@ -518,7 +563,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
                     Space.build(suffix.substring(lineBreak), comments.subList(last + 1, comments.size())));
         }
 
-        <J2 extends J> J2 prependSameLineTo(J2 tree) {
+        public <J2 extends J> J2 prependSameLineTo(J2 tree) {
             if (sameLine.getComments().isEmpty()) {
                 return tree;
             }

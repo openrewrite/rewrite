@@ -1043,6 +1043,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
+
                   implementation 'org.openrewrite:rewrite-java:7.0.0'
               }
               """
@@ -1087,6 +1088,45 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               }
 
               ext['log4j2.version'] = '2.17.1'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.springframework.boot:spring-boot-starter-log4j2'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void updateBomPropertyInPropertiesFile() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(
+            "org.apache.logging.log4j", "log4j-core", "2.17.1", null, null, null)),
+          properties(
+            """
+              log4j2.version=2.16.0
+              """,
+            """
+              log4j2.version=2.17.1
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
 
               repositories {
                   mavenCentral()
@@ -1158,6 +1198,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
+
                   implementation 'org.springframework.boot:spring-boot-starter:2.5.6'
               }
               """
@@ -1501,6 +1542,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
+
                   implementation("org.openrewrite:rewrite-java:7.0.0")
               }
               """
@@ -2231,5 +2273,267 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
               )
             );
         }
+    }
+
+    @Test
+    void springDependencyManagementLeavesUnrelatedConstraintsAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(
+            "org.reactivestreams", "reactive-streams", "1.0.4", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      // jcache (transitive) - keep with caffeine
+                      implementation("com.github.ben-manes.caffeine:jcache:2.9.3")
+                      // checker-compat-qual (transitive)
+                      implementation("org.checkerframework:checker-compat-qual:2.5.5")
+                  }
+                  implementation 'org.jooq:jooq:3.14.0'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'org.reactivestreams' && details.requested.name == 'reactive-streams') {
+                          details.useVersion('1.0.4')
+                      }
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      // jcache (transitive) - keep with caffeine
+                      implementation("com.github.ben-manes.caffeine:jcache:2.9.3")
+                      // checker-compat-qual (transitive)
+                      implementation("org.checkerframework:checker-compat-qual:2.5.5")
+                  }
+                  implementation 'org.jooq:jooq:3.14.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void springDependencyManagementKeepsCommentsInItsDependenciesBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(
+            "com.github.ben-manes.caffeine", "caffeine", "2.9.3", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext.caffeineVersion = '2.8.8'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      // version controlled via caffeineVersion
+                      // all modules share the same version
+                      dependency "com.github.ben-manes.caffeine:guava:${caffeineVersion}"
+                  }
+              }
+
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:guava'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext.caffeineVersion = '2.8.8'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      // version controlled via caffeineVersion
+                      // all modules share the same version
+                      dependency "com.github.ben-manes.caffeine:guava:${caffeineVersion}"
+                  }
+              }
+
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.github.ben-manes.caffeine' && details.requested.name == 'caffeine') {
+                          details.useVersion('2.9.3')
+                      }
+                  }
+              }
+
+              dependencies {
+                  implementation 'com.github.ben-manes.caffeine:guava'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void ruleLeavesConstraintOfRaisedBomPropertyAlone() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeTransitiveDependencyVersion("org.slf4j", "jul-to-slf4j", "1.7.36", null, null, null),
+            new UpgradeTransitiveDependencyVersion("org.reactivestreams", "reactive-streams", "1.0.4", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['slf4j.version'] = '1.7.30'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.slf4j:slf4j-api:1.7.30')
+                  }
+                  implementation 'io.dropwizard:dropwizard-logging:2.0.28'
+                  implementation 'org.jooq:jooq:3.14.0'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['slf4j.version'] = '1.7.36'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'org.reactivestreams' && details.requested.name == 'reactive-streams') {
+                          details.useVersion('1.0.4')
+                      }
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.slf4j:slf4j-api:1.7.30')
+                  }
+                  implementation 'io.dropwizard:dropwizard-logging:2.0.28'
+                  implementation 'org.jooq:jooq:3.14.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void raisesBomPropertyThatOverridesAnUpgradedPlatform() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("io.dropwizard.metrics", "*", "4.2.40", null),
+            new UpgradeTransitiveDependencyVersion("io.dropwizard.metrics", "*", "4.2.40", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              dependencies {
+                  implementation platform('io.dropwizard.metrics:metrics-bom:4.1.29')
+                  implementation 'io.dropwizard:dropwizard-metrics:2.0.28'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['metrics4.version'] = '4.2.40'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'io.dropwizard:dropwizard-dependencies:2.0.28'
+                  }
+              }
+
+              dependencies {
+                  implementation platform('io.dropwizard.metrics:metrics-bom:4.2.40')
+                  implementation 'io.dropwizard:dropwizard-metrics:2.0.28'
+              }
+              """
+          )
+        );
     }
 }

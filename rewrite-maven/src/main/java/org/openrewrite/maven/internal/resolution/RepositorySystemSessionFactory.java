@@ -23,6 +23,8 @@ import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession.CloseableSession;
 import org.eclipse.aether.RepositorySystemSession.SessionBuilder;
 import org.eclipse.aether.repository.RepositoryPolicy;
+import org.eclipse.aether.impl.VersionRangeResolver;
+import org.eclipse.aether.impl.VersionResolver;
 import org.eclipse.aether.resolution.ResolutionErrorPolicy;
 import org.eclipse.aether.supplier.SessionBuilderSupplier;
 import org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy;
@@ -32,8 +34,9 @@ import org.eclipse.aether.spi.connector.transport.TransporterFactory;
 import org.eclipse.aether.supplier.RepositorySystemSupplier;
 import org.eclipse.aether.transport.file.FileTransporterFactory;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.Closeable;
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -44,8 +47,10 @@ import java.util.Map;
  */
 public class RepositorySystemSessionFactory implements Closeable {
 
+    private final SystemSupplier supplier = new SystemSupplier();
+
     @Getter
-    private final RepositorySystem repositorySystem = new SystemSupplier().get();
+    private final RepositorySystem repositorySystem = supplier.get();
 
     // Selects in-memory locks instead of Maven Resolver's default file locks.
     static final String NAMED_LOCK_FACTORY_KEY = "aether.syncContext.named.factory";
@@ -55,16 +60,16 @@ public class RepositorySystemSessionFactory implements Closeable {
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
 
     /**
-     * Opens a session that uses a private local repository. Its settings match the sessions that Maven 3.9 opens.
+     * Opens a session that never writes files. Its other settings match the sessions that Maven 3.9 opens.
      *
-     * @param localRepositoryScratch a private directory for this run, so resolution never writes to {@code ~/.m2}
-     * @param settings               the session's mirrors, credentials and repository requests
+     * @param settings the session's mirrors, credentials and repository requests
      */
-    public CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings) {
+    public CloseableSession newSession(ResolverSettings settings) {
         SessionBuilder builder = new SessionBuilderSupplier(repositorySystem).get()
                 .setCache(repositoryCache)
                 .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
-                .withLocalRepositoryBaseDirectories(localRepositoryScratch)
+                .setLocalRepositoryManager(new NoLocalRepository())
+                .setConfigProperty(RepositoryFiles.SESSION_KEY, supplier.repositoryFiles())
                 .setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_IGNORE)
                 // Use each repository's own update policy.
                 .setUpdatePolicy(null)
@@ -75,8 +80,7 @@ public class RepositorySystemSessionFactory implements Closeable {
                 .setIgnoreArtifactDescriptorRepositories(false)
                 // Tolerate missing or invalid dependency poms, as mvn dependency:tree does.
                 .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
-                // Use in-memory locks. No other process shares this local repository, and file locks keep files open
-                // until a large project runs out of file handles.
+                // Use in-memory locks. The default is a file per artifact.
                 .setConfigProperty(NAMED_LOCK_FACTORY_KEY, NAMED_LOCK_FACTORY_LOCAL)
                 // Mirror and authenticate repositories that poms declare, the same way as the request repositories.
                 .setMirrorSelector(settings.mirrorSelector())
@@ -96,12 +100,40 @@ public class RepositorySystemSessionFactory implements Closeable {
     }
 
     /**
-     * Maven Resolver's standard {@link RepositorySystemSupplier} with two changes.
+     * Maven Resolver's standard {@link RepositorySystemSupplier} with three changes. Poms and metadata are read into
+     * memory with {@link RepositoryFiles}, so versions are resolved by {@link MetadataVersionResolver}.
      * {@link HttpSenderTransporter.Factory} is the only HTTP transport. Repository filters are off, because they
      * download extra files that Maven 3.9 does not. {@link DependencyGraphCollector.SystemSupplier} extends this class,
      * so it gets the same changes.
      */
     static class SystemSupplier extends RepositorySystemSupplier {
+
+        private @Nullable RepositoryFiles repositoryFiles;
+        private @Nullable MetadataVersionResolver metadataVersionResolver;
+
+        RepositoryFiles repositoryFiles() {
+            if (repositoryFiles == null) {
+                repositoryFiles = new RepositoryFiles(getTransporterProvider(), getRepositoryLayoutProvider());
+            }
+            return repositoryFiles;
+        }
+
+        private MetadataVersionResolver metadataVersionResolver() {
+            if (metadataVersionResolver == null) {
+                metadataVersionResolver = new MetadataVersionResolver(new RepositoryMetadataReader(repositoryFiles()));
+            }
+            return metadataVersionResolver;
+        }
+
+        @Override
+        protected VersionResolver createVersionResolver() {
+            return metadataVersionResolver();
+        }
+
+        @Override
+        protected VersionRangeResolver createVersionRangeResolver() {
+            return metadataVersionResolver();
+        }
 
         @Override
         protected Map<String, TransporterFactory> createTransporterFactories() {

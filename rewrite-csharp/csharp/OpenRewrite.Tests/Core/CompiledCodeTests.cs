@@ -112,7 +112,7 @@ public class CompiledCodeTests : RewriteTest
             public override J VisitMethodInvocation(MethodInvocation method, ExecutionContext ctx)
             {
                 var call = (MethodInvocation)base.VisitMethodInvocation(method, ctx);
-                return call.Name.SimpleName == from ? call.WithName(call.Name.WithSimpleName(to)) : call;
+                return call.Name.SimpleName == from ? call.RenamedTo(to) : call;
             }
         }
     }

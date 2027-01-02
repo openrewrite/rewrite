@@ -86,9 +86,11 @@ public class AttributeMatcher
     /// <summary>
     /// Check if an <see cref="AnnotatedStatement"/> has any attribute matching this pattern.
     /// </summary>
-    public bool Matches(AnnotatedStatement annotated)
+    public bool Matches(AnnotatedStatement annotated) => Matches(annotated.AttributeLists);
+
+    private bool Matches(IList<AttributeList> attributeLists)
     {
-        foreach (var attrList in annotated.AttributeLists)
+        foreach (var attrList in attributeLists)
         {
             foreach (var attr in attrList.Attributes)
             {
@@ -101,13 +103,46 @@ public class AttributeMatcher
     }
 
     /// <summary>
-    /// Check if the nearest enclosing <see cref="AnnotatedStatement"/> has a matching attribute.
+    /// Check if the declaration at the cursor, or else the nearest one around it, has a matching attribute.
+    /// The attributes of a type are not those of its members.
     /// </summary>
     public bool Matches(Cursor cursor)
     {
-        var annotated = cursor.FirstEnclosing<AnnotatedStatement>();
-        return annotated != null && Matches(annotated);
+        for (var c = cursor; c != null; c = c.Parent)
+        {
+            if (c.Value is AnnotatedStatement annotated)
+                return Matches(annotated);
+            if (OwnAttributes(c.Value) is { } own && Matches(own))
+                return true;
+            if (IsDeclaration(c) && c.ParentTree.Value is not AnnotatedStatement)
+                return false;
+        }
+        return false;
     }
+
+    /// <summary>The attributes of a declaration that holds them itself, not in an <see cref="AnnotatedStatement"/>.</summary>
+    private static IList<AttributeList>? OwnAttributes(object? value) => value switch
+    {
+        DelegateDeclaration type => type.Attributes,
+        EnumDeclaration type => type.AttributeLists,
+        EnumMemberDeclaration member => member.AttributeLists,
+        PropertyDeclaration property => property.AttributeLists,
+        AccessorDeclaration accessor => accessor.AttributeLists,
+        EventDeclaration @event => @event.AttributeLists,
+        OperatorDeclaration @operator => @operator.AttributeLists,
+        _ => null
+    };
+
+    /// <summary>Whether the cursor is at a declaration that can have attributes, which a local variable can't.</summary>
+    private static bool IsDeclaration(Cursor cursor) => cursor.Value switch
+    {
+        ClassDeclaration or EnumDeclaration or EnumMemberDeclaration or DelegateDeclaration or MethodDeclaration
+            or PropertyDeclaration or IndexerDeclaration or EventDeclaration or OperatorDeclaration or ConversionOperatorDeclaration => true,
+        VariableDeclarations => cursor.ParentTree is var parent &&
+                                (parent.Value is MethodDeclaration or DelegateDeclaration or StatementExpression ||
+                                 parent.Value is Block && parent.ParentTree.Value is ClassDeclaration),
+        _ => false
+    };
 
     /// <summary>
     /// Strip the conventional <c>Attribute</c> suffix from a C# attribute name, keeping the arity

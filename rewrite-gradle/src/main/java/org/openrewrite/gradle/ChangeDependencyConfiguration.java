@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -276,10 +277,21 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
             }
 
             private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
-                if (newConfiguration.equals(m.getSimpleName())) {
-                    return m;
+                String name = m.getSimpleName();
+                String changed = newConfiguration;
+                String declared = DependencyDeclarations.configuration(getCursor(), name);
+                if (!declared.equals(name)) {
+                    // A JVM test suite's own `dependencies` block leaves out the name of the suite
+                    int suite = declared.length() - name.length();
+                    String withinSuite = newConfiguration.length() <= suite ? "" :
+                            Character.toLowerCase(newConfiguration.charAt(suite)) + newConfiguration.substring(suite + 1);
+                    if (newConfiguration.equals(DependencyDeclarations.configuration(getCursor(), withinSuite))) {
+                        changed = withinSuite;
+                    } else if (!StringUtils.isBlank(configuration)) {
+                        return m;
+                    }
                 }
-                return m.withName(m.getName().withSimpleName(newConfiguration));
+                return changed.equals(name) ? m : m.withName(m.getName().withSimpleName(changed));
             }
 
             private boolean isKotlinDependencyDsl(J.MethodInvocation method) {
@@ -331,7 +343,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                     return false;
                 }
 
-                return StringUtils.isBlank(configuration) || configuration.equals(m.getSimpleName());
+                return StringUtils.isBlank(configuration) || configuration.equals(DependencyDeclarations.configuration(getCursor(), m.getSimpleName()));
             }
         };
     }

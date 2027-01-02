@@ -20,7 +20,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -61,7 +60,7 @@ class DependencyGraphCollectorTest {
 
     // (a) Multi-level transitive graph: winner/loser retained with NODE_DATA_WINNER, depth + declaring parent intact.
     @Test
-    void winnerLoserAndDepthAreIntact(@TempDir Path tmp) throws Exception {
+    void winnerLoserAndDepthAreIntact() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("c", "1.0"))))
                     .pom(G, "b", "1", project("b", "jar", deps(dep("c", "2.0"))))
@@ -69,7 +68,7 @@ class DependencyGraphCollectorTest {
                     .pom(G, "c", "2.0", project("c", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("a", "1"), dep("b", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             List<NodeInfo> all = walk(outcome.getRoot());
             List<NodeInfo> cNodes = withArtifactId(all, "c");
@@ -90,14 +89,14 @@ class DependencyGraphCollectorTest {
 
     // (b) Conflict at unequal depth: the nearer (direct) version wins over the deeper transitive.
     @Test
-    void nearerVersionWinsAtUnequalDepth(@TempDir Path tmp) throws Exception {
+    void nearerVersionWinsAtUnequalDepth() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("c", "1.0"))))
                     .pom(G, "c", "1.0", project("c", "jar", ""))
                     .pom(G, "c", "2.0", project("c", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("c", "2.0"), dep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             List<NodeInfo> cNodes = withArtifactId(walk(outcome.getRoot()), "c");
             NodeInfo winner = cNodes.stream().filter(n -> winnerOf(n.node) == null).findFirst().orElseThrow(AssertionError::new);
@@ -111,7 +110,7 @@ class DependencyGraphCollectorTest {
 
     // (c) Exclusions prune matching transitives — exact g:a and the '*' wildcard (Maven's stock semantics, no glob).
     @Test
-    void exclusionsPruneExactAndWildcard(@TempDir Path tmp) throws Exception {
+    void exclusionsPruneExactAndWildcard() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("c", "1.0"))))
                     .pom(G, "b", "1", project("b", "jar", deps(dep("d", "1.0"))))
@@ -124,7 +123,7 @@ class DependencyGraphCollectorTest {
                     depWithExclusions("b", "1", exclusion(G, "*")) +
                     "</dependencies>");
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             List<NodeInfo> all = walk(outcome.getRoot());
             assertFalse(withArtifactId(all, "a").isEmpty());
@@ -136,7 +135,7 @@ class DependencyGraphCollectorTest {
 
     // (d) Optional is kept for a direct dependency and skipped for a transitive one (OptionalDependencySelector.fromDirect).
     @Test
-    void optionalDirectKeptTransitiveSkipped(@TempDir Path tmp) throws Exception {
+    void optionalDirectKeptTransitiveSkipped() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar",
                             deps(optionalDep("x", "1"), dep("y", "1"))))
@@ -144,7 +143,7 @@ class DependencyGraphCollectorTest {
                     .pom(G, "y", "1", project("y", "jar", ""));
             String rootXml = project("root", "jar", deps(optionalDep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             List<NodeInfo> all = walk(outcome.getRoot());
             assertFalse(withArtifactId(all, "a").isEmpty(), "optional direct dependency kept");
@@ -155,7 +154,7 @@ class DependencyGraphCollectorTest {
 
     // (e) Root dependencyManagement applied to a transitive: managed version/scope/exclusion visible as premanaged state.
     @Test
-    void managedVersionScopeExclusionVisibleAsPremanagedState(@TempDir Path tmp) throws Exception {
+    void managedVersionScopeExclusionVisibleAsPremanagedState() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("c", "1.0"))))
                     .pom(G, "c", "1.5", project("c", "jar", deps(dep("extra", "1"))))
@@ -166,7 +165,7 @@ class DependencyGraphCollectorTest {
                     deps(dep("a", "1")) +
                     "<dependencyManagement><dependencies>" + managedC + "</dependencies></dependencyManagement>");
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             DependencyNode c = withArtifactId(walk(outcome.getRoot()), "c").get(0).node;
             assertEquals("1.5", c.getArtifact().getVersion(), "managed version applied");
@@ -182,7 +181,7 @@ class DependencyGraphCollectorTest {
 
     // (f) A pinned transitive snapshot resolves to its dated build with no metadata read.
     @Test
-    void pinnedSnapshotHonoredTransitivelyWithoutMetadata(@TempDir Path tmp) throws Exception {
+    void pinnedSnapshotHonoredTransitivelyWithoutMetadata() throws Exception {
         String dated = "1.0-20260101.120000-1";
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("s", "1.0-SNAPSHOT"))))
@@ -193,7 +192,7 @@ class DependencyGraphCollectorTest {
             MavenExecutionContextView.view(ctx).setPinnedSnapshotVersions(singletonList(
                     new ResolvedGroupArtifactVersion(server.baseUrl(), G, "s", "1.0-SNAPSHOT", dated)));
 
-            CollectedGraph outcome = collect(server, tmp, ctx, emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx, emptyReactor(), rootXml);
 
             assertFalse(withArtifactId(walk(outcome.getRoot()), "s").isEmpty(), "the pinned snapshot was collected");
             assertTrue(outcome.getDirectFailures().isEmpty());
@@ -204,7 +203,7 @@ class DependencyGraphCollectorTest {
 
     // (g) A transitive dependency that is a reactor member is served from the workspace, never the repository.
     @Test
-    void reactorMemberServedFromWorkspaceAsTransitive(@TempDir Path tmp) throws Exception {
+    void reactorMemberServedFromWorkspaceAsTransitive() throws Exception {
         Path rPath = Paths.get("r", "pom.xml");
         String rXml = project("r", "jar", deps(dep("leaf", "1")));
         Map<Path, byte[]> bytesByPath = new HashMap<>();
@@ -218,7 +217,7 @@ class DependencyGraphCollectorTest {
                     .pom(G, "leaf", "1", project("leaf", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), reactor, rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), reactor, rootXml);
 
             List<NodeInfo> all = walk(outcome.getRoot());
             assertFalse(withArtifactId(all, "r").isEmpty(), "reactor member present as a transitive");
@@ -234,13 +233,13 @@ class DependencyGraphCollectorTest {
 
     // (h) A dependency cycle is recorded and tolerated; the collect completes.
     @Test
-    void dependencyCycleRecordedAndTolerated(@TempDir Path tmp) throws Exception {
+    void dependencyCycleRecordedAndTolerated() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("b", "1"))))
                     .pom(G, "b", "1", project("b", "jar", deps(dep("a", "1"))));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertNotNull(outcome.getRoot(), "collect completes despite the cycle");
             assertFalse(outcome.getCycles().isEmpty(), "the a<->b cycle is recorded in CollectResult.getCycles()");
@@ -251,12 +250,12 @@ class DependencyGraphCollectorTest {
     // (i) A jar-typed transitive whose POM 404s fails at any depth (real Maven fails it too);
     // the collect still completes over the partial graph so the resolvable scopes are projected.
     @Test
-    void missingJarTransitiveIsTolerated(@TempDir Path tmp) throws Exception {
+    void missingJarTransitiveIsTolerated() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("gone", "1"))));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertNotNull(outcome.getRoot());
             assertTrue(outcome.getDirectFailures().isEmpty(), () -> "a missing POM is tolerated: " + outcome.getDirectFailures());
@@ -267,7 +266,7 @@ class DependencyGraphCollectorTest {
 
     // AndroidX poms pin their siblings to exact versions, so two paths can ask for c:[2.0] and c:[1.0].
     @Test
-    void conflictingExactVersionRangesFallBackToNearest(@TempDir Path tmp) throws Exception {
+    void conflictingExactVersionRangesFallBackToNearest() throws Exception {
         String metaXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
                 "<metadata><groupId>test</groupId><artifactId>c</artifactId><versioning>" +
                 "<latest>2.0</latest><release>2.0</release><versions><version>1.0</version><version>2.0</version></versions>" +
@@ -281,7 +280,7 @@ class DependencyGraphCollectorTest {
                     .pom(G, "c", "2.0", project("c", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("a", "1"), dep("b", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertTrue(outcome.getDirectFailures().isEmpty(), () -> "the conflict is not a failure: " + outcome.getDirectFailures());
             NodeInfo winner = withArtifactId(walk(outcome.getRoot()), "c").stream()
@@ -293,14 +292,14 @@ class DependencyGraphCollectorTest {
     }
 
     @Test
-    void repositoryThatCanNeverBeRequestedLeavesAMissingPomNotFound(@TempDir Path tmp) throws Exception {
+    void repositoryThatCanNeverBeRequestedLeavesAMissingPomNotFound() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar",
                     "<repositories><repository><id>bucket</id><url>s3://bucket/repo</url></repository></repositories>" +
                     deps(dep("gone", "1"))));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertTrue(outcome.getDirectFailures().isEmpty(), () -> "the s3 repository is skipped: " + outcome.getDirectFailures());
             assertFalse(withArtifactId(walk(outcome.getRoot()), "gone").isEmpty(), "the dependency stays in the graph");
@@ -308,13 +307,13 @@ class DependencyGraphCollectorTest {
     }
 
     @Test
-    void unavailableJarTransitiveFails(@TempDir Path tmp) throws Exception {
+    void unavailableJarTransitiveFails() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("down", "1"))))
                     .unavailable(G, "down", "1");
             String rootXml = project("root", "jar", deps(dep("a", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertNotNull(outcome.getRoot(), "collect completes over the partial graph");
             assertTrue(outcome.getDirectFailures().stream().anyMatch(e -> e.getFailedOn() != null &&
@@ -324,12 +323,12 @@ class DependencyGraphCollectorTest {
     }
 
     @Test
-    void missingDirectIsToleratedAndFlagged(@TempDir Path tmp) throws Exception {
+    void missingDirectIsToleratedAndFlagged() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "present", "1", project("present", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("present", "1"), dep("gone", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertNotNull(outcome.getRoot());
             assertTrue(outcome.getDirectFailures().isEmpty(), () -> "a missing POM is tolerated: " + outcome.getDirectFailures());
@@ -342,13 +341,13 @@ class DependencyGraphCollectorTest {
     }
 
     @Test
-    void unavailableDirectFails(@TempDir Path tmp) throws Exception {
+    void unavailableDirectFails() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "present", "1", project("present", "jar", ""))
                     .unavailable(G, "down", "1");
             String rootXml = project("root", "jar", deps(dep("present", "1"), dep("down", "1")));
 
-            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            CollectedGraph outcome = collect(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertNotNull(outcome.getRoot());
             assertEquals(1, outcome.getDirectFailures().size(), () -> "the unavailable direct dependency fails");
@@ -361,11 +360,11 @@ class DependencyGraphCollectorTest {
     // collect waited forever.
     @Test
     @Timeout(60)
-    void errorOnAWorkerThreadFailsTheCollect(@TempDir Path tmp) throws Exception {
+    void errorOnAWorkerThreadFailsTheCollect() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
-            Model model = buildRootModel(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+            Model model = buildRootModel(server, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
             HttpUrlConnectionSender sender = sender();
@@ -379,7 +378,7 @@ class DependencyGraphCollectorTest {
             CollectedGraph outcome;
             try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
                 outcome = collector.collect(model, requested(rootXml), repos(server), settings(),
-                        TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("collect"), ctx);
+                        TestResolverSettings.of(ctx), emptyReactor(), ctx);
             }
 
             assertEquals(1, outcome.getDirectFailures().size(),
@@ -389,22 +388,22 @@ class DependencyGraphCollectorTest {
 
     // (j) A warm re-collect on the same session cache performs zero network requests.
     @Test
-    void warmReCollectPerformsNoNetwork(@TempDir Path tmp) throws Exception {
+    void warmReCollectPerformsNoNetwork() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              DependencyGraphCollector collector = new DependencyGraphCollector()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("c", "1.0"))))
                     .pom(G, "c", "1.0", project("c", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
             ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
-            Model model = buildRootModel(server, tmp, ctx, emptyReactor(), rootXml);
+            Model model = buildRootModel(server, ctx, emptyReactor(), rootXml);
 
             collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), ctx);
             int afterCold = server.requestCount();
             assertTrue(afterCold > 0);
 
             CollectedGraph warm = collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), ctx);
             assertFalse(withArtifactId(walk(warm.getRoot()), "c").isEmpty());
             assertEquals(afterCold, server.requestCount(), () -> "warm re-collect hit the network: " + server.requests);
         }
@@ -412,40 +411,40 @@ class DependencyGraphCollectorTest {
 
     // Perf sanity (5): the warm re-collect rebuilds no effective models — the descriptor pool serves the second pass.
     @Test
-    void warmReCollectRebuildsNoModels(@TempDir Path tmp) throws Exception {
+    void warmReCollectRebuildsNoModels() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              DependencyGraphCollector collector = new DependencyGraphCollector()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("c", "1.0"))))
                     .pom(G, "c", "1.0", project("c", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
             ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
-            Model model = buildRootModel(server, tmp, ctx, emptyReactor(), rootXml);
+            Model model = buildRootModel(server, ctx, emptyReactor(), rootXml);
 
             CollectedGraph cold = collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), ctx);
             assertTrue(cold.getDescriptorReads() > 0, "the cold collect builds descriptors");
 
             CollectedGraph warm = collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), ctx);
             assertEquals(0, warm.getDescriptorReads(), "the warm collect rebuilds no models (served from the DataPool)");
         }
     }
 
     // ---- harness ----
 
-    private CollectedGraph collect(MockMavenServer server, Path tmp, ExecutionContext ctx,
+    private CollectedGraph collect(MockMavenServer server, ExecutionContext ctx,
                                    ReactorWorkspace reactor, String rootXml) throws Exception {
-        Model model = buildRootModel(server, tmp, ctx, reactor, rootXml);
+        Model model = buildRootModel(server, ctx, reactor, rootXml);
         try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
             return collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), reactor, tmp.resolve("collect"), ctx);
+                    TestResolverSettings.of(ctx), reactor, ctx);
         }
     }
 
-    private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, ReactorWorkspace reactor,
+    private Model buildRootModel(MockMavenServer server, ExecutionContext ctx, ReactorWorkspace reactor,
                                  String rootXml) throws Exception {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
+             CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),

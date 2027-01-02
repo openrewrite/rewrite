@@ -971,7 +971,7 @@ public class JavaScriptValidator<P> extends JavaScriptIsoVisitor<P> {
 
     @Override
     public J.Yield visitYield(J.Yield yield, P p) {
-        visitAndValidateNonNull(yield.getValue(), Expression.class, p);
+        visitAndValidate(yield.getValue(), Expression.class, p);
         return yield;
     }
 
