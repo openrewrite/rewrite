@@ -80,7 +80,8 @@ public class NoStaticImport extends Recipe {
                         return m;
                     }
                     RemoveImport<ExecutionContext> op = new RemoveImport<>(receiverType.getFullyQualifiedName() + "." + method.getSimpleName(), true);
-                    if (!getAfterVisit().contains(op) && !importsUsedFieldOrType(receiverType, method.getSimpleName())) {
+                    if (!getAfterVisit().contains(op) && !importsUsedFieldOrType(receiverType, method.getSimpleName()) &&
+                            !isCalledOutsideClass(method.getSimpleName())) {
                         doAfterVisit(op);
                     }
 
@@ -131,6 +132,26 @@ public class NoStaticImport extends Recipe {
                         className.substring(className.lastIndexOf('.') + 1), raw, null);
                 return outer == null ? name : new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
                         nameWithOuterTypes(outer), JLeftPadded.build(name), raw);
+            }
+
+            /**
+             * A call outside a class, such as in a Groovy script, keeps its name and so still needs the import.
+             */
+            private boolean isCalledOutsideClass(String name) {
+                return new JavaIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, AtomicBoolean found) {
+                        return classDecl;
+                    }
+
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean found) {
+                        if (method.getSelect() == null && name.equals(method.getSimpleName())) {
+                            found.set(true);
+                        }
+                        return super.visitMethodInvocation(method, found);
+                    }
+                }.reduce(getCursor().firstEnclosingOrThrow(JavaSourceFile.class), new AtomicBoolean()).get();
             }
 
             /**

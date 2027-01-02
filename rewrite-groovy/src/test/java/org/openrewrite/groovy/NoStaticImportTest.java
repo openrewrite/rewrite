@@ -36,4 +36,33 @@ class NoStaticImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepImportThatACallOutsideAClassNeeds() {
+        rewriteRun(
+          spec -> spec.recipe(new NoStaticImport("java.util.Collections emptyList()")),
+          groovy(
+            """
+              import static java.util.Collections.emptyList
+
+              class A {
+                  def a() { emptyList() }
+              }
+
+              def b = emptyList()
+              """,
+            """
+              import java.util.Collections
+
+              import static java.util.Collections.emptyList
+
+              class A {
+                  def a() { Collections.emptyList() }
+              }
+
+              def b = emptyList()
+              """
+          )
+        );
+    }
 }
