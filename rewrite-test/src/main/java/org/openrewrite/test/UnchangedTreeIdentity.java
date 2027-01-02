@@ -20,7 +20,11 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
+import org.openrewrite.marker.Markup;
+import org.openrewrite.marker.SearchResult;
 import org.openrewrite.marker.RecipesThatMadeChanges;
+import org.openrewrite.quark.Quark;
+import org.openrewrite.remote.Remote;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -130,8 +134,26 @@ final class UnchangedTreeIdentity {
         }
     }
 
+    /**
+     * Whether an edit changed more than markers that print nothing. A marker that prints, such as a search result or
+     * a Kotlin semicolon, counts.
+     */
+    static boolean changesBeyondSilentMarkers(@Nullable SourceFile before, @Nullable SourceFile after) {
+        try {
+            if (new Walk(true).compare(before, after, new Cursor(null, Cursor.ROOT_VALUE), "", 0) == Status.CHANGED) {
+                return true;
+            }
+            // Only markers differ. A quark prints nothing of its own and a remote file prints by downloading, so for
+            // those the walk's comparison of reported markers decides.
+            return before != null && after != null && !(before instanceof Quark) && !(before instanceof Remote) &&
+                   !before.printAll().equals(after.printAll());
+        } catch (RuntimeException | StackOverflowError e) {
+            return true;
+        }
+    }
+
     private void compare(SourceFile before, SourceFile after, Recipe recipe, int cycle) {
-        Walk walk = new Walk();
+        Walk walk = new Walk(false);
         try {
             if (walk.compare(before, after, new Cursor(null, Cursor.ROOT_VALUE), "", 0) == Status.REBUILT) {
                 findings.add(new Finding(recipe.getName(), after.getSourcePath(), cycle, walk.causes, walk.causeCount));
@@ -149,6 +171,11 @@ final class UnchangedTreeIdentity {
         final Set<Object> inProgress = Collections.newSetFromMap(new IdentityHashMap<>());
         int causeCount;
         int budget = MAX_COMPARISONS;
+        final boolean ignoreMarkers;
+
+        Walk(boolean ignoreMarkers) {
+            this.ignoreMarkers = ignoreMarkers;
+        }
 
         /**
          * @param owner A cursor on the nearest tree that holds the values.
@@ -315,6 +342,9 @@ final class UnchangedTreeIdentity {
          * anything about the tree.
          */
         private Status markers(Markers before, Markers after, Cursor owner, String path, int depth) {
+            if (ignoreMarkers) {
+                return reported(before).equals(reported(after)) ? Status.REBUILT : Status.CHANGED;
+            }
             List<Marker> b = withoutRecipesThatMadeChanges(before.getMarkers());
             List<Marker> a = withoutRecipesThatMadeChanges(after.getMarkers());
             if (b.size() != a.size()) {
@@ -333,6 +363,16 @@ final class UnchangedTreeIdentity {
             }
             return Status.REBUILT;
         }
+    }
+
+    private static List<Marker> reported(Markers markers) {
+        List<Marker> reported = new ArrayList<>();
+        for (Marker marker : markers.getMarkers()) {
+            if (marker instanceof SearchResult || marker instanceof Markup) {
+                reported.add(marker);
+            }
+        }
+        return reported;
     }
 
     private static List<Marker> withoutRecipesThatMadeChanges(List<Marker> markers) {
