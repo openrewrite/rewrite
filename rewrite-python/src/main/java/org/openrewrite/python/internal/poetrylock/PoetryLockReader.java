@@ -47,14 +47,16 @@ public final class PoetryLockReader {
         String[] lines = content.split("\n", -1);
         int[] pos = {0};
 
-        // Poetry before 2.0 writes lock-version 2.0 (1.1 before 1.3, without the header comment), whose packages
-        // carry no groups; say so before any of those differences reads as a malformed lock
+        // Poetry before 1.3 writes lock-version 1.1, which keeps the files in [metadata] and has no header comment;
+        // say so before any of those differences reads as a malformed lock
+        boolean poetry1 = false;
         for (int i = lines.length - 1; i >= 0; i--) {
             if ("[metadata]".equals(lines[i].trim())) {
                 Object lockVersion = MachineTomlReader.readKeyValues(lines, new int[]{i + 1}).get("lock-version");
-                if (lockVersion != null && !"2.1".equals(lockVersion)) {
+                poetry1 = "2.0".equals(lockVersion);
+                if (lockVersion != null && !poetry1 && !"2.1".equals(lockVersion)) {
                     throw new PoetryLockFormatException("Unsupported poetry.lock lock-version: " + lockVersion +
-                            "; the native engine reads only lock-version 2.1, which Poetry writes from release 2.0 on");
+                            "; the native engine reads lock-versions 2.0 and 2.1, which Poetry writes from release 1.3 on");
                 }
                 break;
             }
@@ -77,7 +79,7 @@ public final class PoetryLockReader {
             }
             if ("[[package]]".equals(headerLine)) {
                 if (current != null) {
-                    packages.add(toPackage(current));
+                    packages.add(toPackage(current, poetry1));
                 }
                 current = new RawPackage();
                 current.body = MachineTomlReader.readKeyValues(lines, pos);
@@ -96,7 +98,7 @@ public final class PoetryLockReader {
             }
         }
         if (current != null) {
-            packages.add(toPackage(current));
+            packages.add(toPackage(current, poetry1));
         }
         if (metadata == null) {
             throw new PoetryLockFormatException("poetry.lock is missing the [metadata] table");
@@ -128,14 +130,15 @@ public final class PoetryLockReader {
     }
 
     @SuppressWarnings("unchecked")
-    private static PoetryLockPackage toPackage(RawPackage raw) {
+    private static PoetryLockPackage toPackage(RawPackage raw, boolean poetry1) {
         Map<String, Object> b = raw.body;
         String name = requireString(b, "name", "[[package]]");
         String version = requireString(b, "version", name);
         String description = requireString(b, "description", name);
         boolean optional = requireBool(b, "optional", name);
         String pythonVersions = requireString(b, "python-versions", name);
-        List<String> groups = requireStringList(b, "groups", name);
+        List<String> groups = poetry1 ? null : requireStringList(b, "groups", name);
+        String category = poetry1 ? optString(b, "category") : null;
 
         String marker = null;
         Map<String, String> groupMarkers = null;
@@ -164,7 +167,11 @@ public final class PoetryLockReader {
         }
 
         for (String key : b.keySet()) {
+            if (poetry1 ? "groups".equals(key) || "markers".equals(key) : "category".equals(key)) {
+                throw new PoetryLockFormatException("Unrecognized package key '" + key + "' in " + name);
+            }
             switch (key) {
+                case "category":
                 case "name":
                 case "version":
                 case "description":
@@ -185,7 +192,7 @@ public final class PoetryLockReader {
         Map<String, List<String>> extras = raw.extras == null ? null : toStringListMap(raw.extras);
         PoetryLockSource source = raw.source == null ? null : toSource(raw.source, name);
 
-        return new PoetryLockPackage(name, version, description, optional, pythonVersions, groups,
+        return new PoetryLockPackage(name, version, description, category, optional, pythonVersions, groups,
                 marker, groupMarkers, files, develop, dependencies, extras, source);
     }
 

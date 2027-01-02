@@ -16,14 +16,13 @@
 package org.openrewrite.python.internal.uvlock;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.index.UvIndex;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifier;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
 import org.openrewrite.python.internal.pep508.Marker;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
-import org.openrewrite.toml.tree.Toml;
-import org.openrewrite.toml.tree.TomlValue;
 
 import java.util.Arrays;
 import java.util.ArrayList;
@@ -37,7 +36,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
-import static java.util.Collections.emptyList;
 import static java.util.Collections.sort;
 
 /**
@@ -47,13 +45,13 @@ import static java.util.Collections.sort;
  */
 final class UvLockMetadataBuilder {
 
-    private final Toml.Document pyproject;
+    private final UvProjection pyproject;
     private final UvLockMetadata oldMetadata;
     private final List<UvIndex> indexes;
     private final Map<String, List<String>> indexPins;
     private final Set<String> nonRegistrySources;
 
-    UvLockMetadataBuilder(Toml.Document pyproject, UvLockMetadata oldMetadata, List<UvIndex> indexes,
+    UvLockMetadataBuilder(UvProjection pyproject, UvLockMetadata oldMetadata, List<UvIndex> indexes,
                           Map<String, List<String>> indexPins, Set<String> nonRegistrySources) {
         this.pyproject = pyproject;
         this.oldMetadata = oldMetadata;
@@ -80,76 +78,28 @@ final class UvLockMetadataBuilder {
         }
     }
 
-    UvLockMetadata build(Toml.Table project) {
-        return buildMetadata(readDeclarations(project), readProvidesExtras());
+    UvLockMetadata build(UvProjection.Project project) {
+        return buildMetadata(readDeclarations(project), readProvidesExtras(project));
     }
 
-    /**
-     * Package names whose {@code [tool.uv.sources]} entry pins something other than a
-     * named index (git/path/workspace/editable).
-     */
-    static Set<String> readNonRegistrySources(Toml.Document pyproject) {
-        Set<String> nonRegistry = new HashSet<>();
-        Toml.Table sources = UvLockToml.findTable(pyproject, "tool.uv.sources");
-        for (Toml sourceValue : sources != null ? sources.getValues() : Collections.<Toml>emptyList()) {
-            if (sourceValue instanceof Toml.KeyValue) {
-                Toml.KeyValue kv = (Toml.KeyValue) sourceValue;
-                String pkg = UvLockToml.keyName(kv);
-                if (pkg != null && !UvLockToml.hasIndexKey(kv.getValue())) {
-                    nonRegistry.add(Pep508Requirement.canonicalize(pkg));
-                }
-            }
-        }
-        for (TomlValue value : pyproject.getValues()) {
-            if (!(value instanceof Toml.Table)) {
-                continue;
-            }
-            Toml.Table table = (Toml.Table) value;
-            String name = UvLockToml.tableName(table);
-            if (name != null && name.startsWith("tool.uv.sources.")) {
-                String pkg = name.substring("tool.uv.sources.".length());
-                if (UvLockToml.literalString(table, "index") == null) {
-                    nonRegistry.add(Pep508Requirement.canonicalize(UvLockToml.unquote(pkg)));
-                }
-            }
-        }
-        return nonRegistry;
-    }
-
-    private List<Declared> readDeclarations(Toml.Table project) {
+    private List<Declared> readDeclarations(UvProjection.Project project) {
         List<Declared> declared = new ArrayList<>();
-        for (String spec : UvLockToml.stringArray(project, "dependencies")) {
+        for (String spec : project.getDependencies()) {
             declared.add(toDeclared(spec, null, null));
         }
-        Toml.Table optional = UvLockToml.findTable(pyproject, "project.optional-dependencies");
-        if (optional != null) {
-            for (Toml value : optional.getValues()) {
-                if (!(value instanceof Toml.KeyValue)) {
-                    continue;
-                }
-                Toml.KeyValue kv = (Toml.KeyValue) value;
-                String extra = UvLockToml.keyName(kv);
-                if (extra == null || !(kv.getValue() instanceof Toml.Array)) {
-                    throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
-                            "Unreadable [project.optional-dependencies] entry");
-                }
-                for (String spec : UvLockToml.stringArrayValues((Toml.Array) kv.getValue(), "optional-dependencies")) {
-                    declared.add(toDeclared(spec, Pep508Requirement.canonicalize(extra), null));
-                }
+        for (Map.Entry<String, List<String>> extra : project.getOptionalDependencies().entrySet()) {
+            for (String spec : extra.getValue()) {
+                declared.add(toDeclared(spec, Pep508Requirement.canonicalize(extra.getKey()), null));
             }
         }
-        Toml.Table groups = UvLockToml.findTable(pyproject, "dependency-groups");
-        if (groups != null) {
-            for (Map.Entry<String, List<String>> group : UvLockToml.dependencyGroups(groups).entrySet()) {
-                for (String spec : group.getValue()) {
-                    declared.add(toDeclared(spec, null, group.getKey()));
-                }
+        for (Map.Entry<String, List<String>> group : pyproject.getDependencyGroups().entrySet()) {
+            for (String spec : group.getValue()) {
+                declared.add(toDeclared(spec, null, group.getKey()));
             }
         }
         // uv locks the legacy [tool.uv] dev-dependencies list as the dev group
-        Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-        if (uv != null) {
-            for (String spec : UvLockToml.stringArray(uv, "dev-dependencies")) {
+        if (pyproject.getUv() != null && pyproject.getUv().getDevDependencies() != null) {
+            for (String spec : pyproject.getUv().getDevDependencies()) {
                 declared.add(toDeclared(spec, null, "dev"));
             }
         }
@@ -159,11 +109,11 @@ final class UvLockMetadataBuilder {
     private Declared toDeclared(String spec, @Nullable String extraGroup, @Nullable String devGroup) {
         Pep508Requirement requirement = Pep508Requirement.parse(spec);
         if (requirement == null) {
-            throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+            throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                     "Unparseable dependency declaration: " + spec);
         }
         if (requirement.getUrl() != null && !requirement.getUrl().startsWith("git+")) {
-            throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, requirement.getCanonicalName(),
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, requirement.getCanonicalName(),
                     "Direct URL dependencies are not supported by the native engine: " + spec);
         }
         int semi = spec.indexOf(';');
@@ -172,21 +122,15 @@ final class UvLockMetadataBuilder {
         return new Declared(requirement, rawMarker, extraGroup, devGroup);
     }
 
-    private List<String> readProvidesExtras() {
-        Toml.Table optional = UvLockToml.findTable(pyproject, "project.optional-dependencies");
-        if (optional == null) {
-            return emptyList();
-        }
+    private List<String> readProvidesExtras(UvProjection.Project project) {
         List<String> extras = new ArrayList<>();
-        for (Toml value : optional.getValues()) {
-            if (value instanceof Toml.KeyValue) {
-                String extra = UvLockToml.keyName((Toml.KeyValue) value);
-                if (extra != null) {
-                    extras.add(Pep508Requirement.canonicalize(extra));
-                }
-            }
+        for (String extra : project.getOptionalDependencies().keySet()) {
+            extras.add(Pep508Requirement.canonicalize(extra));
         }
-        return extras;
+        List<String> recorded = oldMetadata.getProvidesExtras();
+        // uv reads a project with a dynamic version from its build backend, which has an order of its own
+        return project.getVersion() == null && recorded != null && recorded.size() == extras.size() &&
+               recorded.containsAll(extras) ? recorded : extras;
     }
 
     private UvLockMetadata buildMetadata(List<Declared> declared, List<String> providesExtras) {
@@ -197,25 +141,19 @@ final class UvLockMetadataBuilder {
             if (decl.devGroup != null) {
                 List<UvLockRequirement> group = requiresDev.computeIfAbsent(decl.devGroup,
                         k -> new ArrayList<>());
-                group.add(requirement);
-            } else {
+                // uv records a requirement declared twice once
+                if (!group.contains(requirement)) {
+                    group.add(requirement);
+                }
+            } else if (!requiresDist.contains(requirement)) {
                 requiresDist.add(requirement);
             }
         }
         // Declared dev groups record into requires-dev even when empty
-        Toml.Table groups = UvLockToml.findTable(pyproject, "dependency-groups");
-        if (groups != null) {
-            for (Toml value : groups.getValues()) {
-                if (value instanceof Toml.KeyValue) {
-                    String group = UvLockToml.keyName((Toml.KeyValue) value);
-                    if (group != null) {
-                        requiresDev.computeIfAbsent(Pep508Requirement.canonicalize(group), k -> new ArrayList<>());
-                    }
-                }
-            }
+        for (String group : pyproject.getDependencyGroups().keySet()) {
+            requiresDev.computeIfAbsent(group, k -> new ArrayList<>());
         }
-        Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-        if (uv != null && UvLockToml.hasKey(uv, "dev-dependencies")) {
+        if (pyproject.getUv() != null && pyproject.getUv().getDevDependencies() != null) {
             requiresDev.computeIfAbsent("dev", k -> new ArrayList<>());
         }
         requiresDist.sort(Comparator.comparing(UvLockRequirement::getName));
@@ -288,7 +226,7 @@ final class UvLockMetadataBuilder {
                 return withDeclaredExtrasAndMarker(old, extras, decl);
             }
             if (git == null) {
-                throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
                         "Recording the git dependency " + url + " is not supported by the native engine");
             }
             return new UvLockRequirement(decl.canonicalName, extras, null, resolveMetadataMarker(decl), null, null,
@@ -297,7 +235,7 @@ final class UvLockMetadataBuilder {
         if (nonRegistrySources.contains(decl.canonicalName)) {
             UvLockRequirement old = findOldRequirement(decl);
             if (old == null) {
-                throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, decl.canonicalName,
                         "Adding a git/path/editable dependency is not supported by the native engine");
             }
             return withDeclaredExtrasAndMarker(old, extras, decl);
@@ -308,7 +246,7 @@ final class UvLockMetadataBuilder {
             if (old != null) {
                 return old;
             }
-            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, decl.canonicalName,
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, decl.canonicalName,
                     "Marker-gated multi-index pins are not supported by the native engine");
         }
         String specifier = normalizeSpecifier(decl);
@@ -345,7 +283,7 @@ final class UvLockMetadataBuilder {
         try {
             return UvLockNormalization.normalizeRequiresDistSpecifier(joined.toString());
         } catch (IllegalArgumentException e) {
-            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, requirement.getCanonicalName(),
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, requirement.getCanonicalName(),
                     "Cannot normalize version specifier " + joined + ": " + e.getMessage());
         }
     }
@@ -356,7 +294,7 @@ final class UvLockMetadataBuilder {
                 return index.getIndex().getUrl();
             }
         }
-        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                 "Index " + indexName + " pinned via [tool.uv.sources] is not declared in configuration");
     }
 
@@ -378,7 +316,7 @@ final class UvLockMetadataBuilder {
         if (old != null && old.getMarker() != null && markersLooselyEqual(decl, old.getMarker())) {
             return old.getMarker();
         }
-        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, decl.canonicalName,
+        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, decl.canonicalName,
                 "Cannot reproduce uv's recorded form of marker \"" + decl.rawMarker + "\"; " +
                         "marker normalization outside the verified subset requires resolution");
     }

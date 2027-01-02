@@ -123,15 +123,16 @@ public class SdistMetadataReader {
         return requires == null ? new ArrayList<>() : parseRequiresTxt(new String(requires, StandardCharsets.UTF_8));
     }
 
-    // an egg-info directory directly under the sdist's top-level directory belongs to the sdist itself
+    // an egg-info directory directly under the sdist's top-level directory, or its src, belongs to the sdist itself
     private static void collectEggInfo(String name, boolean directory, @Nullable InputStream data,
                                        Map<String, byte[]> entries) throws IOException {
         String[] parts = (name.startsWith("./") ? name.substring(2) : name).split("/");
-        if (parts.length < 2 || !parts[1].endsWith(".egg-info")) {
+        int dir = parts.length > 2 && "src".equals(parts[1]) ? 2 : 1;
+        if (parts.length <= dir || !parts[dir].endsWith(".egg-info")) {
             return;
         }
         entries.put("egg-info", new byte[0]);
-        if (!directory && parts.length == 3 && "requires.txt".equals(parts[2]) && data != null) {
+        if (!directory && parts.length == dir + 2 && "requires.txt".equals(parts[dir + 1]) && data != null) {
             entries.put("requires.txt", StreamUtils.readAllBytes(data));
         }
     }

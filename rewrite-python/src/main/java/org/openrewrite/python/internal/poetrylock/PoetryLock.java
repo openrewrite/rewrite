@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Typed document model of a poetry.lock file (lock-version 2.1). Values are stored as read
+ * Typed document model of a poetry.lock file (lock-version 2.1, or 2.0 from Poetry 1.4 to 1.8). Values are stored as read
  * (poetry has already normalized them); {@link PoetryLockWriter} re-emits without reformatting.
  */
 @Value
@@ -44,6 +44,13 @@ public class PoetryLock {
     String lockVersion;
     @Nullable String pythonVersions;
     String contentHash;
+
+    /**
+     * Whether Poetry before 2.0 wrote it, which records no groups or markers of a package.
+     */
+    boolean isFromPoetry1() {
+        return "2.0".equals(lockVersion);
+    }
 
     public @Nullable PoetryLockPackage getPackage(String name) {
         for (PoetryLockPackage pkg : packages) {

@@ -16,6 +16,7 @@
 package org.openrewrite.python.internal.uvlock;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.tree.Toml;
@@ -180,7 +181,7 @@ final class UvLockToml {
                 Toml.KeyValue kv = (Toml.KeyValue) value;
                 if (key.equals(keyName(kv))) {
                     if (!(kv.getValue() instanceof Toml.Array)) {
-                        throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                        throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                                 "Expected an array for " + key);
                     }
                     return stringArrayValues((Toml.Array) kv.getValue(), key);
@@ -198,7 +199,7 @@ final class UvLockToml {
             }
             Object v = element instanceof Toml.Literal ? ((Toml.Literal) element).getValue() : null;
             if (!(v instanceof String)) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Non-string entry in " + context + " (e.g. include-group) is not supported");
             }
             strings.add((String) v);
@@ -219,7 +220,7 @@ final class UvLockToml {
             Toml.KeyValue kv = (Toml.KeyValue) value;
             String group = keyName(kv);
             if (group == null || !(kv.getValue() instanceof Toml.Array)) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null, "Unreadable [dependency-groups] entry");
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, "Unreadable [dependency-groups] entry");
             }
             declared.put(Pep508Requirement.canonicalize(group), (Toml.Array) kv.getValue());
         }
@@ -235,10 +236,10 @@ final class UvLockToml {
     private static void expandGroup(String group, Map<String, Toml.Array> declared, Set<String> path, Set<String> specs) {
         Toml.Array array = declared.get(group);
         if (array == null) {
-            throw new EngineFailure(Reason.MALFORMED_MANIFEST, null, "include-group names an undeclared group: " + group);
+            throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, "include-group names an undeclared group: " + group);
         }
         if (!path.add(group)) {
-            throw new EngineFailure(Reason.MALFORMED_MANIFEST, null, "Dependency groups include each other: " + path);
+            throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, "Dependency groups include each other: " + path);
         }
         for (Toml element : array.getValues()) {
             if (element instanceof Toml.Empty) {
@@ -251,7 +252,7 @@ final class UvLockToml {
             }
             String included = element instanceof Toml.Table ? includedGroup((Toml.Table) element) : null;
             if (included == null) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null, "Unreadable [dependency-groups] entry in " + group);
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null, "Unreadable [dependency-groups] entry in " + group);
             }
             expandGroup(Pep508Requirement.canonicalize(included), declared, path, specs);
         }

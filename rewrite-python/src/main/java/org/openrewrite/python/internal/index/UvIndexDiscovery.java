@@ -39,7 +39,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static java.util.Collections.emptyMap;
-import static java.util.Collections.singletonList;
 
 /**
  * Resolves the package indexes uv would lock against, mirroring uv's precedence:
@@ -62,6 +61,16 @@ public final class UvIndexDiscovery {
 
     public static List<UvIndex> discover(ExecutionContext ctx,
                                          Toml.@Nullable Document pyproject,
+                                         @Nullable Path projectDir,
+                                         Environment env) {
+        return discover(ctx, pyproject == null ? null : UvIndexSettings.of(pyproject, "tool.uv"), projectDir, env);
+    }
+
+    /**
+     * @param project the pyproject's {@code [tool.uv]} index settings
+     */
+    public static List<UvIndex> discover(ExecutionContext ctx,
+                                         @Nullable UvIndexSettings project,
                                          @Nullable Path projectDir,
                                          Environment env) {
         PythonExecutionContextView view = PythonExecutionContextView.view(ctx);
@@ -111,7 +120,7 @@ public final class UvIndexDiscovery {
         }
 
         if (!boolish(env.getenv("UV_NO_CONFIG"))) {
-            for (Config config : loadConfigs(pyproject, projectDir, env)) {
+            for (Config config : loadConfigs(project, projectDir, env)) {
                 entries.addAll(config.indexes);
                 extras.addAll(config.extras);
                 if (legacyDefault == null) {
@@ -301,7 +310,7 @@ public final class UvIndexDiscovery {
         return !name.isEmpty();
     }
 
-    private static List<Config> loadConfigs(Toml.@Nullable Document pyproject, @Nullable Path projectDir,
+    private static List<Config> loadConfigs(@Nullable UvIndexSettings pyproject, @Nullable Path projectDir,
                                             Environment env) {
         List<Config> configs = new ArrayList<>(3);
         String explicitFile = emptyToNull(env.getenv("UV_CONFIG_FILE"));
@@ -316,7 +325,7 @@ public final class UvIndexDiscovery {
         Config project = projectDir != null ? parseUvTomlFile(projectDir.resolve("uv.toml")) : null;
         if (project == null && pyproject != null) {
             // a uv.toml next to the pyproject masks its [tool.uv] table entirely
-            project = readConfig(pyproject, "tool.uv", projectDir);
+            project = config(pyproject, projectDir);
         }
         if (project != null) {
             configs.add(project);
@@ -383,84 +392,26 @@ public final class UvIndexDiscovery {
         if (!parsed.isPresent() || !(parsed.get() instanceof Toml.Document)) {
             return null;
         }
-        return readConfig((Toml.Document) parsed.get(), "", file.toAbsolutePath().getParent());
+        return config(UvIndexSettings.of((Toml.Document) parsed.get(), ""), file.toAbsolutePath().getParent());
     }
 
-    private static Config readConfig(Toml.Document doc, String scope, @Nullable Path baseDir) {
-        String indexTable = scope.isEmpty() ? "index" : scope + ".index";
+    private static Config config(UvIndexSettings settings, @Nullable Path baseDir) {
         List<Entry> indexes = new ArrayList<>();
+        for (UvIndexSettings.Index index : settings.getIndexes()) {
+            indexes.add(new Entry(index.getName(), index.getUrl(), index.isDefaultIndex(), index.isExplicit(),
+                    index.isFlat(), baseDir));
+        }
         List<Entry> extras = new ArrayList<>();
+        for (String url : settings.getExtraIndexUrls()) {
+            extras.add(new Entry(null, url, false, false, false, baseDir));
+        }
         List<Entry> findLinks = new ArrayList<>();
-        Entry indexUrl = null;
-        for (Toml value : doc.getValues()) {
-            if (value instanceof Toml.Table) {
-                Toml.Table table = (Toml.Table) value;
-                String name = tableName(table);
-                if (indexTable.equals(name)) {
-                    Entry entry = parseIndexTable(table, baseDir);
-                    if (entry != null) {
-                        indexes.add(entry);
-                    }
-                } else if (scope.equals(name)) {
-                    indexUrl = readScopedKeys(table.getValues(), baseDir, indexes, extras, findLinks, indexUrl);
-                }
-            } else if (scope.isEmpty() && value instanceof Toml.KeyValue) {
-                indexUrl = readScopedKeys(singletonList(value), baseDir, indexes, extras, findLinks, indexUrl);
-            }
+        for (String location : settings.getFindLinks()) {
+            findLinks.add(new Entry(null, location, false, false, true, baseDir));
         }
+        Entry indexUrl = settings.getIndexUrl() == null ? null :
+                new Entry(null, settings.getIndexUrl(), true, false, false, baseDir);
         return new Config(indexes, extras, indexUrl, findLinks);
-    }
-
-    private static @Nullable Entry readScopedKeys(List<? extends Toml> values, @Nullable Path baseDir,
-                                                  List<Entry> indexes, List<Entry> extras,
-                                                  List<Entry> findLinks, @Nullable Entry indexUrl) {
-        for (Toml value : values) {
-            if (!(value instanceof Toml.KeyValue)) {
-                continue;
-            }
-            Toml.KeyValue kv = (Toml.KeyValue) value;
-            String key = keyName(kv);
-            if ("index".equals(key) && kv.getValue() instanceof Toml.Array) {
-                for (Toml element : ((Toml.Array) kv.getValue()).getValues()) {
-                    if (element instanceof Toml.Table) {
-                        Entry entry = parseIndexTable((Toml.Table) element, baseDir);
-                        if (entry != null) {
-                            indexes.add(entry);
-                        }
-                    }
-                }
-            } else if ("index-url".equals(key)) {
-                String url = literalString(kv.getValue());
-                if (url != null && indexUrl == null) {
-                    indexUrl = new Entry(null, url, true, false, false, baseDir);
-                }
-            } else if ("extra-index-url".equals(key) && kv.getValue() instanceof Toml.Array) {
-                for (String url : stringList((Toml.Array) kv.getValue())) {
-                    extras.add(new Entry(null, url, false, false, false, baseDir));
-                }
-            } else if ("find-links".equals(key) && kv.getValue() instanceof Toml.Array) {
-                for (String location : stringList((Toml.Array) kv.getValue())) {
-                    findLinks.add(new Entry(null, location, false, false, true, baseDir));
-                }
-            }
-        }
-        return indexUrl;
-    }
-
-    private static @Nullable Entry parseIndexTable(Toml.Table table, @Nullable Path baseDir) {
-        String url = literalString(table, "url");
-        if (url == null) {
-            return null;
-        }
-        String name = literalString(table, "name");
-        Boolean defaultIndex = literalBoolean(table, "default");
-        Boolean explicit = literalBoolean(table, "explicit");
-        String format = literalString(table, "format");
-        return new Entry(name, url,
-                Boolean.TRUE.equals(defaultIndex),
-                Boolean.TRUE.equals(explicit),
-                "flat".equalsIgnoreCase(format),
-                baseDir);
     }
 
     private static @Nullable String tableName(Toml.Table table) {
@@ -502,32 +453,6 @@ public final class UvIndexDiscovery {
             }
         }
         return null;
-    }
-
-    private static @Nullable Boolean literalBoolean(Toml.Table table, String key) {
-        for (Toml value : table.getValues()) {
-            if (value instanceof Toml.KeyValue) {
-                Toml.KeyValue kv = (Toml.KeyValue) value;
-                if (key.equals(keyName(kv)) && kv.getValue() instanceof Toml.Literal) {
-                    Object v = ((Toml.Literal) kv.getValue()).getValue();
-                    if (v instanceof Boolean) {
-                        return (Boolean) v;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static List<String> stringList(Toml.Array array) {
-        List<String> strings = new ArrayList<>();
-        for (Toml element : array.getValues()) {
-            String s = literalString(element);
-            if (s != null) {
-                strings.add(s);
-            }
-        }
-        return strings;
     }
 
     private static @Nullable String emptyToNull(@Nullable String s) {

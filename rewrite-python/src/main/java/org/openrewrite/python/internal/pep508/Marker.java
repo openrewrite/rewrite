@@ -68,6 +68,60 @@ public class Marker {
         return evaluateList(markers, environment);
     }
 
+    /**
+     * The one extra that must be asked for before this marker can hold; null when it can hold without
+     * one, or when more than one extra decides it.
+     */
+    public @Nullable String getRequiredExtra() {
+        String extra = null;
+        for (Object marker : markers) {
+            Object item = unwrap(marker);
+            if ("or".equals(item) || item instanceof List && mentionsExtra(item)) {
+                return null;
+            }
+            if (item instanceof Comparison && mentionsExtra(item)) {
+                Comparison c = (Comparison) item;
+                if (extra != null || !"==".equals(c.op) || c.lhs.variable == c.rhs.variable) {
+                    return null;
+                }
+                extra = c.lhs.variable ? c.rhs.value : c.lhs.value;
+            }
+        }
+        return extra;
+    }
+
+    /**
+     * What else a marker with a {@link #getRequiredExtra() required extra} asks for; null when nothing.
+     */
+    public @Nullable Marker withoutRequiredExtra() {
+        List<Object> rest = new ArrayList<>();
+        for (Object marker : markers) {
+            Object item = unwrap(marker);
+            if (!"and".equals(item) && !(item instanceof Comparison && mentionsExtra(item))) {
+                if (!rest.isEmpty()) {
+                    rest.add("and");
+                }
+                rest.add(item);
+            }
+        }
+        return rest.isEmpty() ? null : new Marker(rest);
+    }
+
+    private static Object unwrap(Object marker) {
+        return marker instanceof List && ((List<?>) marker).size() == 1 ? unwrap(((List<?>) marker).get(0)) : marker;
+    }
+
+    private static boolean mentionsExtra(Object marker) {
+        if (marker instanceof List) {
+            return ((List<?>) marker).stream().anyMatch(Marker::mentionsExtra);
+        }
+        if (!(marker instanceof Comparison)) {
+            return false;
+        }
+        Comparison c = (Comparison) marker;
+        return c.lhs.variable && c.lhs.value.startsWith("extra") || c.rhs.variable && c.rhs.value.startsWith("extra");
+    }
+
     private static @Nullable Boolean evaluateList(List<Object> markers, MarkerEnvironment env) {
         // Groups of and-ed items, or-ed together, as in packaging's _evaluate_markers.
         List<List<@Nullable Boolean>> groups = new ArrayList<>();

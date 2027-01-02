@@ -136,11 +136,19 @@ public final class UvLockWriter {
         return b.toString();
     }
 
-    private static String excludeNewerPackageBlock(Map<String, Object> entries) {
+    private static String excludeNewerPackageBlock(Map<String, UvLockOptions.PackageCutoff> entries) {
         StringBuilder b = new StringBuilder("[options.exclude-newer-package]");
-        for (Map.Entry<String, Object> e : entries.entrySet()) {
-            b.append('\n').append(e.getKey()).append(" = ")
-                    .append(e.getValue() instanceof String ? string((String) e.getValue()) : e.getValue());
+        for (Map.Entry<String, UvLockOptions.PackageCutoff> e : entries.entrySet()) {
+            b.append('\n').append(e.getKey()).append(" = ");
+            String timestamp = e.getValue().getTimestamp();
+            String span = e.getValue().getSpan();
+            if (timestamp == null) {
+                b.append("false");
+            } else if (span == null) {
+                b.append(string(timestamp));
+            } else {
+                b.append("{ timestamp = ").append(string(timestamp)).append(", span = ").append(string(span)).append(" }");
+            }
         }
         return b.toString();
     }

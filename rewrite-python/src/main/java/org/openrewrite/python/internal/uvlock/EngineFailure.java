@@ -17,6 +17,7 @@ package org.openrewrite.python.internal.uvlock;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 
 /**
@@ -31,7 +32,7 @@ final class EngineFailure extends RuntimeException {
         this.failure = failure;
     }
 
-    EngineFailure(Reason reason, @Nullable String packageName, String detail) {
-        this(new Failure(reason, packageName, null, detail));
+    EngineFailure(Kind kind, Reason reason, @Nullable String packageName, String detail) {
+        this(new Failure(kind, reason, packageName, null, detail));
     }
 }

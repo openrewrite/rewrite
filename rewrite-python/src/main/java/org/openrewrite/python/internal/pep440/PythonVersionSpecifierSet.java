@@ -62,6 +62,15 @@ public class PythonVersionSpecifierSet {
         return specifiers;
     }
 
+    /**
+     * The versions that both sets admit.
+     */
+    public PythonVersionSpecifierSet and(PythonVersionSpecifierSet other) {
+        List<PythonVersionSpecifier> both = new ArrayList<>(specifiers);
+        both.addAll(other.specifiers);
+        return new PythonVersionSpecifierSet(both);
+    }
+
     public boolean isMatchAll() {
         return specifiers.isEmpty();
     }

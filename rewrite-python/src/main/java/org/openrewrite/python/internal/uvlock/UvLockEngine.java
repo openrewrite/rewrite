@@ -22,14 +22,16 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonExecutionContextView;
-import org.openrewrite.python.internal.uvlock.marker.MarkerTree;
-import org.openrewrite.python.internal.uvlock.marker.MarkerParser;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner;
-import org.openrewrite.python.internal.uvlock.marker.Ranges;
+import org.openrewrite.python.internal.uvlock.markers.MarkerTree;
+import org.openrewrite.python.internal.uvlock.markers.MarkerParser;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner;
+import org.openrewrite.python.internal.uvlock.markers.Ranges;
 import org.openrewrite.python.internal.Hashing;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
+import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.index.DistFilename;
 import org.openrewrite.python.internal.index.Environment;
 import org.openrewrite.python.internal.index.FlatIndexClient;
@@ -90,9 +92,12 @@ public final class UvLockEngine {
         if (options == null || options.getExcludeNewer() == null) {
             return null;
         }
-        String span = options.getExcludeNewerSpan();
+        return cutoff(options.getExcludeNewer(), options.getExcludeNewerSpan(), now);
+    }
+
+    private static Instant cutoff(String timestamp, @Nullable String span, Instant now) {
         if (span == null) {
-            return Instant.parse(options.getExcludeNewer());
+            return Instant.parse(timestamp);
         }
         return span.contains("T") ?
                 now.minus(Duration.parse(span)) :
@@ -135,20 +140,19 @@ public final class UvLockEngine {
     }
 
     public static Result regenerate(String pyprojectContent, @Nullable String oldLockContent, ExecutionContext ctx) {
-        if (oldLockContent == null) {
-            return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null,
-                    "No existing uv.lock; locking from scratch requires full dependency resolution, " +
-                            "which the native engine does not yet support"));
-        }
-        UvLock lock;
-        try {
-            lock = UvLockReader.parse(oldLockContent);
-        } catch (UvLockUnsupportedException e) {
-            return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null, e.getMessage()));
-        } catch (UvLockFormatException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_LOCK, null, null,
-                    "Existing uv.lock could not be parsed: " + e.getMessage()));
-        }
+        return regenerate(pyprojectContent, null, oldLockContent, ctx);
+    }
+
+    /**
+     * @param originalPyprojectContent the manifest before the edit, which the lock is then required to be current with
+     */
+    public static Result regenerate(String pyprojectContent, @Nullable String originalPyprojectContent,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
+        return regenerate(inputs(pyprojectContent), originalPyprojectContent == null ? null :
+                inputs(originalPyprojectContent), oldLockContent, ctx);
+    }
+
+    private static LockInputs<UvProjection> inputs(String pyprojectContent) {
         String[] parseError = new String[1];
         Toml.Document pyproject = parseToml(pyprojectContent, parseError);
         if (pyproject == null) {
@@ -156,10 +160,42 @@ public final class UvLockEngine {
             if (parseError[0] != null && !parseError[0].isEmpty()) {
                 detail += ": " + parseError[0];
             }
-            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null, detail));
+            return LockInputs.unreadable(detail);
+        }
+        return inputs(pyproject);
+    }
+
+    public static LockInputs<UvProjection> inputs(Toml.Document pyproject) {
+        try {
+            return LockInputs.of(UvProjection.of(pyproject));
+        } catch (EngineFailure e) {
+            return LockInputs.failed(e.failure);
+        }
+    }
+
+    public static Result regenerate(LockInputs<UvProjection> pyproject, @Nullable LockInputs<UvProjection> original,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
+        if (oldLockContent == null) {
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
+                    "No existing uv.lock; locking from scratch requires full dependency resolution, " +
+                            "which the native engine does not yet support"));
+        }
+        UvLock lock;
+        try {
+            lock = UvLockReader.parse(oldLockContent);
+        } catch (UvLockUnsupportedException e) {
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null, e.getMessage()));
+        } catch (UvLockFormatException e) {
+            // the reader also refuses keys that a newer uv writes and reads
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.MALFORMED_LOCK, null, null,
+                    "Existing uv.lock could not be parsed: " + e.getMessage()));
+        }
+        UvProjection projection = pyproject.getProjection();
+        if (projection == null) {
+            return Result.failure(requireNonNull(pyproject.getFailure()));
         }
         try {
-            Result result = new Run(pyproject, lock, ctx).regenerate();
+            Result result = new Run(projection, original == null ? null : original.getProjection(), lock, ctx).regenerate();
             // uv leaves a lock that satisfies the manifest untouched, whatever spellings it reads it in
             if (result.isSuccess() && UvLockWriter.write(lock).equals(result.getLockFileContent())) {
                 return Result.success(oldLockContent, result.getDetail());
@@ -168,7 +204,7 @@ public final class UvLockEngine {
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         } catch (UvLockFormatException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_LOCK, null, null,
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.MALFORMED_LOCK, null, null,
                     "Regenerated lock could not be emitted in uv's format: " + e.getMessage()));
         }
     }
@@ -202,7 +238,8 @@ public final class UvLockEngine {
             default:
                 reason = Reason.INDEX_UNREACHABLE;
         }
-        return new Failure(reason, packageName, e.getIndexUrl(), e.getMessage());
+        return new Failure(reason == Reason.PACKAGE_NOT_FOUND ? Kind.PM_REJECTS : Kind.CANNOT_KNOW,
+                reason, packageName, e.getIndexUrl(), e.getMessage());
     }
 
     /**
@@ -220,6 +257,8 @@ public final class UvLockEngine {
         final Map<String, List<String>> rootEdgeExtras = new LinkedHashMap<>();
         /** A package new to the lock that only another package's requirement brings in. */
         boolean transitiveAddition;
+        /** Constrained by the manifest's own declaration alone, so uv can't backtrack out of a version conflict. */
+        boolean declared;
         /** A git or URL declaration the manifest now takes from the registry instead. */
         boolean retargetToRegistry;
 
@@ -251,13 +290,16 @@ public final class UvLockEngine {
     /** A directly-declared dependency the manifest adds; gets a new [[package]] entry and a root edge. */
     private static final class Addition {
         final String canonicalName;
+        final @Nullable String extraGroup;
         final @Nullable String devGroup;
         /** uv's recorded marker form for the root edge, or null for an unconditional add. */
         final @Nullable String marker;
         final @Nullable List<String> extras;
 
-        Addition(String canonicalName, @Nullable String devGroup, @Nullable String marker, @Nullable List<String> extras) {
+        Addition(String canonicalName, @Nullable String extraGroup, @Nullable String devGroup, @Nullable String marker,
+                 @Nullable List<String> extras) {
             this.canonicalName = canonicalName;
+            this.extraGroup = extraGroup;
             this.devGroup = devGroup;
             this.marker = marker;
             this.extras = extras;
@@ -265,8 +307,10 @@ public final class UvLockEngine {
     }
 
     private static final class Run {
-        private final Toml.Document pyproject;
+        private final UvProjection pyproject;
+        private final @Nullable UvProjection original;
         private final UvLock lock;
+        private final ExecutionContext ctx;
         private final HttpSender http;
         private final SimpleIndexClient simpleClient;
         private final FlatIndexClient flatClient;
@@ -319,19 +363,23 @@ public final class UvLockEngine {
 
         // uv lists only the files uploaded before this moment
         private final @Nullable Instant excludeNewerCutoff;
+        private final Instant now;
 
-        Run(Toml.Document pyproject, UvLock lock, ExecutionContext ctx) {
+        Run(UvProjection pyproject, @Nullable UvProjection original, UvLock lock, ExecutionContext ctx) {
             this.pyproject = pyproject;
+            this.original = original;
+            this.ctx = ctx;
             this.lock = lock;
             this.http = HttpSenderExecutionContextView.view(ctx).getHttpSender();
             this.simpleClient = new SimpleIndexClient(http);
             this.flatClient = new FlatIndexClient(http);
-            this.indexes = UvIndexDiscovery.discover(ctx, pyproject, null, Environment.SYSTEM);
-            this.indexPins = UvIndexDiscovery.sourceIndexPins(pyproject);
-            this.nonRegistrySources = UvLockMetadataBuilder.readNonRegistrySources(pyproject);
+            this.indexes = UvIndexDiscovery.discover(ctx, pyproject.getIndexSettings(), null, Environment.SYSTEM);
+            this.indexPins = pyproject.getSourceIndexPins();
+            this.nonRegistrySources = pyproject.getNonRegistrySources();
             this.uvVersion = PythonExecutionContextView.view(ctx).getUvVersion();
             Instant now = ctx.getMessage(CURRENT_TIME);
-            this.excludeNewerCutoff = excludeNewerCutoff(lock.getOptions(), now != null ? now : Instant.now());
+            this.now = now != null ? now : Instant.now();
+            this.excludeNewerCutoff = excludeNewerCutoff(lock.getOptions(), this.now);
         }
 
         Result regenerate() {
@@ -344,12 +392,12 @@ public final class UvLockEngine {
 
         private Result run() {
             if (lock.getManifest() != null && lock.getManifest().getMembers() != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Workspace locks ([manifest] with members) are not supported by the native engine");
             }
             // environments may also come from uv.toml or the command line, which the engine cannot see
             if (!sameEnvironments(declaredEnvironments(), lock.getSupportedMarkers())) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "The manifest's [tool.uv] environments differ from the lock's supported-markers");
             }
             Integer writeRevision = configuredRevision();
@@ -362,19 +410,20 @@ public final class UvLockEngine {
             readConstraintDependencies();
             readOverrideDependencies();
 
-            Toml.Table project = UvLockToml.findTable(pyproject, "project");
+            UvProjection.Project project = pyproject.getProject();
             if (project == null) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.MALFORMED_MANIFEST, null,
                         "pyproject.toml has no [project] table");
             }
-            String projectName = UvLockToml.literalString(project, "name");
+            String projectName = project.getName();
             if (projectName == null ||
                     !Pep508Requirement.canonicalize(projectName).equals(Pep508Requirement.canonicalize(root.getName()))) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, projectName,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, projectName,
                         "The [project] name does not match the lock's root package " + root.getName());
             }
+            requireCurrentBeforeTheEdit(root);
 
-            String newRequiresPython = normalizeRequiresPython(UvLockToml.literalString(project, "requires-python"));
+            String newRequiresPython = normalizeRequiresPython(project.getRequiresPython());
             boolean pythonChanged = !newRequiresPython.equals(lock.getRequiresPython());
             range = PyRange.parse(newRequiresPython);
             if (pythonChanged) {
@@ -445,8 +494,12 @@ public final class UvLockEngine {
             }
             for (Addition addition : additions) {
                 resolved.add(addition.canonicalName);
-                resolveAddition(addition.canonicalName, addition);
-                rewritten.add(addition.canonicalName);
+                if (entriesNamed(addition.canonicalName) == 0) {
+                    resolveAddition(addition.canonicalName, addition);
+                    rewritten.add(addition.canonicalName);
+                } else if (declareLocked(addition)) {
+                    rewritten.add(addition.canonicalName);
+                }
                 structural = true;
             }
             // drain cascades and transitive additions the closures pull in (ADR 0010 T1+T2), then revise dependents
@@ -561,7 +614,7 @@ public final class UvLockEngine {
             updated = updated.withPackages(packages);
             if (writesReachabilityMarkers()) {
                 if (lock.getRequiredMarkers() != null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                             "Changing a lock with required environments ([tool.uv] required-environments) is not " +
                                     "supported by the native engine");
                 }
@@ -572,8 +625,8 @@ public final class UvLockEngine {
                 updated = updated.withPackages(inUvOrder(inCurrentMarkerForms(updated.getPackages())))
                         .withResolutionMarkers(currentForms(null, inSolveOrder(updated.getResolutionMarkers())));
                 // a relative exclude-newer is written as its span beside the sentinel timestamp
-                if (updated.getOptions() != null && updated.getOptions().getExcludeNewerSpan() != null) {
-                    updated = updated.withOptions(updated.getOptions().withExcludeNewer(UvLockOptions.RELATIVE_EXCLUDE_NEWER_TIMESTAMP));
+                if (updated.getOptions() != null) {
+                    updated = updated.withOptions(withSentinels(updated.getOptions()));
                 }
             }
             // uv restamps a lock it changed with its own revision
@@ -588,6 +641,17 @@ public final class UvLockEngine {
                 updated = updated.withRevision(writeRevision);
             }
             return Result.success(UvLockWriter.write(updated));
+        }
+
+        private static UvLockOptions withSentinels(UvLockOptions options) {
+            if (options.getExcludeNewerPackage() != null) {
+                Map<String, UvLockOptions.PackageCutoff> cutoffs = new LinkedHashMap<>(options.getExcludeNewerPackage());
+                cutoffs.replaceAll((pkg, cutoff) -> cutoff.getSpan() == null ? cutoff :
+                        new UvLockOptions.PackageCutoff(UvLockOptions.RELATIVE_EXCLUDE_NEWER_TIMESTAMP, cutoff.getSpan()));
+                options = options.withExcludeNewerPackage(cutoffs);
+            }
+            return options.getExcludeNewerSpan() == null ? options :
+                    options.withExcludeNewer(UvLockOptions.RELATIVE_EXCLUDE_NEWER_TIMESTAMP);
         }
 
         // uv simplifies edge markers under parent reachability from 0.11.25. Without a configured release,
@@ -689,7 +753,7 @@ public final class UvLockEngine {
         private String currentForm(@Nullable String pkg, String marker) {
             String current = UvLockMarkers.recordMarker(marker, null);
             if (current == null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                         "Rewriting the lock needs uv's current form of the marker \"" + marker + "\"");
             }
             return current;
@@ -750,7 +814,7 @@ public final class UvLockEngine {
                 }
                 String marker = UvLockMarkers.recordMarkerAsRecorded(edge.getMarker());
                 if (marker == null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                             "Rewriting the lock whole needs uv's current form of the marker \"" + edge.getMarker() + "\"");
                 }
                 out.add(edge.withMarker(marker));
@@ -809,7 +873,7 @@ public final class UvLockEngine {
             List<String[]> clauses = UvLockMarkers.parseSimpleAndChain(marker);
             if (clauses == null) {
                 if (UvLockMarkers.referencesPythonVersion(marker)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                             "The marker \"" + marker + "\" may fork the resolution in a way the native engine " +
                                     "cannot place");
                 }
@@ -892,7 +956,7 @@ public final class UvLockEngine {
             }
             PackageFile file = byFilename.get(artifact.getUrl().substring(artifact.getUrl().lastIndexOf('/') + 1));
             if (file == null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                         "Rewriting the lock whole needs " + artifact.getUrl() + ", which the index no longer lists");
             }
             // uv records an upload time only where the index gives one
@@ -907,7 +971,7 @@ public final class UvLockEngine {
             }
             PythonVersion version = PythonVersion.parse(uvVersion);
             if (version == null) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.MALFORMED_MANIFEST, null,
                         "Configured uv version is not a valid version: " + uvVersion);
             }
             return version.compareTo(PythonVersion.parse("0.12.22")) >= 0 ? 5 : 3;
@@ -936,6 +1000,45 @@ public final class UvLockEngine {
             boolean providesExtrasTracked = lock.getRevision() != null && lock.getRevision() >= 1;
             return !providesExtrasTracked || new HashSet<>(orEmpty(recorded.getProvidesExtras()))
                     .equals(new HashSet<>(orEmpty(declared.getProvidesExtras())));
+        }
+
+        /**
+         * Whether the lock records what the manifest declares, by the requirements whose recorded form is known: not
+         * those from {@code [tool.uv.sources]} or a URL, nor any in a project whose extras name each other, which uv
+         * records expanded.
+         */
+        private static boolean sameRegistryRequirements(UvLockMetadata recorded, UvLockMetadata declared, String project,
+                                                        Set<String> nonRegistrySources) {
+            Map<String, List<UvLockRequirement>> recordedDev = recorded.getRequiresDev() != null ? recorded.getRequiresDev() : emptyMap();
+            Map<String, List<UvLockRequirement>> declaredDev = declared.getRequiresDev() != null ? declared.getRequiresDev() : emptyMap();
+            List<List<UvLockRequirement>> recordedLists = new ArrayList<>(singletonList(recorded.getRequiresDist()));
+            List<List<UvLockRequirement>> declaredLists = new ArrayList<>(singletonList(declared.getRequiresDist()));
+            for (String group : declaredDev.keySet()) {
+                recordedLists.add(recordedDev.get(group));
+                declaredLists.add(declaredDev.get(group));
+            }
+            for (List<UvLockRequirement> requirements : declaredLists) {
+                if (requirements != null && requirements.stream().anyMatch(r -> r.getName().equals(Pep508Requirement.canonicalize(project)))) {
+                    return true;
+                }
+            }
+            for (int i = 0; i < declaredLists.size(); i++) {
+                if (!registryKeys(recordedLists.get(i), nonRegistrySources).equals(registryKeys(declaredLists.get(i), nonRegistrySources))) {
+                    return false;
+                }
+            }
+            return recordedDev.keySet().equals(declaredDev.keySet());
+        }
+
+        private static Set<String> registryKeys(@Nullable List<UvLockRequirement> requirements, Set<String> nonRegistrySources) {
+            List<UvLockRequirement> registry = new ArrayList<>();
+            for (UvLockRequirement r : requirements != null ? requirements : Collections.<UvLockRequirement>emptyList()) {
+                if (!nonRegistrySources.contains(r.getName()) && r.getUrl() == null && r.getGit() == null &&
+                    r.getDirectory() == null && r.getEditable() == null) {
+                    registry.add(r);
+                }
+            }
+            return requirementKeys(registry).keySet();
         }
 
         private static List<String> orEmpty(@Nullable List<String> list) {
@@ -983,12 +1086,7 @@ public final class UvLockEngine {
 
         /** {@code [tool.uv] default-groups} as uv records it: {@code "all"}, or the sorted normalized names, never {@code ["dev"]}. */
         private @Nullable List<String> declaredEnvironments() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uv == null || !UvLockToml.hasKey(uv, "environments")) {
-                return null;
-            }
-            String single = UvLockToml.literalString(uv, "environments");
-            return single != null ? singletonList(single) : UvLockToml.stringArray(uv, "environments");
+            return pyproject.getUv() == null ? null : pyproject.getUv().getEnvironments();
         }
 
         private static boolean sameEnvironments(@Nullable List<String> declared, @Nullable List<String> recorded) {
@@ -1012,15 +1110,15 @@ public final class UvLockEngine {
         }
 
         private @Nullable Object declaredDefaultGroups() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uv == null || !UvLockToml.hasKey(uv, "default-groups")) {
+            UvProjection.Uv uv = pyproject.getUv();
+            if (uv == null || uv.isAllDefaultGroups()) {
+                return uv == null ? null : "all";
+            }
+            if (uv.getDefaultGroups() == null) {
                 return null;
             }
-            if ("all".equals(UvLockToml.literalString(uv, "default-groups"))) {
-                return "all";
-            }
             TreeSet<String> groups = new TreeSet<>();
-            for (String group : UvLockToml.stringArray(uv, "default-groups")) {
+            for (String group : uv.getDefaultGroups()) {
                 groups.add(Pep508Requirement.canonicalize(group));
             }
             return groups.equals(Collections.singleton("dev")) ? null : new ArrayList<>(groups);
@@ -1032,9 +1130,9 @@ public final class UvLockEngine {
          * {@code PyProjectToml::is_package} decides. A lock recording the other kind no longer satisfies the manifest.
          */
         private UvLockSource rootSource(UvLockSource recorded) {
-            boolean isPackage = Optional.ofNullable(UvLockToml.findTable(pyproject, "tool.uv"))
-                    .map(uv -> UvLockToml.literalBoolean(uv, "package"))
-                    .orElseGet(() -> UvLockToml.findTable(pyproject, "build-system") != null);
+            boolean isPackage = Optional.ofNullable(pyproject.getUv())
+                    .map(UvProjection.Uv::getPackaged)
+                    .orElseGet(pyproject::isBuildSystem);
             UvLockSource.Type type = isPackage ? UvLockSource.Type.EDITABLE : UvLockSource.Type.VIRTUAL;
             return recorded.getType() == type ? recorded : recorded.withType(type);
         }
@@ -1050,27 +1148,55 @@ public final class UvLockEngine {
                 if ((source.getType() == UvLockSource.Type.VIRTUAL || source.getType() == UvLockSource.Type.EDITABLE) &&
                         ".".equals(source.getValue())) {
                     if (found >= 0) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                                 "Multiple root packages in the lock");
                     }
                     found = i;
                 }
             }
             if (found < 0) {
-                throw new EngineFailure(Reason.MALFORMED_LOCK, null,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null,
                         "No root package (source virtual/editable \".\") found in the lock");
             }
             return found;
         }
 
-        private @Nullable String projectVersion(Toml.Table project, @Nullable String oldVersion) {
-            String version = UvLockToml.literalString(project, "version");
+        /**
+         * uv relocks a lock that was already out of date, and that drift would end up in the recipe's change.
+         */
+        private void requireCurrentBeforeTheEdit(UvLockPackage root) {
+            UvProjection.Project project = original == null ? null : original.getProject();
+            if (project == null) {
+                return;
+            }
+            String stale;
+            try {
+                stale = !Objects.equals(projectVersion(project, root.getVersion()), root.getVersion()) ? "version" :
+                        !normalizeRequiresPython(project.getRequiresPython()).equals(lock.getRequiresPython()) ? "requires-python" :
+                                !sameRegistryRequirements(oldMetadata, new UvLockMetadataBuilder(original, oldMetadata,
+                                        UvIndexDiscovery.discover(ctx, original.getIndexSettings(), null, Environment.SYSTEM),
+                                        original.getSourceIndexPins(), original.getNonRegistrySources()).build(project), root.getName(),
+                                        original.getNonRegistrySources()) ?
+                                        "dependencies" : null;
+            } catch (EngineFailure e) {
+                // a declaration the engine can't read, which the edit may be what removes
+                return;
+            }
+            if (stale != null) {
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, null,
+                        "uv.lock is out of date with pyproject.toml before the edit (it records other " + stale +
+                                "); uv would relock that drift, which the native engine does not reproduce");
+            }
+        }
+
+        private @Nullable String projectVersion(UvProjection.Project project, @Nullable String oldVersion) {
+            String version = project.getVersion();
             if (version == null) {
                 return oldVersion;
             }
             PythonVersion parsed = PythonVersion.parse(version);
             if (parsed == null) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                         "The [project] version is not a valid PEP 440 version: " + version);
             }
             return parsed.toString();
@@ -1102,6 +1228,109 @@ public final class UvLockEngine {
                 }
             }
             changes.addAll(changeByName.values());
+            removals.addAll(removalsThroughOwnExtras(removals, newMetadata.getRequiresDist()));
+        }
+
+        /**
+         * uv lists what an extra gets through the project's own extras, as in {@code all = ["app[dev]"]}, on that extra
+         * too. So a removal from {@code dev} is also one from {@code all}, unless something else gives it to that.
+         */
+        private List<Removal> removalsThroughOwnExtras(List<Removal> removals, @Nullable List<UvLockRequirement> declared) {
+            List<Removal> through = new ArrayList<>();
+            for (Iterator<Removal> it = removals.iterator(); it.hasNext(); ) {
+                Removal removal = it.next();
+                if (removal.extraGroup == null) {
+                    continue;
+                }
+                for (String extra : extrasGetting(removal.extraGroup, declared)) {
+                    if (!getsStill(extra, removal.canonicalName, declared)) {
+                        if (!extra.equals(removal.extraGroup)) {
+                            through.add(new Removal(removal.canonicalName, extra, null));
+                        }
+                    } else if (extra.equals(removal.extraGroup)) {
+                        it.remove();
+                    }
+                }
+            }
+            return through;
+        }
+
+        /**
+         * Whether {@code extra} still gets a package from its own declarations or those of an extra it includes.
+         */
+        private boolean getsStill(String extra, String name, @Nullable List<UvLockRequirement> declared) {
+            Map<String, Boolean> included = includedExtras(extra, declared);
+            boolean gets = false;
+            for (UvLockRequirement req : declared != null ? declared : Collections.<UvLockRequirement>emptyList()) {
+                String of = UvLockRequirements.extraGroupOf(req);
+                if (!req.getName().equals(name) || of == null || !included.containsKey(of)) {
+                    continue;
+                }
+                if (!included.get(of) || !isAlwaysIn(of, req) || req.getExtras() != null) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
+                            "The extra " + extra + " gets " + name + " from several of the project's extras under different " +
+                                    "conditions, which the native engine does not combine");
+                }
+                gets = true;
+            }
+            return gets;
+        }
+
+        /** {@code extra} and each extra that includes it. */
+        private Set<String> extrasGetting(String extra, @Nullable List<UvLockRequirement> declared) {
+            Set<String> getting = new LinkedHashSet<>();
+            getting.add(extra);
+            for (UvLockRequirement req : ownExtras(declared)) {
+                String of = requireNonNull(UvLockRequirements.extraGroupOf(req));
+                if (includedExtras(of, declared).containsKey(extra)) {
+                    getting.add(of);
+                }
+            }
+            return getting;
+        }
+
+        /** {@code extra} and each extra it includes, with whether it does so under no other condition. */
+        private Map<String, Boolean> includedExtras(String extra, @Nullable List<UvLockRequirement> declared) {
+            Map<String, Boolean> included = new HashMap<>();
+            included.put(extra, true);
+            boolean changed;
+            do {
+                changed = false;
+                for (UvLockRequirement req : ownExtras(declared)) {
+                    String of = requireNonNull(UvLockRequirements.extraGroupOf(req));
+                    if (!included.containsKey(of)) {
+                        continue;
+                    }
+                    boolean always = included.get(of) && isAlwaysIn(of, req);
+                    for (String to : requireNonNull(req.getExtras())) {
+                        if (!included.containsKey(to) || always && !included.get(to)) {
+                            included.put(to, always);
+                            changed = true;
+                        }
+                    }
+                }
+            } while (changed);
+            return included;
+        }
+
+        private List<UvLockRequirement> ownExtras(@Nullable List<UvLockRequirement> declared) {
+            List<UvLockRequirement> own = new ArrayList<>();
+            for (UvLockRequirement req : declared != null ? declared : Collections.<UvLockRequirement>emptyList()) {
+                String of = UvLockRequirements.extraGroupOf(req);
+                if (of == null || req.getExtras() == null || !req.getName().equals(packages.get(rootIndex).getName())) {
+                    continue;
+                }
+                if (UvLockRequirements.MULTI_EXTRA.equals(of)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, req.getName(),
+                            "The project includes its own extras under a marker on several extras, which is not supported");
+                }
+                own.add(req);
+            }
+            return own;
+        }
+
+        private static boolean isAlwaysIn(String extra, UvLockRequirement req) {
+            return ("extra == '" + extra + "'").equals(req.getMarker());
         }
 
         private void collectConstraints(Change change, @Nullable List<UvLockRequirement> section) {
@@ -1114,7 +1343,7 @@ public final class UvLockEngine {
                 }
                 PythonVersionSpecifierSet constraint = PythonVersionSpecifierSet.parse(req.getSpecifier());
                 if (constraint == null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                             "Unparseable version constraint: " + req.getSpecifier());
                 }
                 change.constraints.add(constraint);
@@ -1134,32 +1363,38 @@ public final class UvLockEngine {
                     UvLockRequirement added = newReqs.get(0);
                     if (nonRegistrySources.contains(added.getName()) || added.getGit() != null ||
                             added.getUrl() != null || added.getDirectory() != null || added.getEditable() != null) {
-                        throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, added.getName(),
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, added.getName(),
                                 "Git/path/editable dependency entries are not supported by the native engine");
                     }
-                    // T2 add (ADR 0010): resolve the new package and its closure. A declaration under a
-                    // root optional-dependencies group is deferred to a later increment.
-                    if (newReqs.size() > 1 || UvLockRequirements.extraGroupOf(added) != null) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, added.getName(),
-                                "Adding a dependency under a [project.optional-dependencies] group is not yet " +
-                                        "supported by the native engine");
+                    // T2 add (ADR 0010): resolve the new package and its closure
+                    String extraGroup = devGroup == null ? UvLockRequirements.extraGroupOf(added) : null;
+                    if (newReqs.size() > 1) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, added.getName(),
+                                "Adding marker-differentiated duplicate declarations is not supported");
+                    }
+                    // the group itself carries the extra; uv would record what is left of the marker on the edge
+                    if (extraGroup != null && !("extra == '" + extraGroup + "'").equals(added.getMarker())) {
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, added.getName(),
+                                "Adding a dependency with an environment marker under a [project.optional-dependencies] " +
+                                        "group is not supported by the native engine");
                     }
                     // A python-version-gated add introduces a new fork boundary uv records as
                     // lock-level resolution-markers even when the package resolves to one version;
                     // that is marker-space resolution, so fail loud (added.getMarker() is uv's form).
                     if (added.getMarker() != null && UvLockMarkers.referencesPythonVersion(added.getMarker())) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, added.getName(),
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, added.getName(),
                                 "Adding a dependency gated on the Python version alters the lock's fork " +
                                         "structure, which the native engine does not support");
                     }
-                    additions.add(new Addition(added.getName(), devGroup, added.getMarker(), edgeExtras(added.getExtras())));
+                    additions.add(new Addition(added.getName(), extraGroup, devGroup,
+                            extraGroup == null ? added.getMarker() : null, edgeExtras(added.getExtras())));
                     continue;
                 }
                 if (UvLockRequirements.rendered(oldReqs).equals(UvLockRequirements.rendered(newReqs))) {
                     continue;
                 }
                 if (e.getKey().endsWith(UvLockRequirements.MULTI_EXTRA)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, newReqs.get(0).getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, newReqs.get(0).getName(),
                             "Editing a declaration whose marker gates on multiple extras is not supported");
                 }
                 if (oldReqs.size() > newReqs.size() && UvLockRequirements.extraGroupOf(newReqs.get(0)) == null &&
@@ -1172,33 +1407,34 @@ public final class UvLockEngine {
                     continue;
                 }
                 if (oldReqs.size() != 1 || newReqs.size() != 1) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, newReqs.get(0).getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, newReqs.get(0).getName(),
                             "Editing marker-differentiated duplicate declarations is not supported");
                 }
                 UvLockRequirement oldReq = oldReqs.get(0);
                 UvLockRequirement newReq = newReqs.get(0);
                 if (!Objects.equals(normalizedMarker(oldReq.getMarker()), normalizedMarker(newReq.getMarker()))) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, newReq.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, newReq.getName(),
                             "Changing a declaration's environment marker requires resolution");
                 }
                 if (!Objects.equals(oldReq.getEditable(), newReq.getEditable())) {
-                    throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, newReq.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, newReq.getName(),
                             "Re-targeting between registry and editable sources is not supported");
                 }
                 if (!Objects.equals(oldReq.getDirectory(), newReq.getDirectory())) {
-                    throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, newReq.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, newReq.getName(),
                             "Re-targeting between registry and directory sources is not supported");
                 }
                 boolean wasDirect = oldReq.getGit() != null || oldReq.getUrl() != null;
                 boolean isDirect = newReq.getGit() != null || newReq.getUrl() != null;
                 if (isDirect && !(Objects.equals(oldReq.getGit(), newReq.getGit()) &&
                         Objects.equals(oldReq.getUrl(), newReq.getUrl()))) {
-                    throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, newReq.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, newReq.getName(),
                             "Re-targeting a declaration to a git or URL source is not supported");
                 }
                 Change change = changes.get(newReq.getName());
                 if (change == null) {
                     change = new Change(newReq.getName());
+                    change.declared = true;
                     changes.put(newReq.getName(), change);
                 }
                 change.retargetToRegistry |= wasDirect && !isDirect;
@@ -1215,7 +1451,7 @@ public final class UvLockEngine {
                 for (UvLockRequirement req : removed) {
                     String extraGroup = devGroup == null ? UvLockRequirements.extraGroupOf(req) : null;
                     if (UvLockRequirements.MULTI_EXTRA.equals(extraGroup)) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, req.getName(),
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, req.getName(),
                                 "Removing a declaration whose marker gates on multiple extras is not supported");
                     }
                     removals.add(new Removal(req.getName(), extraGroup, devGroup));
@@ -1250,14 +1486,14 @@ public final class UvLockEngine {
         // an unchanged range keeps the recorded header text, whatever spelling declares it
         private String normalizeRequiresPython(@Nullable String declared) {
             if (declared == null) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.MALFORMED_MANIFEST, null,
                         "pyproject.toml [project] has no requires-python");
             }
             String normalized;
             try {
                 normalized = UvLockNormalization.normalizeRequiresPython(declared);
             } catch (IllegalArgumentException e) {
-                throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                         "Unparseable requires-python '" + declared + "'. " + e.getMessage());
             }
             if (lock.getRequiresPython() != null &&
@@ -1269,7 +1505,7 @@ public final class UvLockEngine {
 
         private void checkPythonBounds(PyRange oldRange) {
             if (oldRange.lower != null && (range.lower == null || range.lower.compareTo(oldRange.lower) < 0)) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Lowering the requires-python lower bound would need wheels re-added, " +
                                 "which requires resolution");
             }
@@ -1277,7 +1513,7 @@ public final class UvLockEngine {
                     (oldRange.upper == null || (oldRange.upper.compareTo(range.upper) == 0 &&
                             oldRange.upperInclusive == range.upperInclusive));
             if (!upperEqual) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Changing the requires-python upper bound is not supported by the native engine");
             }
         }
@@ -1301,11 +1537,11 @@ public final class UvLockEngine {
         private void applyPythonBump() {
             if (lock.getResolutionMarkers() != null) {
                 if (lock.getSupportedMarkers() != null || lock.getRequiredMarkers() != null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                             "requires-python changes on a lock with restricted environments are not supported");
                 }
                 if (!collapsesToSingleEnvironment()) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                             "requires-python changes that leave the lock forked are not supported by the native engine");
                 }
                 collapsedForks = true;
@@ -1329,7 +1565,7 @@ public final class UvLockEngine {
                         }
                     }
                     if (keptWheels.isEmpty() && pkg.getSdist() == null) {
-                        throw new EngineFailure(new Failure(Reason.PIN_EXCLUDED_BY_PYTHON, pkg.getName(), null,
+                        throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.PIN_EXCLUDED_BY_PYTHON, pkg.getName(), null,
                                 pkg.getName() + "==" + pkg.getVersion() + " has no sdist and no wheel compatible " +
                                         "with requires-python " + range.describe() +
                                         "; no installable distribution would remain"));
@@ -1413,7 +1649,7 @@ public final class UvLockEngine {
                 }
                 List<String[]> clauses = UvLockMarkers.parseSimpleAndChain(edge.getMarker());
                 if (clauses == null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                             "Cannot re-evaluate dependency marker \"" + edge.getMarker() +
                                     "\" under the new requires-python");
                 }
@@ -1536,7 +1772,7 @@ public final class UvLockEngine {
             int index = singlePackageIndex(change.canonicalName);
             UvLockPackage pkg = packages.get(index);
             if (pkg.getResolutionMarkers() != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Editing a fork-duplicated package is not supported by the native engine");
             }
             UvLockSource.Type type = pkg.getSource().getType();
@@ -1549,16 +1785,16 @@ public final class UvLockEngine {
                 return true;
             }
             if (type != UvLockSource.Type.REGISTRY) {
-                throw new EngineFailure(Reason.UNSUPPORTED_ENTRY_TYPE, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, change.canonicalName,
                         "Editing a " + type.getKey() + "-sourced package is not supported");
             }
             if (pkg.getMetadata() != null || pkg.getDevDependencies() != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Editing a workspace member entry is not supported by the native engine");
             }
             PythonVersion pinned = PythonVersion.parse(pkg.getVersion());
             if (pinned == null) {
-                throw new EngineFailure(Reason.MALFORMED_LOCK, change.canonicalName,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, change.canonicalName,
                         "Locked version " + pkg.getVersion() + " is not a valid PEP 440 version");
             }
             boolean extrasChanged = updateRootEdgeExtras(change);
@@ -1616,24 +1852,25 @@ public final class UvLockEngine {
             UvLockOptions options = lock.getOptions();
             if (options != null && (options.getResolutionMode() != null || options.getPrereleaseMode() != null ||
                     options.getForkStrategy() != null)) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Version selection under a non-default [options] resolution, prerelease or fork setting is not supported");
             }
             if (lock.getRequiredMarkers() != null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Resolving " + change.canonicalName + " in a lock with required environments " +
                                 "([tool.uv] required-environments) is not supported by the native engine");
             }
 
             Listing listing = fetchListing(change.canonicalName, change.pinnedIndexName);
             if (listing.index.isFlat()) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Rewriting entries served from a flat index is not supported by the native engine");
             }
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing.listing, change.canonicalName);
             PythonVersion selected = selectUnderDependents(byVersion, change, pinned);
             if (selected == null) {
-                throw new EngineFailure(new Failure(Reason.RESOLUTION_CONFLICT, change.canonicalName,
+                throw new EngineFailure(new Failure(
+                        change.declared ? Kind.PM_REJECTS : Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, change.canonicalName,
                         listing.index.getIndex().getUrl(),
                         explainNoVersion(byVersion, change, listing.index.getIndex().getUrl())));
             }
@@ -1665,7 +1902,7 @@ public final class UvLockEngine {
             PythonVersion floor = upper == null ? null : requiredPythonFloor(byVersion.get(upper));
             if (floor == null || forks != null || lock.getResolutionMarkers() != null || lowerForkEntry != null ||
                     !range.withinUpperBound(floor)) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Resolving " + change.canonicalName + " would fork it across the requires-python range " +
                                 "(uv locks multiple versions gated by python markers); marker-space resolution " +
                                 "is not supported by the native engine");
@@ -1677,7 +1914,7 @@ public final class UvLockEngine {
             // whether uv moves a locked package or backtracks this one depends on its decision order
             if (!keepsLockedVersions(fetchMetadata(change.canonicalName, listing.index, byVersion.get(upper))) ||
                     !keepsLockedVersions(fetchMetadata(change.canonicalName, listing.index, byVersion.get(lower)))) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, change.canonicalName,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, change.canonicalName,
                         "Resolving " + change.canonicalName + " forks it across the requires-python range into " +
                                 "versions that would move a locked package, which the native engine does not decide");
             }
@@ -1701,7 +1938,7 @@ public final class UvLockEngine {
                     .optionalDependencies(edges.groups.isEmpty() ? null : edges.groups)
                     .build(), listing, files);
             if (withArtifacts == null) {
-                throw new EngineFailure(new Failure(Reason.RESOLUTION_CONFLICT, change.canonicalName,
+                throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, change.canonicalName,
                         listing.index.getIndex().getUrl(), "No installable distribution for " + selected));
             }
             return withArtifacts;
@@ -1758,7 +1995,7 @@ public final class UvLockEngine {
                 List<PackageFile> files = version == null ? null : groupByVersion(listing.listing, pkg.getName()).get(version);
                 UvLockPackage refreshed = files == null ? null : withArtifacts(pkg, listing, files);
                 if (refreshed == null) {
-                    throw new EngineFailure(new Failure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                    throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                             listing.index.getIndex().getUrl(), pkg.getName() + " " + pkg.getVersion() +
                             " is no longer listed with an installable file, so uv would resolve it again"));
                 }
@@ -1897,7 +2134,7 @@ public final class UvLockEngine {
                 UvLockSource.Type type = pkg.getSource().getType();
                 if (i != rootIndex && type != UvLockSource.Type.REGISTRY &&
                         wasDeclared.contains(pkg.getName()) && !declared.contains(pkg.getName())) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                             "Removing the declaration of " + type.getKey() + "-sourced " + pkg.getName() +
                                     " leaves it required by another package, which uv resolves from the registry");
                 }
@@ -1913,7 +2150,7 @@ public final class UvLockEngine {
             for (Map.Entry<String, Integer> e : before.entrySet()) {
                 if (e.getValue() > 1 && entriesNamed(e.getKey()) == 1 &&
                         packages.get(findSinglePackage(e.getKey())).getResolutionMarkers() != null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, e.getKey(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, e.getKey(),
                             "The edit leaves one of " + e.getKey() + "'s fork-duplicated entries, whose forks uv " +
                                     "would rewrite");
                 }
@@ -1939,7 +2176,7 @@ public final class UvLockEngine {
                 forEachDependentRequirement(name, live, (dependent, raw, requirement) -> {
                     if (!rewritten.contains(dependent.getName()) && requirement.getSpecifiers() != null &&
                             !requirement.getSpecifiers().contains(version, true)) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                                 dependent.getName() + " " + dependent.getVersion() + " requires " + raw + ", which " +
                                         name + " " + version + " does not satisfy; uv would revise " + dependent.getName() +
                                         " or fail, and the native engine does neither");
@@ -1973,7 +2210,7 @@ public final class UvLockEngine {
                         continue;
                     }
                     if (q.getMetadata() == null) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                                 q.getName() + " is " + q.getSource().getType().getKey() + "-sourced, so the lock " +
                                         "does not record whether it accepts " + name + " " + version);
                     }
@@ -1982,7 +2219,7 @@ public final class UvLockEngine {
                         PythonVersionSpecifierSet specs = req.getName().equals(name) && req.getSpecifier() != null ?
                                 PythonVersionSpecifierSet.parse(req.getSpecifier()) : null;
                         if (specs != null && !specs.contains(moved, true)) {
-                            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                                     q.getName() + " requires " + name + req.getSpecifier() + ", which " + version +
                                             " does not satisfy");
                         }
@@ -2008,7 +2245,7 @@ public final class UvLockEngine {
             UvLockReachability now = UvLockReachability.of(migrating ? withRecordedMarkers(packages) : packages, rootIndex,
                     range, lock.getSupportedMarkers());
             if (now == null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Pruning platform wheels by reachability is not supported for this lock's markers");
             }
             UvLockReachability before = null;
@@ -2029,7 +2266,7 @@ public final class UvLockEngine {
                                 lock.getRequiresPython() != null ? lock.getRequiresPython() : ""), lock.getSupportedMarkers());
                     }
                     if (before == null || (before.platformScoped(was) && !before.reachKey(was).equals(now.reachKey(i)))) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                                 "The platforms " + pkg.getName() + " is reachable on changed, so uv would take its wheels " +
                                         "from the index again, which the native engine does not reproduce");
                     }
@@ -2108,11 +2345,33 @@ public final class UvLockEngine {
             List<String> pins = indexPins.get(name);
             select.pinnedIndexName = pins != null ? pins.get(0) : null;
             select.transitiveAddition = direct == null;
+            select.declared = direct != null;
             insertSorted(resolveEntry(select, null, UvLockPackage.builder().name(name).build()));
             if (lowerForkEntry != null) {
                 insertSorted(lowerForkEntry);
                 lowerForkEntry = null;
             }
+        }
+
+        /**
+         * Declares a package that others already bring into the lock. uv keeps its locked version where that satisfies
+         * the declaration.
+         *
+         * @return whether its entry changed
+         */
+        private boolean declareLocked(Addition addition) {
+            addRootEdge(addition);
+            Change change = new Change(addition.canonicalName);
+            change.constraints.addAll(gatherConstraints(addition.canonicalName));
+            change.dependentBounds.addAll(change.constraints);
+            change.declared = true;
+            // an index pinned under [tool.uv.sources] applies only once the package is declared
+            List<String> pins = indexPins.get(addition.canonicalName);
+            if (pins != null) {
+                change.pinnedIndexName = pins.get(0);
+                change.indexChanged = true;
+            }
+            return applyChange(change);
         }
 
         private void insertSorted(UvLockPackage pkg) {
@@ -2129,14 +2388,39 @@ public final class UvLockEngine {
             UvLockPackage.UvLockPackageBuilder builder = root.toBuilder();
             UvLockDependency edge = new UvLockDependency(addition.canonicalName, null, null, addition.extras, addition.marker);
             if (addition.devGroup != null) {
-                Map<String, List<UvLockDependency>> groups = root.getDevDependencies() != null ?
-                        new LinkedHashMap<>(root.getDevDependencies()) : new LinkedHashMap<>();
-                groups.put(addition.devGroup, addEdgeSorted(groups.get(addition.devGroup), edge));
-                builder.devDependencies(groups);
+                builder.devDependencies(addGroupEdge(root.getDevDependencies(), addition.devGroup, edge));
+            } else if (addition.extraGroup != null) {
+                builder.optionalDependencies(addExtraEdges(root, addition.extraGroup, edge));
             } else {
                 builder.dependencies(addEdgeSorted(root.getDependencies(), edge));
             }
             packages.set(rootIndex, builder.build());
+        }
+
+        private @Nullable Map<String, List<UvLockDependency>> addExtraEdges(UvLockPackage root, String extraGroup, UvLockDependency edge) {
+            Map<String, List<UvLockDependency>> extras = root.getOptionalDependencies();
+            List<UvLockRequirement> declared = root.getMetadata() != null ? root.getMetadata().getRequiresDist() : null;
+            for (String extra : extrasGetting(extraGroup, declared)) {
+                List<UvLockDependency> edges = extras == null ? null : extras.get(extra);
+                UvLockDependency has = edges == null ? null : edges.stream()
+                        .filter(e -> e.getName().equals(edge.getName())).findFirst().orElse(null);
+                if (!includedExtras(extra, declared).get(extraGroup) || has != null && !has.equals(edge)) {
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, edge.getName(),
+                            "The extra " + extra + " gets " + edge.getName() + " from several of the project's extras or " +
+                                    "under a condition, which the native engine does not combine");
+                }
+                if (has == null) {
+                    extras = addGroupEdge(extras, extra, edge);
+                }
+            }
+            return extras;
+        }
+
+        private static Map<String, List<UvLockDependency>> addGroupEdge(@Nullable Map<String, List<UvLockDependency>> groups,
+                                                                        String group, UvLockDependency edge) {
+            Map<String, List<UvLockDependency>> updated = groups != null ? new TreeMap<>(groups) : new TreeMap<>();
+            updated.put(group, addEdgeSorted(updated.get(group), edge));
+            return updated;
         }
 
         private static List<UvLockDependency> addEdgeSorted(@Nullable List<UvLockDependency> edges, UvLockDependency edge) {
@@ -2289,7 +2573,7 @@ public final class UvLockEngine {
                         marker != null && forks != null && !reachesForks(marker, activeExtras, forks)) {
                     continue;
                 }
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, target,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, target,
                         "Editing a fork-duplicated package is not supported by the native engine");
             }
         }
@@ -2309,7 +2593,7 @@ public final class UvLockEngine {
             int index = singlePackageIndex(target);
             UvLockPackage old = packages.get(index);
             if (old.getResolutionMarkers() != null || old.getSource().getType() != UvLockSource.Type.REGISTRY) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, target,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, target,
                         "Splitting " + target + " across the lock's forks is supported for a single registry entry " +
                                 "only");
             }
@@ -2388,7 +2672,7 @@ public final class UvLockEngine {
                                     .withMarker(both.tryToString()));
                         }
                     } catch (MarkerParser.MarkerSyntaxException e) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, edge.getName(),
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, edge.getName(),
                                 "Qualifying edges into " + edge.getName() + " needs the marker \"" +
                                         edge.getMarker() + "\"");
                     }
@@ -2539,7 +2823,7 @@ public final class UvLockEngine {
             }
             for (PythonVersionSpecifierSet constraint : gatherConstraints(target, rewritten::contains)) {
                 if (!constraint.contains(version, true)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, target,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, target,
                             "Updating " + target + " to satisfy a new requirement would require revising an " +
                                     "already-updated package (backtracking), which the native engine does not support");
                 }
@@ -2563,7 +2847,7 @@ public final class UvLockEngine {
             }
             CoreMetadata metadata = pkg.getSource().getType() == UvLockSource.Type.REGISTRY ? metadataFor(pkg) : null;
             if (metadata == null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg.getName(),
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg.getName(),
                         "Cannot read the metadata of " + pkg.getName() + " " + pkg.getVersion() +
                                 " to build its optional-dependencies groups " + missing);
             }
@@ -2582,17 +2866,9 @@ public final class UvLockEngine {
         }
 
         private void checkNoUvResolutionOverrides(String pkg) {
-            Toml.Table uvTable = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uvTable != null) {
-                for (Toml value : uvTable.getValues()) {
-                    if (value instanceof Toml.KeyValue) {
-                        String key = UvLockToml.keyName((Toml.KeyValue) value);
-                        if ("required-environments".equals(key)) {
-                            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
-                                    "Version selection under [tool.uv] " + key + " is not supported");
-                        }
-                    }
-                }
+            if (pyproject.getUv() != null && pyproject.getUv().isRequiredEnvironments()) {
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
+                        "Version selection under [tool.uv] required-environments is not supported");
             }
         }
 
@@ -2600,20 +2876,19 @@ public final class UvLockEngine {
 
         // only the plain name-and-specifier shape uv records under [manifest] constraints is reproduced
         private void readConstraintDependencies() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
-            if (uv == null) {
+            if (pyproject.getUv() == null) {
                 return;
             }
-            for (String spec : UvLockToml.stringArray(uv, "constraint-dependencies")) {
+            for (String spec : pyproject.getUv().getConstraintDependencies()) {
                 Pep508Requirement requirement = Pep508Requirement.parse(spec);
                 if (requirement == null) {
-                    throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                    throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                             "Unparseable constraint-dependencies entry: " + spec);
                 }
                 String name = requirement.getCanonicalName();
                 if (requirement.getMarker() != null || !requirement.getExtras().isEmpty() ||
                         requirement.getUrl() != null || constraintDependencies.containsKey(name)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                             "Only one plain version constraint per package is supported under [tool.uv] " +
                                     "constraint-dependencies: " + spec);
                 }
@@ -2624,19 +2899,19 @@ public final class UvLockEngine {
 
         // only one plain override per package, as uv records it under [manifest] overrides, is reproduced
         private void readOverrideDependencies() {
-            Toml.Table uv = UvLockToml.findTable(pyproject, "tool.uv");
             List<UvLockRequirement> declared = new ArrayList<>();
-            List<String> specs = uv == null ? Collections.<String>emptyList() : UvLockToml.stringArray(uv, "override-dependencies");
+            List<String> specs = pyproject.getUv() == null ? Collections.<String>emptyList() :
+                    pyproject.getUv().getOverrideDependencies();
             for (String spec : specs) {
                 Pep508Requirement requirement = Pep508Requirement.parse(spec);
                 if (requirement == null) {
-                    throw new EngineFailure(Reason.MALFORMED_MANIFEST, null,
+                    throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_MANIFEST, null,
                             "Unparseable override-dependencies entry: " + spec);
                 }
                 String name = requirement.getCanonicalName();
                 if (requirement.getMarker() != null || requirement.getUrl() != null ||
                         overrideDependencies.containsKey(name)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                             "Only one plain override per package is supported under [tool.uv] " +
                                     "override-dependencies: " + spec);
                 }
@@ -2649,7 +2924,7 @@ public final class UvLockEngine {
             List<UvLockRequirement> recorded = lock.getManifest() != null && lock.getManifest().getOverrides() != null ?
                     lock.getManifest().getOverrides() : emptyList();
             if (!new HashSet<>(declared).equals(new HashSet<>(recorded))) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Changing [tool.uv] override-dependencies is not supported by the native engine");
             }
         }
@@ -2744,7 +3019,7 @@ public final class UvLockEngine {
         private int singlePackageIndex(String canonicalName) {
             int found = findSinglePackage(canonicalName);
             if (found < 0) {
-                throw new EngineFailure(Reason.MALFORMED_LOCK, canonicalName,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, canonicalName,
                         "Declared package has no [[package]] entry in the lock");
             }
             return found;
@@ -2755,7 +3030,7 @@ public final class UvLockEngine {
             for (int i = 0; i < packages.size(); i++) {
                 if (packages.get(i).getName().equals(canonicalName)) {
                     if (found >= 0) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, canonicalName,
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, canonicalName,
                                 "Editing a fork-duplicated package is not supported by the native engine");
                     }
                     found = i;
@@ -2807,7 +3082,7 @@ public final class UvLockEngine {
             if (notFound != null) {
                 throw notFound;
             }
-            throw new EngineFailure(new Failure(Reason.PACKAGE_NOT_FOUND, canonicalName, null,
+            throw new EngineFailure(new Failure(Kind.PM_REJECTS, Reason.PACKAGE_NOT_FOUND, canonicalName, null,
                     "No configured index lists " + canonicalName));
         }
 
@@ -2831,12 +3106,10 @@ public final class UvLockEngine {
         // a file without an upload time is excluded too, as uv cannot place it before the cutoff
         private boolean excludedAsNewer(String pkg, PackageFile file) {
             Instant cutoff = excludeNewerCutoff;
-            Map<String, Object> perPackage = lock.getOptions() != null ? lock.getOptions().getExcludeNewerPackage() : null;
-            Object override = perPackage != null ? perPackage.get(pkg) : null;
-            if (Boolean.FALSE.equals(override)) {
-                return false;
-            } else if (override instanceof String) {
-                cutoff = Instant.parse((String) override);
+            Map<String, UvLockOptions.PackageCutoff> perPackage = lock.getOptions() != null ? lock.getOptions().getExcludeNewerPackage() : null;
+            UvLockOptions.PackageCutoff override = perPackage != null ? perPackage.get(pkg) : null;
+            if (override != null) {
+                cutoff = override.getTimestamp() == null ? null : cutoff(override.getTimestamp(), override.getSpan(), now);
             }
             if (cutoff == null) {
                 return false;
@@ -3121,21 +3394,21 @@ public final class UvLockEngine {
                     return metadata;
                 }
                 if (sdist == null) {
-                    throw new EngineFailure(new Failure(Reason.INDEX_UNREACHABLE, pkg, indexUrl,
+                    throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.INDEX_UNREACHABLE, pkg, indexUrl,
                             "Could not fetch dependency metadata for " + wheel.getFilename()));
                 }
             }
             if (sdist == null) {
-                throw new EngineFailure(new Failure(Reason.RESOLUTION_CONFLICT, pkg, indexUrl,
+                throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, pkg, indexUrl,
                         "No wheel or sdist distribution available"));
             }
             CoreMetadata metadata = SdistMetadataReader.read(http, sdist.getUrl());
             if (metadata == null) {
-                throw new EngineFailure(new Failure(Reason.DYNAMIC_SDIST_METADATA, pkg, indexUrl,
+                throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg, indexUrl,
                         "Could not read PKG-INFO from " + sdist.getFilename()));
             }
             if (!metadata.hasStaticRequiresDist()) {
-                throw new EngineFailure(new Failure(Reason.DYNAMIC_SDIST_METADATA, pkg, indexUrl,
+                throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg, indexUrl,
                         "Sdist metadata of " + sdist.getFilename() + " does not declare static " +
                                 "Requires-Dist (PEP 643); resolving would require executing a build"));
             }
@@ -3169,11 +3442,11 @@ public final class UvLockEngine {
             for (String raw : overridden(metadata.getRequiresDist())) {
                 Pep508Requirement requirement = Pep508Requirement.parse(raw);
                 if (requirement == null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                             "Unparseable requirement of the new version: " + raw);
                 }
                 if (requirement.getUrl() != null) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                             "The new version requires a direct URL dependency: " + raw);
                 }
                 int semi = raw.indexOf(';');
@@ -3194,7 +3467,7 @@ public final class UvLockEngine {
                         continue;
                     }
                     if (marker != null && markeredAddClosure.contains(pkg)) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                                 "Adding a conditional dependency whose closure has a marker-gated edge (" +
                                         target + ") requires marker-space resolution, " +
                                         "which the native engine does not support");
@@ -3293,7 +3566,7 @@ public final class UvLockEngine {
                     forks = next;
                 }
             } catch (MarkerParser.MarkerSyntaxException e) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                         "Splitting the resolution on the marker \"" + marker + "\" is not supported");
             }
         }
@@ -3305,7 +3578,7 @@ public final class UvLockEngine {
             }
             PythonVersion locked = PythonVersion.parse(packages.get(findSinglePackage(target)).getVersion());
             if (locked == null) {
-                throw new EngineFailure(Reason.MALFORMED_LOCK, target,
+                throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, target,
                         "Locked version of " + target + " is not PEP 440");
             }
             if (marker != null && requirement.getSpecifiers() != null &&
@@ -3327,7 +3600,7 @@ public final class UvLockEngine {
             pending.remove();
             List<String> all = forks != null ? inSolveOrder(forks) : lock.getResolutionMarkers();
             if (all == null) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, target,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, target,
                         "Requirements on " + target + " move it in part of the range without forking it");
             }
             PythonVersion locked =
@@ -3410,7 +3683,7 @@ public final class UvLockEngine {
                     }
                     PythonVersion floor = requiredPythonFloor(byVersion.get(newest));
                     if (floor == null) {
-                        throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                        throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                                 name + " " + newest + " forks the resolution on a requires-python the engine " +
                                         "cannot place");
                     }
@@ -3459,11 +3732,11 @@ public final class UvLockEngine {
                         }
                     }
                 } catch (MarkerParser.MarkerSyntaxException e) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, packages.get(i).getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, packages.get(i).getName(),
                             "Re-expressing " + packages.get(i).getName() + "'s forks needs its recorded markers");
                 }
                 if (refined.isEmpty()) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, packages.get(i).getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, packages.get(i).getName(),
                             "The run's forks leave " + packages.get(i).getName() + " no fork of its own");
                 }
                 packages.set(i, packages.get(i).withResolutionMarkers(refined));
@@ -3495,7 +3768,7 @@ public final class UvLockEngine {
                     for (String fork : forks) {
                         PyRange r = forkRange(fork);
                         if (r != null && r.lower != null && admitsPythonFrom(e.getValue(), r.lower)) {
-                            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, name,
+                            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, name,
                                     name + " " + e.getKey() + " fits the fork " + fork +
                                             " but not the whole Python range");
                         }
@@ -3532,7 +3805,7 @@ public final class UvLockEngine {
                 if (byExtra != null) {
                     return byExtra;
                 }
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                         "Extra-gated requirement marker \"" + rawMarker + "\" is not a disjunction of and-chains with " +
                                 "one extra == clause each; placing it in optional-dependencies groups is not supported by " +
                                 "the native engine");
@@ -3602,7 +3875,7 @@ public final class UvLockEngine {
                     break;
                 }
             }
-            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                     "Multiple requirements on " + edge.getName() + " need marker-aware merging");
         }
 
@@ -3674,7 +3947,7 @@ public final class UvLockEngine {
             }
             for (String extra : extras) {
                 if (!gated.contains(extra)) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                             pkg + " " + version + " does not gate any requirement on extra '" + extra +
                                     "', which an edge activates. The native engine cannot drop the extra from that edge.");
                 }
@@ -3704,14 +3977,14 @@ public final class UvLockEngine {
                     return oldEdge.getMarker();
                 }
             }
-            throw new EngineFailure(Reason.RESOLUTION_REQUIRED, pkg,
+            throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg,
                     "Cannot reproduce uv's recorded form of dependency marker \"" + rawMarker + "\"");
         }
 
         private UvLockArtifact toArtifact(String pkg, UvIndex index, PackageFile file) {
             String sha256 = file.getSha256() != null ? file.getSha256() : downloadAndHash(file.getUrl());
             if (sha256 == null) {
-                throw new EngineFailure(new Failure(Reason.HASH_UNAVAILABLE, pkg, index.getIndex().getUrl(),
+                throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.HASH_UNAVAILABLE, pkg, index.getIndex().getUrl(),
                         "The index lists " + file.getFilename() +
                                 " without a sha256 digest, and it could not be downloaded to hash"));
             }
@@ -3797,13 +4070,13 @@ public final class UvLockEngine {
                 MarkerTree marker = (edge.getMarker() == null ? MarkerTree.trueIn(interner) :
                         MarkerTree.parse(interner, edge.getMarker())).and(declared);
                 if (marker.isFalse()) {
-                    throw new EngineFailure(Reason.RESOLUTION_REQUIRED, edge.getName(),
+                    throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, edge.getName(),
                             "Removing the declarations that reach " + edge.getName() + " " + edge.getVersion() +
                                     " changes the lock's forks, which the native engine does not reproduce");
                 }
                 return edge.withMarker(marker.isTrue() ? null : marker.tryToString());
             } catch (MarkerParser.MarkerSyntaxException e) {
-                throw new EngineFailure(Reason.RESOLUTION_REQUIRED, edge.getName(),
+                throw new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, edge.getName(),
                         "Narrowing the edge into " + edge.getName() + " needs the marker \"" + edge.getMarker() + "\"");
             }
         }
@@ -3940,7 +4213,7 @@ public final class UvLockEngine {
                 }
             }
             if (!violations.isEmpty()) {
-                throw new EngineFailure(new Failure(Reason.PIN_EXCLUDED_BY_PYTHON,
+                throw new EngineFailure(new Failure(Kind.CANNOT_KNOW, Reason.PIN_EXCLUDED_BY_PYTHON,
                         violatingPackages.size() == 1 ? violatingPackages.get(0) : null,
                         null,
                         "Pinned versions incompatible with requires-python " + lock.getRequiresPython() +

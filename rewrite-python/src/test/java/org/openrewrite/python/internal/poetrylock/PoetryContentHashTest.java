@@ -24,6 +24,7 @@ import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.openrewrite.python.internal.poetrylock.PoetryLockFixtures.resource;
 
 class PoetryContentHashTest {
@@ -38,6 +39,17 @@ class PoetryContentHashTest {
     void upgradePairHashes() {
         assertHashMatches("i-upgrade/pyproject.toml.before", "i-upgrade/poetry.lock.before");
         assertHashMatches("i-upgrade/pyproject.toml.after", "i-upgrade/poetry.lock.after");
+    }
+
+    @Test
+    void refusesASectionPoetryCannotRead() {
+        assertThatIllegalArgumentException()
+          .isThrownBy(() -> PoetryProjection.of(parseToml("""
+            [project]
+            name = "app"
+            dependencies = "requests"
+            """)))
+          .withMessageContaining("project.dependencies");
     }
 
     private void assertHashMatches(String pyprojectResource, String lockResource) {

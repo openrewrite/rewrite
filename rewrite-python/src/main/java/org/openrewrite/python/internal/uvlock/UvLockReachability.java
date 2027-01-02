@@ -17,13 +17,14 @@ package org.openrewrite.python.internal.uvlock;
 
 import static java.util.Objects.requireNonNull;
 import java.util.Objects;
-import org.openrewrite.python.internal.uvlock.marker.MarkerTree;
-import org.openrewrite.python.internal.uvlock.marker.MarkerParser;
-import org.openrewrite.python.internal.uvlock.marker.Ranges;
+import org.openrewrite.python.internal.uvlock.markers.MarkerTree;
+import org.openrewrite.python.internal.uvlock.markers.MarkerParser;
+import org.openrewrite.python.internal.uvlock.markers.Ranges;
 import org.openrewrite.python.internal.pep440.PythonVersion;
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 
 import java.util.*;
@@ -292,7 +293,7 @@ final class UvLockReachability {
     }
 
     private static EngineFailure unsupported(String what) {
-        return new EngineFailure(Reason.RESOLUTION_REQUIRED, null,
+        return new EngineFailure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null,
                 "Simplifying dependency markers under reachability is not supported for " + what);
     }
 
@@ -382,7 +383,7 @@ final class UvLockReachability {
             found = i;
         }
         if (found < 0) {
-            throw new EngineFailure(Reason.MALFORMED_LOCK, edge.getName(),
+            throw new EngineFailure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, edge.getName(),
                     "Dependency edge to " + edge.getName() + " has no [[package]] entry");
         }
         return found;

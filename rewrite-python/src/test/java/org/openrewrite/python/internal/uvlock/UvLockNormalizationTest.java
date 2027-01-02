@@ -39,6 +39,12 @@ class UvLockNormalizationTest {
         // a zero segment is still a zero, and a non-release part is left alone
         assertThat(normalizeRequiresDistSpecifier(">=1.0.0")).isEqualTo(">=1.0.0");
         assertThat(normalizeRequiresDistSpecifier("==1.0.0rc01")).isEqualTo("==1.0.0rc1");
+        // uv 0.14.0
+        assertThat(normalizeRequiresDistSpecifier("~=0.53b")).isEqualTo("~=0.53b0");
+        assertThat(normalizeRequiresDistSpecifier(">=8.0.0rc0,<9.0.0-rc1")).isEqualTo(">=8.0.0rc0,<9.0.0rc1");
+        assertThat(normalizeRequiresDistSpecifier("~=1.16.0.alpha.0")).isEqualTo("~=1.16.0a0");
+        assertThat(normalizeRequiresDistSpecifier(">=24.0.0.post00")).isEqualTo(">=24.0.0.post0");
+        assertThat(normalizeRequiresDistSpecifier(">=3.0.dev0")).isEqualTo(">=3.0.dev0");
         assertThat(normalizeRequiresDistSpecifier("==2024.06.*")).isEqualTo("==2024.6.*");
     }
 

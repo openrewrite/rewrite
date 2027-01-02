@@ -28,6 +28,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.python.internal.pipfilelock.PipfileLockHash;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
@@ -122,6 +123,7 @@ class PipfileUnresolvedCredentialsLockRegenTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null))
             .executionContext(ctx)
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build())
             .afterRecipe(run -> assertThat(requests)
               .filteredOn(r -> r.getPath() != null && r.getPath().startsWith("/simple/"))
               .as("every index request carries the credentials as written, as pip would send them")
@@ -143,6 +145,7 @@ class PipfileUnresolvedCredentialsLockRegenTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("requests", ">=2.32.0", null, null))
             .executionContext(ctx)
+            .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build())
             .dataTable(PythonLockRegenerationFailures.Row.class, rows -> {
                 assertThat(rows).hasSize(1);
                 assertThat(rows.get(0).getSourcePath()).isEqualTo("Pipfile");

@@ -18,6 +18,7 @@ package org.openrewrite.python.internal.uvlock;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -434,13 +435,21 @@ public final class UvLockReader {
         return new UvLockOptions(resolutionMode, prereleaseMode, forkStrategy, excludeNewer, excludeNewerSpan, null);
     }
 
-    private static Map<String, Object> toExcludeNewerPackage(Map<String, Object> map) {
+    private static Map<String, UvLockOptions.PackageCutoff> toExcludeNewerPackage(Map<String, Object> map) {
+        Map<String, UvLockOptions.PackageCutoff> cutoffs = new LinkedHashMap<>();
         for (Map.Entry<String, Object> e : map.entrySet()) {
-            if (!(e.getValue() instanceof String) && !Boolean.FALSE.equals(e.getValue())) {
-                throw new UvLockFormatException("Expected a timestamp or false for [options.exclude-newer-package] " + e.getKey());
+            Object value = e.getValue();
+            Map<?, ?> relative = value instanceof Map ? (Map<?, ?>) value : Collections.emptyMap();
+            if (value instanceof String || Boolean.FALSE.equals(value)) {
+                cutoffs.put(e.getKey(), new UvLockOptions.PackageCutoff(value instanceof String ? (String) value : null, null));
+            } else if (relative.size() == 2 && relative.get("timestamp") instanceof String && relative.get("span") instanceof String) {
+                cutoffs.put(e.getKey(), new UvLockOptions.PackageCutoff((String) relative.get("timestamp"), (String) relative.get("span")));
+            } else {
+                throw new UvLockFormatException("Expected a timestamp, a timestamp with a span or false for " +
+                        "[options.exclude-newer-package] " + e.getKey());
             }
         }
-        return map;
+        return cutoffs;
     }
 
     private static UvLockManifest toManifest(Map<String, Object> map) {

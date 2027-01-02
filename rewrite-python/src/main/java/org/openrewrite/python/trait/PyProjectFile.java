@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.python.internal.PyProjectHelper;
@@ -22,9 +23,14 @@ import org.openrewrite.toml.tree.TomlType;
 import org.openrewrite.trait.SimpleTraitMatcher;
 
 import java.util.*;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
+import static java.util.Collections.singleton;
 import static java.util.Collections.singletonMap;
+import static java.util.stream.Collectors.toList;
 import static org.openrewrite.internal.ListUtils.concat;
+import static org.openrewrite.python.trait.PythonDependency.POETRY_DEPENDENCIES;
 
 @Value
 public class PyProjectFile implements PythonDependencyFile {
@@ -33,33 +39,48 @@ public class PyProjectFile implements PythonDependencyFile {
     PythonResolutionResult marker;
 
     @Override
+    public boolean declares(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return PythonDependencyFile.super.declares(packageName, scope, groupName) ||
+               poetryDeclarations(packageName, scope, groupName).findFirst().isPresent();
+    }
+
+    /**
+     * The marker leaves Poetry's own tables out, so these come from the document.
+     */
+    private Stream<PythonDependency> poetryDeclarations(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return new PythonDependency.Matcher().packageName(packageName).scope(scope).groupName(groupName)
+                .lower(cursor).filter(PythonDependency::isPoetry);
+    }
+
+    @Override
+    public @Nullable String whyNotEdited(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return !new PoetryTables((Toml.Document) getTree()).declare(packageName, scope, groupName) ||
+               poetryDeclarations(packageName, scope, groupName).findFirst().isPresent() ? null :
+                "it declares " + packageName + " in [tool.poetry] with dotted keys or an inline table, which is not edited";
+    }
+
+    @Override
+    public String whyNotAdded(@Nullable String scope, @Nullable String groupName) {
+        PoetryTables poetry = new PoetryTables((Toml.Document) getTree());
+        String table = (scope == null ? POETRY_DEPENDENCIES : scope) + (groupName == null ? "" : "." + groupName + ".dependencies");
+        return poetry.takeAdditions(scope) && poetry.hasTable(scope, groupName) ?
+                "it writes [" + table + "] with a table for each package, dotted keys or an inline table, which is not added to" :
+                PythonDependencyFile.super.whyNotAdded(scope, groupName);
+    }
+
+    @Override
+    public boolean addsToPoetryTable() {
+        return new PoetryTables((Toml.Document) getTree()).holdMainDependencies();
+    }
+
+    @Override
     public PyProjectFile withUpgradedVersions(Map<String, String> upgrades, @Nullable String scope, @Nullable String groupName) {
         Toml.Document doc = (Toml.Document) getTree();
-        Toml.Document result = (Toml.Document) new TomlIsoVisitor<Map<String, String>>() {
-            @Override
-            public Toml.Literal visitLiteral(Toml.Literal literal, Map<String, String> u) {
-                if (scope != null && !isInsideTargetArray(getCursor(), scope, groupName)) {
-                    return literal;
-                }
-
-                String spec = literal.getValue().toString();
-                String packageName = PyProjectHelper.extractPackageName(spec);
-                if (packageName == null) {
-                    return literal;
-                }
-
-                String fixVersion = PythonDependencyFile.getByNormalizedName(u, packageName);
-                if (fixVersion == null) {
-                    return literal;
-                }
-
-                String newSpec = PythonDependencyFile.rewritePep508Spec(spec, packageName, fixVersion);
-                if (!newSpec.equals(spec)) {
-                    return literal.withSource("\"" + newSpec + "\"").withValue(newSpec);
-                }
-                return literal;
-            }
-        }.visitNonNull(doc, upgrades, cursor.getParentOrThrow());
+        Toml.Document result = (Toml.Document) new PythonDependency.Matcher().scope(scope).groupName(groupName)
+                .<Map<String, String>>asVisitor((dependency, u) -> {
+                    String version = PythonDependencyFile.getByNormalizedName(u, dependency.getDeclaredName());
+                    return version == null ? dependency.getTree() : dependency.upgradeDeclaredVersion(version).getTree();
+                }).visitNonNull(doc, upgrades, cursor.getParentOrThrow());
         if (result != doc) {
             PythonResolutionResult updatedMarker = PythonDependencyFile.updateResolvedVersions(marker, upgrades);
             result = result.withMarkers(result.getMarkers().setByType(updatedMarker));
@@ -70,12 +91,23 @@ public class PyProjectFile implements PythonDependencyFile {
 
     @Override
     public PyProjectFile withAddedDependencies(Map<String, String> additions, @Nullable String scope, @Nullable String groupName) {
+        return withAddedDependencies(additions, scope, groupName, true);
+    }
+
+    private PyProjectFile withAddedDependencies(Map<String, String> additions, @Nullable String scope, @Nullable String groupName,
+                                                boolean caret) {
         Toml.Document doc = (Toml.Document) getTree();
         Toml.Document original = doc;
         for (Map.Entry<String, String> entry : additions.entrySet()) {
-            if (PyProjectHelper.findDependencyInScope(marker, entry.getKey(), scope, groupName) == null) {
-                String pep508 = entry.getKey() + PyProjectHelper.normalizeVersionConstraint(entry.getValue());
-                doc = addDependencyToArray(doc, pep508, scope, groupName);
+            if (!declares(entry.getKey(), scope, groupName)) {
+                PoetryTables poetry = new PoetryTables(doc);
+                if (poetry.takeAdditions(scope)) {
+                    doc = poetry.add(entry.getKey(), PythonDependency.poetryConstraint(entry.getValue()),
+                            scope == null ? POETRY_DEPENDENCIES : scope, groupName, caret);
+                    continue;
+                }
+                String constraint = PyProjectHelper.normalizeVersionConstraint(entry.getValue());
+                doc = constraint == null ? doc : addDependencyToArray(doc, entry.getKey() + constraint, scope, groupName);
             }
         }
         if (doc != original) {
@@ -93,128 +125,213 @@ public class PyProjectFile implements PythonDependencyFile {
             normalizedNames.add(PythonResolutionResult.normalizeName(name));
         }
         Toml.Document doc = (Toml.Document) getTree();
+        PythonDependency.Matcher declaration = new PythonDependency.Matcher().scope(scope).groupName(groupName);
+        Toml.Document fromTables = new PoetryTables(doc).remove(declaration,
+                dependency -> normalizedNames.contains(PythonResolutionResult.normalizeName(dependency.getDeclaredName())));
+        Set<String> leftMain = namesLeavingPoetryMain(packageNames, doc, fromTables);
         Toml.Document result = (Toml.Document) new TomlIsoVisitor<Set<String>>() {
             @Override
             public Toml.Array visitArray(Toml.Array array, Set<String> names) {
-                Toml.Array a = super.visitArray(array, names);
-                if (scope != null && !PyProjectHelper.isInsideDependencyArray(getCursor(), scope, groupName)) {
-                    return a;
-                }
-
-                List<TomlRightPadded<Toml>> existingPadded = a.getPadding().getValues();
-                List<TomlRightPadded<Toml>> newPadded = new ArrayList<>();
-                boolean found = false;
-                int removedIdx = -1;
-
-                for (int i = 0; i < existingPadded.size(); i++) {
-                    TomlRightPadded<Toml> padded = existingPadded.get(i);
-                    Toml element = padded.getElement();
-
-                    if (element instanceof Toml.Literal) {
-                        Object val = ((Toml.Literal) element).getValue();
-                        if (val instanceof String) {
-                            String depName = PyProjectHelper.extractPackageName((String) val);
-                            if (depName != null && names.contains(PythonResolutionResult.normalizeName(depName))) {
-                                if (!found) {
-                                    removedIdx = i;
-                                }
-                                found = true;
-                                continue;
-                            }
-                        }
-                    }
-                    newPadded.add(padded);
-                }
-
-                if (!found) {
-                    return a;
-                }
-
-                if (removedIdx == 0 && !newPadded.isEmpty()) {
-                    TomlRightPadded<Toml> first = newPadded.get(0);
-                    if (!(first.getElement() instanceof Toml.Empty)) {
-                        Space originalPrefix = existingPadded.get(removedIdx).getElement().getPrefix();
-                        newPadded.set(0, first.map(el -> el.withPrefix(originalPrefix)));
-                    }
-                }
-
-                return a.getPadding().withValues(newPadded);
+                return without(super.visitArray(array, names), element -> declaration.get(element, getCursor())
+                        .filter(d -> names.contains(PythonResolutionResult.normalizeName(d.getDeclaredName())))
+                        .isPresent() || isExtraOf(leftMain, new Cursor(getCursor(), element)));
             }
-        }.visitNonNull(doc, normalizedNames, cursor.getParentOrThrow());
+        }.visitNonNull(fromTables, normalizedNames, cursor.getParentOrThrow());
         if (result != doc) {
             return new PyProjectFile(new Cursor(cursor.getParentOrThrow(), result), marker);
         }
         return this;
+    }
+
+    /**
+     * Those of {@code packageNames} that {@code [tool.poetry.dependencies]} no longer declares. Poetry refuses an extra
+     * that lists one.
+     */
+    private static Set<String> namesLeavingPoetryMain(Set<String> packageNames, Toml.Document before, Toml.Document after) {
+        Set<String> names = new HashSet<>();
+        for (String name : before == after ? Collections.<String>emptySet() : packageNames) {
+            if (new PoetryTables(before).declare(name, POETRY_DEPENDENCIES, null) &&
+                !new PoetryTables(after).declare(name, POETRY_DEPENDENCIES, null)) {
+                names.add(PythonResolutionResult.normalizeName(name));
+            }
+        }
+        return names;
+    }
+
+    private static boolean isExtraOf(Set<String> names, Cursor element) {
+        return !names.isEmpty() && PoetryTables.isInExtra(element) &&
+               names.contains(PythonResolutionResult.normalizeName((String) ((Toml.Literal) element.getValue()).getValue()));
+    }
+
+    private static Toml.Array without(Toml.Array a, Predicate<Toml> removed) {
+        List<TomlRightPadded<Toml>> existingPadded = a.getPadding().getValues();
+        List<TomlRightPadded<Toml>> newPadded = new ArrayList<>();
+        boolean found = false;
+        int removedIdx = -1;
+
+        for (int i = 0; i < existingPadded.size(); i++) {
+            TomlRightPadded<Toml> padded = existingPadded.get(i);
+            if (removed.test(padded.getElement())) {
+                if (!found) {
+                    removedIdx = i;
+                }
+                found = true;
+                continue;
+            }
+            newPadded.add(padded);
+        }
+
+        if (!found) {
+            return a;
+        }
+
+        if (removedIdx == 0 && !newPadded.isEmpty()) {
+            TomlRightPadded<Toml> first = newPadded.get(0);
+            if (!(first.getElement() instanceof Toml.Empty)) {
+                Space originalPrefix = existingPadded.get(removedIdx).getElement().getPrefix();
+                newPadded.set(0, first.map(el -> el.withPrefix(originalPrefix)));
+            }
+        }
+
+        return a.getPadding().withValues(newPadded);
+    }
+
+    /**
+     * Drops each old declaration that one of the new package in the same array covers, and raises that one. Others are
+     * left to be renamed, as an array can hold a package once for each marker.
+     */
+    private static Toml.Array merge(Toml.Array array, Cursor cursor, PythonDependency.Matcher oldDeclaration,
+                                    PythonDependency.Matcher newDeclaration, @Nullable String newVersion) {
+        Set<Toml> dropped = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Toml> covering = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Toml element : array.getValues()) {
+            PythonDependency old = oldDeclaration.get(element, cursor).orElse(null);
+            for (Toml other : old == null ? Collections.<Toml>emptyList() : array.getValues()) {
+                if (other != element && newDeclaration.get(other, cursor).filter(existing -> existing.covers(old)).isPresent()) {
+                    dropped.add(element);
+                    covering.add(other);
+                }
+            }
+        }
+        if (dropped.isEmpty()) {
+            return array;
+        }
+        Toml.Array raised = array.withValues(ListUtils.map(array.getValues(), element -> covering.contains(element) ?
+                newDeclaration.get(element, cursor).map(existing -> existing.raisedTo(newVersion).getTree()).orElse(element) : element));
+        return without(raised, dropped::contains);
     }
 
     @Override
     public PyProjectFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName) {
-        String normalizedOld = PythonResolutionResult.normalizeName(oldPackageName);
+        PythonDependency.Matcher declaration = new PythonDependency.Matcher().packageName(oldPackageName)
+                .scope(scope).groupName(groupName);
+        if (newVersion != null && PyProjectHelper.normalizeVersionConstraint(newVersion) == null &&
+            declaration.lower(cursor).anyMatch(dependency -> !dependency.isPoetry())) {
+            return this;
+        }
+        if (whyNotMerged(newPackageName, oldPackageName, scope, groupName) != null) {
+            return this;
+        }
         Toml.Document doc = (Toml.Document) getTree();
-        Toml.Document result = (Toml.Document) new TomlIsoVisitor<Integer>() {
+        PythonDependency.Matcher newDeclaration = new PythonDependency.Matcher().packageName(newPackageName).scope(scope).groupName(groupName);
+        // a table can't hold the new name twice
+        List<PythonDependency> replaced = declaredBeside(newPackageName, oldPackageName, scope, groupName);
+        Toml.Document unique = replaced.isEmpty() ? doc : (Toml.Document) newDeclaration
+                .<Integer>asVisitor(existing -> replaced.stream().anyMatch(existing::isInTableOf) ? existing.raisedTo(newVersion).getTree() : existing.getTree())
+                .visitNonNull(new PoetryTables(doc).remove(declaration, old -> !old.isDirectReference() && replaced.stream().anyMatch(old::isInTableOf)),
+                        0, cursor.getParentOrThrow());
+        boolean sameName = PythonResolutionResult.normalizeName(oldPackageName).equals(PythonResolutionResult.normalizeName(newPackageName));
+        Toml.Document merged = sameName ? unique : (Toml.Document) new TomlIsoVisitor<Integer>() {
             @Override
-            public Toml.Literal visitLiteral(Toml.Literal literal, Integer p) {
-                if (scope != null && !isInsideTargetArray(getCursor(), scope, groupName)) {
-                    return literal;
-                }
-                if (literal.getType() != TomlType.Primitive.String) {
-                    return literal;
-                }
-                Object val = literal.getValue();
-                if (!(val instanceof String)) {
-                    return literal;
-                }
-                String spec = (String) val;
-                String depName = PyProjectHelper.extractPackageName(spec);
-                if (depName == null || !PythonResolutionResult.normalizeName(depName).equals(normalizedOld)) {
-                    return literal;
-                }
-
-                String newSpec = buildChangedSpec(spec, depName, newPackageName, newVersion);
-                return literal.withSource("\"" + newSpec + "\"").withValue(newSpec);
+            public Toml.Array visitArray(Toml.Array array, Integer p) {
+                return merge(super.visitArray(array, p), getCursor(), declaration, newDeclaration, newVersion);
             }
-        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
+        }.visitNonNull(unique, 0, cursor.getParentOrThrow());
+        Toml.Document result = (Toml.Document) declaration
+                .<Integer>asVisitor(dependency -> {
+                    if (dependency.isDirectReference()) {
+                        return dependency.getTree();
+                    }
+                    PythonDependency changed = dependency.withDeclaredName(newPackageName);
+                    return (newVersion == null ? changed : changed.withDeclaredVersion(newVersion)).getTree();
+                }).visitNonNull(merged, 0, cursor.getParentOrThrow());
+        Set<String> leftMain = namesLeavingPoetryMain(singleton(oldPackageName), doc, result);
+        result = withExtraRenamed(result, leftMain, newPackageName);
         if (result != doc) {
             return new PyProjectFile(new Cursor(cursor.getParentOrThrow(), result), marker);
         }
         return this;
     }
 
-    private static String buildChangedSpec(String oldSpec, String oldName, String newName, @Nullable String newVer) {
-        StringBuilder sb = new StringBuilder(newName);
-
-        // Preserve extras
-        int extrasStart = oldSpec.indexOf('[', oldName.length());
-        int extrasEnd = oldSpec.indexOf(']', oldName.length());
-        if (extrasStart >= 0 && extrasEnd > extrasStart) {
-            sb.append(oldSpec, extrasStart, extrasEnd + 1);
-        }
-
-        if (newVer != null) {
-            sb.append(PyProjectHelper.normalizeVersionConstraint(newVer));
-        } else {
-            // Preserve original version constraint
-            String remaining = oldSpec.substring(oldName.length()).trim();
-            if (remaining.startsWith("[")) {
-                int end = remaining.indexOf(']');
-                if (end >= 0) {
-                    remaining = remaining.substring(end + 1).trim();
-                }
+    private Toml.Document withExtraRenamed(Toml.Document doc, Set<String> leftMain, String newPackageName) {
+        return leftMain.isEmpty() ? doc : (Toml.Document) new TomlIsoVisitor<Integer>() {
+            @Override
+            public Toml.Literal visitLiteral(Toml.Literal literal, Integer p) {
+                return isExtraOf(leftMain, getCursor()) ?
+                        literal.withSource(PythonDependency.quoteLike(literal.getSource(), newPackageName)).withValue(newPackageName) : literal;
             }
-            int markerIdx = remaining.indexOf(';');
-            String versionPart = markerIdx >= 0 ? remaining.substring(0, markerIdx).trim() : remaining.trim();
-            if (!versionPart.isEmpty()) {
-                sb.append(versionPart);
+        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
+    }
+
+    @Override
+    public boolean lists(String packageName) {
+        return TomlRequirements.list((Toml.Document) getTree(), packageName);
+    }
+
+    @Override
+    public PyProjectFile withRequirementEdit(RequirementEdit edit) {
+        Toml.Document doc = (Toml.Document) getTree();
+        PoetryTables poetry = new PoetryTables(doc);
+        // a table can't hold the new name twice
+        Toml.Document unique = !edit.isRemoval() && !edit.isReplacement() ? doc : poetry.remove(
+                new PythonDependency.Matcher().packageName(edit.getPackageName()),
+                old -> edit.isRemoval() || poetry.declare(edit.getNewPackageName(), old.getScope(), old.getGroupName()));
+        Toml.Document tables = edit.isRemoval() ? unique :
+                TomlRequirements.inTables(unique, edit, "python", "<" + edit.getBelowPython());
+        Set<String> leftMain = namesLeavingPoetryMain(singleton(edit.getPackageName()), doc, tables);
+        Toml.Document extras = edit.isReplacement() ? withExtraRenamed(tables, leftMain, edit.getNewPackageName()) :
+                withoutExtras(tables, leftMain);
+        Toml.Document result = TomlRequirements.inArrays(extras, edit);
+        return result == doc ? this : new PyProjectFile(new Cursor(cursor.getParentOrThrow(), result), marker);
+    }
+
+    private Toml.Document withoutExtras(Toml.Document doc, Set<String> leftMain) {
+        return leftMain.isEmpty() ? doc : (Toml.Document) new TomlIsoVisitor<Integer>() {
+            @Override
+            public Toml.Array visitArray(Toml.Array array, Integer p) {
+                return without(super.visitArray(array, p), element -> isExtraOf(leftMain, new Cursor(getCursor(), element)));
+            }
+        }.visitNonNull(doc, 0, cursor.getParentOrThrow());
+    }
+
+    /**
+     * The declarations of {@code oldPackageName} in a Poetry table that also declares {@code newPackageName}.
+     */
+    private List<PythonDependency> declaredBeside(String newPackageName, String oldPackageName, @Nullable String scope, @Nullable String groupName) {
+        PoetryTables poetry = new PoetryTables((Toml.Document) getTree());
+        return poetryDeclarations(oldPackageName, scope, groupName)
+                .filter(old -> !old.isDirectReference() && !old.matches(newPackageName) &&
+                               poetry.declare(newPackageName, old.getScope(), old.getGroupName()))
+                .collect(toList());
+    }
+
+    @Override
+    public @Nullable String whyNotDeclared(String packageName, @Nullable String insteadOf, @Nullable String scope) {
+        return insteadOf == null ? null : whyNotMerged(packageName, insteadOf, scope, null);
+    }
+
+    private @Nullable String whyNotMerged(String newPackageName, String oldPackageName, @Nullable String scope, @Nullable String groupName) {
+        for (PythonDependency old : declaredBeside(newPackageName, oldPackageName, scope, groupName)) {
+            PythonDependency existing = poetryDeclarations(newPackageName, old.getScope(), old.getGroupName()).findFirst().orElse(null);
+            if (existing == null) {
+                return whyNotEdited(newPackageName, old.getScope(), old.getGroupName());
+            }
+            if (!existing.covers(old)) {
+                return "it already declares " + newPackageName + ", for fewer environments or extras than " + oldPackageName +
+                       ", and a table of [tool.poetry] can't hold it twice";
             }
         }
-
-        // Preserve environment markers
-        int semiIdx = oldSpec.indexOf(';');
-        if (semiIdx >= 0) {
-            sb.append("; ").append(oldSpec.substring(semiIdx + 1).trim());
-        }
-
-        return sb.toString();
+        return null;
     }
 
     @Override
@@ -225,8 +342,8 @@ public class PyProjectFile implements PythonDependencyFile {
         } else if (pm == PythonResolutionResult.PackageManager.Pdm) {
             return pinViaPdmOverrides(pins);
         } else {
-            // Fallback: add as direct dependency
-            return withAddedDependencies(pins, scope, groupName);
+            // Fallback: add as direct dependency. What needs the package now may need a later major than a caret allows.
+            return withAddedDependencies(pins, scope, groupName, false);
         }
     }
 
@@ -266,6 +383,9 @@ public class PyProjectFile implements PythonDependencyFile {
 
     private static Toml.Document addPdmOverride(Toml.Document doc, String packageName, String version) {
         String normalizedVersion = PyProjectHelper.normalizeVersionConstraint(version);
+        if (normalizedVersion == null) {
+            return doc;
+        }
         return (Toml.Document) new TomlIsoVisitor<Integer>() {
             @Override
             public Toml.Table visitTable(Toml.Table table, Integer p) {
@@ -296,30 +416,9 @@ public class PyProjectFile implements PythonDependencyFile {
     }
 
     private static Toml.Document upgradePdmOverride(Toml.Document doc, String packageName, String version) {
-        String normalizedName = PythonResolutionResult.normalizeName(packageName);
-        String normalizedVersion = PyProjectHelper.normalizeVersionConstraint(version);
-        return (Toml.Document) new TomlIsoVisitor<Integer>() {
-            @Override
-            public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, Integer p) {
-                Toml.KeyValue kv = super.visitKeyValue(keyValue, p);
-                if (!PyProjectHelper.isInsidePdmOverridesTable(getCursor())) {
-                    return kv;
-                }
-                String keyName = PyProjectHelper.extractKeyName(kv);
-                if (keyName == null || !PythonResolutionResult.normalizeName(keyName).equals(normalizedName)) {
-                    return kv;
-                }
-                if (!(kv.getValue() instanceof Toml.Literal)) {
-                    return kv;
-                }
-                Toml.Literal literal = (Toml.Literal) kv.getValue();
-                if (normalizedVersion.equals(literal.getValue()) || literal.getValue() instanceof String &&
-                        PyProjectHelper.startsAtOrAbove((String) literal.getValue(), normalizedVersion)) {
-                    return kv;
-                }
-                return kv.withValue(literal.withSource("\"" + normalizedVersion + "\"").withValue(normalizedVersion));
-            }
-        }.visitNonNull(doc, 0);
+        return (Toml.Document) new PythonDependency.Matcher().packageName(packageName).scope("tool.pdm.overrides")
+                .<Integer>asVisitor(override -> override.upgradeDeclaredVersion(version).getTree())
+                .visitNonNull(doc, 0);
     }
 
     private static Toml.Document addDependencyToArray(Toml.Document d, String pep508,
@@ -378,50 +477,28 @@ public class PyProjectFile implements PythonDependencyFile {
     @Override
     public PyProjectFile withDependencySearchMarkers(Map<String, String> packageMessages, @Nullable String scope, @Nullable String groupName, ExecutionContext ctx) {
         Toml.Document doc = (Toml.Document) getTree();
-        Toml.Document result = (Toml.Document) new TomlIsoVisitor<Map<String, String>>() {
-            @Override
-            public Toml.Literal visitLiteral(Toml.Literal literal, Map<String, String> msgs) {
-                if (scope != null && !isInsideTargetArray(getCursor(), scope, groupName)) {
-                    return literal;
-                }
-                if (literal.getType() != TomlType.Primitive.String) {
-                    return literal;
-                }
-                Object val = literal.getValue();
-                if (!(val instanceof String)) {
-                    return literal;
-                }
-
-                String spec = (String) val;
-                String packageName = PyProjectHelper.extractPackageName(spec);
-                if (packageName == null) {
-                    return literal;
-                }
-
-                String normalizedName = PythonResolutionResult.normalizeName(packageName);
-                String message = msgs.get(normalizedName);
-                if (message != null) {
-                    return SearchResult.found(literal, message);
-                }
-                return literal;
-            }
-        }.visitNonNull(doc, packageMessages, cursor.getParentOrThrow());
+        Toml.Document result = (Toml.Document) new PythonDependency.Matcher().scope(scope).groupName(groupName)
+                .<Map<String, String>>asVisitor((dependency, msgs) -> {
+                    String message = msgs.get(PythonResolutionResult.normalizeName(dependency.getDeclaredName()));
+                    return message == null ? dependency.getTree() : SearchResult.found(dependency.getTree(), message);
+                }).visitNonNull(doc, packageMessages, cursor.getParentOrThrow());
         if (result != doc) {
             return new PyProjectFile(new Cursor(cursor.getParentOrThrow(), result), marker);
         }
         return this;
     }
 
-    private static boolean isInsideTargetArray(Cursor cursor, @Nullable String scope, @Nullable String groupName) {
-        try {
-            Cursor arrayCursor = cursor.dropParentUntil(v -> v instanceof Toml.Array);
-            return PyProjectHelper.isInsideDependencyArray(arrayCursor, scope, groupName);
-        } catch (IllegalStateException e) {
-            return false;
-        }
-    }
-
     public static class Matcher extends SimpleTraitMatcher<PyProjectFile> {
+        private boolean unresolved;
+
+        /**
+         * Match a file that the parser left without a marker too. The trait's marker then has what the file declares.
+         */
+        public Matcher unresolved() {
+            unresolved = true;
+            return this;
+        }
+
         @Override
         protected @Nullable PyProjectFile test(Cursor cursor) {
             Object value = cursor.getValue();
@@ -429,7 +506,12 @@ public class PyProjectFile implements PythonDependencyFile {
                 Toml.Document doc = (Toml.Document) value;
                 if (doc.getSourcePath().endsWith("pyproject.toml")) {
                     PythonResolutionResult marker = doc.getMarkers()
-                            .findFirst(PythonResolutionResult.class).orElse(null);
+                            .findFirst(PythonResolutionResult.class)
+                            .orElseGet(() -> unresolved ? PyProjectHelper.createMarker(doc) : null);
+                    if (marker == null && unresolved) {
+                        // it has no [project], but maybe a [build-system] or the environments of a tool
+                        marker = RequirementLists.markerOf(doc);
+                    }
                     if (marker != null) {
                         return new PyProjectFile(cursor, marker);
                     }

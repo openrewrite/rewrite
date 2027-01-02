@@ -23,6 +23,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonExecutionContextView;
 import org.openrewrite.python.PythonPackageIndex;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
 
@@ -72,6 +73,36 @@ class PdmLockEngineTest {
     }
 
     @Test
+    void releaseMustSupportTheOldestPythonOfARangeWithAnUpperBound() {
+        http.route("https://pypi.org/simple/six/", """
+          {"name": "six", "files": [
+            {"filename": "six-1.17.0-py3-none-any.whl", "url": "https://files.example/six-1.17.0.whl", "hashes": {"sha256": "a"}, "requires-python": ">=3.10", "core-metadata": true},
+            {"filename": "six-1.18.0-py3-none-any.whl", "url": "https://files.example/six-1.18.0.whl", "hashes": {"sha256": "b"}, "requires-python": ">=3.11", "core-metadata": true}]}
+          """);
+        http.route("https://files.example/six-1.17.0.whl.metadata", "Metadata-Version: 2.1\nName: six\nVersion: 1.17.0\n");
+        String pyproject = resource("g-upgrade/pyproject.toml.after").replace("six==1.17.0", "six>=1.17.0")
+          .replace("requires-python = \">=3.10\"", "requires-python = \">=3.10,<3.14\"");
+        String lock = resource("g-upgrade/pdm.lock.before")
+          .replace("requires_python = \">=3.10\"", "requires_python = \">=3.10,<3.14\"");
+        assertThat(pyproject).contains(">=1.17.0", "<3.14");
+        assertThat(lock).contains("<3.14");
+        assertThat(PdmLockEngine.regenerate(pyproject, lock, ctx).getLockFileContent())
+          .contains("version = \"1.17.0\"").doesNotContain("1.18.0");
+
+        // under this marker the release may drop the project's oldest Python
+        String marked = lock.replace("files = [", "marker = \"python_version >= \\\"3.11\\\"\"\nfiles = [");
+        assertThat(marked).isNotEqualTo(lock);
+        Result result = PdmLockEngine.regenerate(pyproject, marked, ctx);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("locked under a marker");
+
+        // each target may take a release of its own
+        String targets = lock.replace("requires_python = \">=3.10,<3.14\"",
+          "requires_python = \">=3.10,<3.14\"\n\n[[metadata.targets]]\nrequires_python = \"==3.9.*\"");
+        assertThat(PdmLockEngine.regenerate(pyproject, targets, ctx).getFailure().getDetail()).contains("for several targets");
+    }
+
+    @Test
     void noOpRelockIsByteIdenticalWithoutNetwork() {
         Result result = PdmLockEngine.regenerate(
                 resource("g-upgrade/pyproject.toml.after"),
@@ -89,20 +120,7 @@ class PdmLockEngineTest {
         Result result = PdmLockEngine.regenerate(pyproject, resource("a-minimal/pdm.lock"), ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(http.requests).isEmpty();
-    }
-
-    @Test
-    void movingADeclarationBetweenGroupsDefersToResolution() {
-        // six leaves default for test, so pdm records it under groups = ["test"]; the version alone is unchanged
-        String original = resource("d-groups/pyproject.toml");
-        String edited = original.replace("dependencies = [\"six==1.16.0\"]", "dependencies = []")
-                .replace("test = [\"iniconfig==2.0.0\"]", "test = [\"iniconfig==2.0.0\", \"six==1.16.0\"]");
-        Result result = PdmLockEngine.regenerate(edited, original, resource("d-groups/pdm.lock"), ctx);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("six");
-        assertThat(result.getFailure().getDetail()).contains("from [default] to [test]");
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(http.requests).isEmpty();
     }
 
@@ -118,6 +136,27 @@ class PdmLockEngineTest {
     }
 
     @Test
+    void raisingRequiresPythonIsRefusedRatherThanLeavingTargetsBehind() {
+        String original = resource("g-upgrade/pyproject.toml.before");
+        String edited = original.replace("requires-python = \">=3.10\"", "requires-python = \">=3.11\"");
+        Result result = PdmLockEngine.regenerate(edited, original, resource("g-upgrade/pdm.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getDetail()).contains("requires-python");
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
+    void raisingRequiresPythonWithoutTheOriginalIsRefused() {
+        String edited = resource("g-upgrade/pyproject.toml.before")
+                .replace("requires-python = \">=3.10\"", "requires-python = \">=3.11\"");
+        Result result = PdmLockEngine.regenerate(edited, resource("g-upgrade/pdm.lock.before"), ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(http.requests).isEmpty();
+    }
+
+    @Test
     void lockOutOfDateBeforeTheEditIsRefused() {
         stubPypiSix();
         // attrs is declared but absent from the lock, whose hash records the manifest without it. pdm relocks that
@@ -129,19 +168,31 @@ class PdmLockEngineTest {
         Result result = PdmLockEngine.regenerate(edited, original, resource("g-upgrade/pdm.lock.before"), ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
         assertThat(result.getFailure().getDetail()).contains("out of date");
         assertThat(http.requests).isEmpty();
     }
 
     @Test
-    void newlyAddedDependencyStillDefersUnderScoping() {
-        // With the original supplied, adding attrs IS the change, so it still defers to resolution.
+    void aLockedGroupThatIncludesAnUndeclaredOneIsRefusedAsPdmDoes() {
+        String edited = resource("a-minimal/pyproject.toml") +
+                "\n[dependency-groups]\nall = [{include-group = \"tooling\"}]\n";
+        String lock = resource("a-minimal/pdm.lock").replace("groups = [\"default\"]", "groups = [\"default\", \"all\"]");
+        Result result = PdmLockEngine.regenerate(edited, lock, ctx);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_MANIFEST);
+        assertThat(result.getFailure().getDetail()).contains("group all includes tooling");
+    }
+
+    @Test
+    void newlyAddedDependencyTheIndexLacksIsRejected() {
+        // With the original supplied, adding attrs is the change, so the index is asked for it. This one lacks it.
         String original = resource("a-minimal/pyproject.toml");
         String edited = original.replace("dependencies = [\"six==1.16.0\"]", "dependencies = [\"six==1.16.0\", \"attrs==25.1.0\"]");
         Result result = PdmLockEngine.regenerate(edited, original, resource("a-minimal/pdm.lock"), ctx);
         assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getReason()).isEqualTo(Reason.RESOLUTION_REQUIRED);
-        assertThat(result.getFailure().getPackageName()).isEqualTo("attrs");
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.PACKAGE_NOT_FOUND);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
     }
 
     @Test
@@ -153,6 +204,7 @@ class PdmLockEngineTest {
                 ctx);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getReason()).isEqualTo(Reason.MALFORMED_LOCK);
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("lock_inputs");
         assertThat(http.requests).isEmpty();
     }

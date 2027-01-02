@@ -16,6 +16,8 @@
 package org.openrewrite.python.internal.poetrylock;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,6 +25,28 @@ class PoetryConstraintTest {
 
     @Test
     void wildcardIsNoConstraintForTheLockEngine() {
-        assertThat(PoetryConstraint.toSpecifierSet("2.*")).isNull();
+        assertThat(PoetryConstraint.toPep440("*")).isNull();
+    }
+
+    /**
+     * The bounds are those of {@code parse_constraint} in poetry-core 2.4.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+      "^0.52b1        ; >=0.52b1,<0.53",
+      "~0.52b1        ; >=0.52b1,<0.53",
+      "^1.0.0b4       ; >=1.0.0b4,<2.0.0",
+      "~1rc1          ; >=1rc1,<2",
+      "^1.2.0-beta.2  ; >=1.2.0-beta.2,<2.0.0",
+      "^0.3.1.post4   ; >=0.3.1.post4,<0.4.0",
+      "~1.4.1.post1   ; >=1.4.1.post1,<1.5.0",
+      "^0.0.3.dev7    ; >=0.0.3.dev7,<0.0.4",
+      "~2.0.dev1      ; >=2.0.dev1,<2.1",
+      "^1!0.4a1       ; >=1!0.4a1,<1!0.5",
+      "^0.0.0.5       ; >=0.0.0.5,<0.0.1.0",
+      "^0.0           ; >=0.0,<0.1"
+    })
+    void rangeOfAPreOrPostReleaseEndsWhereItsReleaseDoes(String poetry, String pep440) {
+        assertThat(PoetryConstraint.parse(poetry)).isEqualTo(PoetryConstraint.parse(pep440)).isNotNull();
     }
 }

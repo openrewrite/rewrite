@@ -13,26 +13,26 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.openrewrite.python.internal.uvlock.marker;
+package org.openrewrite.python.internal.uvlock.markers;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.pep440.PythonVersion;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.CanonicalString;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.CanonicalVersion;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.ListPair;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.Operator;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.Specifier;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.StringKey;
-import org.openrewrite.python.internal.uvlock.marker.MarkerExpression.VersionKey;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.CanonicalString;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.CanonicalVersion;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.ListPair;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.Operator;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.Specifier;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.StringKey;
+import org.openrewrite.python.internal.uvlock.markers.MarkerExpression.VersionKey;
 
 import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 
-import static org.openrewrite.python.internal.uvlock.marker.MarkerExpression.onlyReleaseTrimmed;
-import static org.openrewrite.python.internal.uvlock.marker.MarkerExpression.releaseVersion;
+import static org.openrewrite.python.internal.uvlock.markers.MarkerExpression.onlyReleaseTrimmed;
+import static org.openrewrite.python.internal.uvlock.markers.MarkerExpression.releaseVersion;
 
 /**
  * Marker trees as reduced ordered algebraic decision diagrams with complemented edges, ported from uv-pep508

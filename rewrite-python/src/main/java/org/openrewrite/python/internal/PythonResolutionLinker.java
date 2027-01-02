@@ -138,6 +138,19 @@ public final class PythonResolutionLinker {
     }
 
     /**
+     * The inverse of {@link #buildGraph}: a graph's packages, each naming its dependencies.
+     */
+    static List<UnlinkedPackage> unlink(List<ResolvedDependency> resolved) {
+        List<UnlinkedPackage> packages = new ArrayList<>(resolved.size());
+        for (ResolvedDependency dep : resolved) {
+            packages.add(new UnlinkedPackage(dep.getName(), dep.getVersion(), dep.getSource(),
+                    dep.getDependencies() == null ? emptyList() :
+                            dep.getDependencies().stream().map(ResolvedDependency::getName).collect(toList())));
+        }
+        return packages;
+    }
+
+    /**
      * Builds the linked graph from flat package data, upholding the aliasing contract
      * documented on {@link ResolvedDependency}. Dependency names that resolve to no
      * package are dropped, leaving a null dependencies list when none resolve. Where the

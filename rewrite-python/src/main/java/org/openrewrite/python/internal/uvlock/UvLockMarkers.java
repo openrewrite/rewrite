@@ -15,9 +15,9 @@
  */
 package org.openrewrite.python.internal.uvlock;
 
-import org.openrewrite.python.internal.uvlock.marker.MarkerInterner;
-import org.openrewrite.python.internal.uvlock.marker.MarkerParser;
-import org.openrewrite.python.internal.uvlock.marker.MarkerTree;
+import org.openrewrite.python.internal.uvlock.markers.MarkerInterner;
+import org.openrewrite.python.internal.uvlock.markers.MarkerParser;
+import org.openrewrite.python.internal.uvlock.markers.MarkerTree;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.pep440.PythonVersion;
 

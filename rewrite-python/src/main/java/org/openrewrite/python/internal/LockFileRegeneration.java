@@ -19,11 +19,16 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.python.internal.pdmlock.PdmLockEngine;
+import org.openrewrite.python.internal.pdmlock.PdmProjection;
 import org.openrewrite.python.internal.pipfilelock.PipenvLockEngine;
+import org.openrewrite.python.internal.pipfilelock.PipfileProjection;
 import org.openrewrite.python.internal.poetrylock.PoetryLockEngine;
+import org.openrewrite.python.internal.poetrylock.PoetryProjection;
 import org.openrewrite.python.internal.uvlock.UvLockEngine;
+import org.openrewrite.python.internal.uvlock.UvProjection;
 import org.openrewrite.python.marker.PythonResolutionResult.PackageManager;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
+import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -78,8 +83,26 @@ public abstract class LockFileRegeneration {
         MALFORMED_LOCK
     }
 
+    /**
+     * Whose verdict a failure is. Set where the failure is found, since one {@link Reason} can fall under either:
+     * {@code RESOLUTION_REQUIRED} is both an edit this engine can't resolve and a lock that was already stale.
+     */
+    public enum Kind {
+        /**
+         * The engine can't reproduce what the package manager would write.
+         */
+        CANNOT_KNOW,
+
+        /**
+         * The package manager's own verdict on the edit or the lock: an error of its own, or a lock it would discard
+         * and resolve again, such as one already out of date with its manifest before the edit.
+         */
+        PM_REJECTS
+    }
+
     @Value
     public static class Failure {
+        Kind kind;
         Reason reason;
         @Nullable String packageName;
         @Nullable String indexUrl;
@@ -121,20 +144,23 @@ public abstract class LockFileRegeneration {
         }
     }
 
-    /**
-     * Insert a data table row describing a failed regeneration, mapping the
-     * structured {@link Failure} when present and falling back to the plain
-     * error message (and the recipe's target package) otherwise.
-     */
-    public static void insertFailureRow(ExecutionContext ctx, PythonLockRegenerationFailures table,
-                                        Path depsPath, Result result, @Nullable String defaultPackageName) {
-        Failure failure = result.getFailure();
-        table.insertRow(ctx, new PythonLockRegenerationFailures.Row(
-                depsPath.toString(),
-                failure != null && failure.getPackageName() != null ? failure.getPackageName() : defaultPackageName,
-                failure != null ? failure.getReason().toString() : null,
-                failure != null ? failure.getDetail() : String.valueOf(result.getErrorMessage())));
+    static PythonLockRegenerationFailures.Row failureRow(Path manifest, Failure failure, @Nullable String defaultPackageName) {
+        return new PythonLockRegenerationFailures.Row(manifest.toString(),
+                failure.getPackageName() != null ? failure.getPackageName() : defaultPackageName,
+                failure.getKind().toString(), failure.getReason().toString(), failure.getDetail());
     }
+
+    /**
+     * What this engine reads from {@code manifest}.
+     */
+    abstract LockInputs<?> inputs(Toml.Document manifest);
+
+    /**
+     * Regenerate the lock from what {@link #inputs} read from its manifest.
+     *
+     * @param original the manifest before the edit, so that drift the edit did not cause is left as it is
+     */
+    abstract Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx);
 
     public final Result regenerate(String dependenciesContent, @Nullable String existingLockContent, ExecutionContext ctx) {
         return regenerate(dependenciesContent, null, existingLockContent, emptyMap(), ctx);
@@ -173,6 +199,17 @@ public abstract class LockFileRegeneration {
 
     private static final class NativePipenv extends LockFileRegeneration {
         @Override
+        LockInputs<?> inputs(Toml.Document manifest) {
+            return PipenvLockEngine.inputs(manifest);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx) {
+            return PipenvLockEngine.regenerate((LockInputs<PipfileProjection>) edited, (LockInputs<PipfileProjection>) original, existingLockContent, ctx);
+        }
+
+        @Override
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
                                  ExecutionContext ctx) {
@@ -183,14 +220,37 @@ public abstract class LockFileRegeneration {
 
     private static final class NativeUv extends LockFileRegeneration {
         @Override
+        LockInputs<?> inputs(Toml.Document manifest) {
+            return UvLockEngine.inputs(manifest);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx) {
+            return UvLockEngine.regenerate((LockInputs<UvProjection>) edited, (LockInputs<UvProjection>) original, existingLockContent, ctx);
+        }
+
+        @Override
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
                                  ExecutionContext ctx) {
+            // no original: the text alone doesn't tell a lock stale before the run from one an earlier recipe outdated
             return UvLockEngine.regenerate(dependenciesContent, existingLockContent, ctx);
         }
     }
 
     private static final class NativePoetry extends LockFileRegeneration {
+        @Override
+        LockInputs<?> inputs(Toml.Document manifest) {
+            return PoetryLockEngine.inputs(manifest);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx) {
+            return PoetryLockEngine.regenerate((LockInputs<PoetryProjection>) edited, (LockInputs<PoetryProjection>) original, existingLockContent, ctx);
+        }
+
         @Override
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,
@@ -201,6 +261,17 @@ public abstract class LockFileRegeneration {
     }
 
     private static final class NativePdm extends LockFileRegeneration {
+        @Override
+        LockInputs<?> inputs(Toml.Document manifest) {
+            return PdmLockEngine.inputs(manifest);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        Result regenerate(LockInputs<?> edited, LockInputs<?> original, String existingLockContent, ExecutionContext ctx) {
+            return PdmLockEngine.regenerate((LockInputs<PdmProjection>) edited, (LockInputs<PdmProjection>) original, existingLockContent, ctx);
+        }
+
         @Override
         public Result regenerate(String dependenciesContent, @Nullable String originalDependenciesContent,
                                  @Nullable String existingLockContent, Map<String, String> environment,

@@ -42,6 +42,13 @@ public class PythonLockRegenerationFailures extends DataTable<PythonLockRegenera
         @Nullable
         String packageName;
 
+        @Column(displayName = "Kind",
+                description = "PM_REJECTS when the package manager itself would refuse the edit or discard the lock, " +
+                        "as when the lock was already out of date before the edit. CANNOT_KNOW when the engine " +
+                        "can't reproduce what the package manager would write. Absent for unstructured failures.")
+        @Nullable
+        String kind;
+
         @Column(displayName = "Reason",
                 description = "The structured failure reason, e.g. INDEX_UNREACHABLE or RESOLUTION_REQUIRED. " +
                         "Absent for unstructured failures such as a missing package manager executable.")

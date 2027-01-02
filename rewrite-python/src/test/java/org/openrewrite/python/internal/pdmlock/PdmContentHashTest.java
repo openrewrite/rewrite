@@ -24,6 +24,7 @@ import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.openrewrite.python.internal.pdmlock.PdmLockFixtures.resource;
 
 class PdmContentHashTest {
@@ -38,6 +39,19 @@ class PdmContentHashTest {
     void upgradePairHashes() {
         assertHashMatches("g-upgrade/pyproject.toml.before", "g-upgrade/pdm.lock.before");
         assertHashMatches("g-upgrade/pyproject.toml.after", "g-upgrade/pdm.lock.after");
+    }
+
+    @Test
+    void refusesASectionPdmCannotRead() {
+        assertThatIllegalArgumentException()
+          .isThrownBy(() -> PdmProjection.of(parseToml("""
+            [project]
+            name = "app"
+
+            [tool.pdm.dev-dependencies]
+            test = "pytest"
+            """)))
+          .withMessageContaining("tool.pdm.dev-dependencies.test");
     }
 
     private void assertHashMatches(String pyprojectResource, String lockResource) {
