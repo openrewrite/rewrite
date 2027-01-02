@@ -17,6 +17,7 @@ package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -163,4 +164,27 @@ class AddLiteralMethodArgumentTest implements RewriteTest {
         );
     }
 
+    @Test
+    void escapeText() {
+        rewriteRun(
+          spec -> spec.recipe(new AddLiteralMethodArgument("B bar(String)", 1, "say \"hi\"\nfor $5", "String")),
+          java(
+            "class A {{ B.bar(\"a\"); }}",
+            "class A {{ B.bar(\"a\", \"say \\\"hi\\\"\\nfor $5\"); }}"
+          )
+        );
+    }
+
+    @Test
+    void keepEscapesInText() {
+        rewriteRun(
+          spec -> spec.recipe(new AddLiteralMethodArgument("B bar(String)", 1, "say \\\"hi\\\"", "String"))
+            // the literal's value is the text as given, with its escapes
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserShapedTrees(false).build()),
+          java(
+            "class A {{ B.bar(\"a\"); }}",
+            "class A {{ B.bar(\"a\", \"say \\\"hi\\\"\"); }}"
+          )
+        );
+    }
 }
