@@ -29,6 +29,7 @@ import org.openrewrite.java.internal.template.Substitutions;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaCoordinates;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.template.SourceTemplate;
 
 import javax.annotation.CheckReturnValue;
@@ -136,7 +137,9 @@ public class JavaTemplate implements SourceTemplate<J, JavaCoordinates> {
             substitutions.bindTypeVariables(templateParser.getBindType(), replaced);
         }
 
-        if (templateParser.isContextSensitive()) {
+        // An annotation is parsed inside the classes around it, too
+        if (templateParser.isContextSensitive() || coordinates.getSpaceLocation() == Space.Location.ANNOTATIONS ||
+            coordinates.getSpaceLocation() == Space.Location.ANNOTATION_PREFIX) {
             substitutedTemplate = QualifyHiddenTypeReferences.qualifyImported(substitutedTemplate, templateParser.getImports(), scope);
         }
 

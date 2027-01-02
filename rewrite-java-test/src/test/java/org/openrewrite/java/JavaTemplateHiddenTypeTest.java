@@ -20,6 +20,8 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.Comparator;
+
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -360,6 +362,93 @@ class JavaTemplateHiddenTypeTest implements RewriteTest {
               class B {
                   int n;
                   Object o = Duration.ofMillis("Duration".length() + n);
+              }
+              """
+          )
+        );
+    }
+
+    /** Adds `@Native` to each field called `target`. As above, AddImport adds an import that nothing needs. */
+    private static org.openrewrite.Recipe annotateTarget() {
+        return toRecipe(() -> new JavaIsoVisitor<>() {
+            @Override
+            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations field, ExecutionContext ctx) {
+                if (!"target".equals(field.getVariables().get(0).getSimpleName()) || !field.getLeadingAnnotations().isEmpty()) {
+                    return field;
+                }
+                maybeAddImport("java.lang.annotation.Native");
+                return JavaTemplate.builder("@Native")
+                  .imports("java.lang.annotation.Native")
+                  .build()
+                  .apply(getCursor(), field.getCoordinates().addAnnotation(Comparator.comparing(J.Annotation::getSimpleName)));
+            }
+        });
+    }
+
+    @Test
+    void typeParameterHidesAnnotation() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class A<Native> {
+                  int target = 1;
+              }
+              """,
+            """
+              import java.lang.annotation.Native;
+
+              class A<Native> {
+                  @java.lang.annotation.Native
+                  int target = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void memberTypeHidesAnnotation() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class A {
+                  @interface Native {
+                  }
+                  int target = 1;
+              }
+              """,
+            """
+              import java.lang.annotation.Native;
+
+              class A {
+                  @interface Native {
+                  }
+                  @java.lang.annotation.Native
+                  int target = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void annotationThatNothingHides() {
+        rewriteRun(
+          spec -> spec.recipe(annotateTarget()),
+          java(
+            """
+              class A {
+                  int target = 1;
+              }
+              """,
+            """
+              import java.lang.annotation.Native;
+
+              class A {
+                  @Native
+                  int target = 1;
               }
               """
           )

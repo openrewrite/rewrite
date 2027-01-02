@@ -96,7 +96,8 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
             }
             Scope.Binding binding = Scope.at(cursor).lookup(type.group(2), Scope.Namespace.TYPE).orElse(null);
             // An import of the same name is for AddImport to sort out
-            if (binding == null || binding.getTree() instanceof J.Import || binding.getType() == null ||
+            if (binding == null || binding.getTree() instanceof J.Import ||
+                binding.getType() == null && !isTypeParameter(binding) ||
                 TypeUtils.isOfClassType(binding.getType(), type.group(1))) {
                 continue;
             }
@@ -109,6 +110,11 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
             code = name.appendTail(qualified).toString();
         }
         return code;
+    }
+
+    private static boolean isTypeParameter(Scope.Binding binding) {
+        return binding.getTree() instanceof J.Identifier &&
+               binding.getCursor().getParentTreeCursor().getValue() instanceof J.TypeParameter;
     }
 
     private static boolean isSelected(String code, int start) {
