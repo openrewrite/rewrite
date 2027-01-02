@@ -35,17 +35,8 @@ public class SimplifyBooleanExpressionVisitor extends JavaVisitor<ExecutionConte
     @Override
     public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
         J j = super.visit(tree, ctx);
-        if (j != null && j != tree && tree instanceof Expression && j.getPrefix().isEmpty() &&
-            UnwrapParentheses.joinsPrecedingToken((J) tree, j, getCursor()) && startsWithWord(j)) {
-            // `return!(!a)` has no space that would keep `return` and `a` apart
-            return j.withPrefix(Space.SINGLE_SPACE);
-        }
-        return j;
-    }
-
-    private boolean startsWithWord(J j) {
-        String source = j.print(getCursor());
-        return !source.isEmpty() && Character.isJavaIdentifierPart(source.charAt(0));
+        // `return!(!a)` has no space that would keep `return` and `a` apart
+        return j == null || tree == null ? j : UnwrapParentheses.keepKeywordApart((J) tree, j, getCursor());
     }
 
     @Override

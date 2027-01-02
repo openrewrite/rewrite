@@ -129,7 +129,8 @@ public class RemoveObjectsIsNull extends Recipe {
                 if (Boolean.TRUE.equals(getCursor().pollMessage("REMOVE_UNNECESSARY_PARENTHESES"))) {
                     j = new UnnecessaryParenthesesVisitor<>().visit(j, ctx, getCursor().getParentOrThrow());
                 }
-                return j;
+                // `return!Objects.isNull(a)` has no space that would keep `return` and `a` apart
+                return j == null ? null : UnwrapParentheses.keepKeywordApart(tree, j, getCursor().getParentOrThrow());
             }
         });
     }

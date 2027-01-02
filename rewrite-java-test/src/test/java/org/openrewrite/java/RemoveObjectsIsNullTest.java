@@ -180,12 +180,28 @@ class RemoveObjectsIsNullTest implements RewriteTest {
                   boolean hello(String abc) {
                       return!Objects.isNull(abc);
                   }
+
+                  boolean hello(String abc, String def, boolean b) {
+                      assert!Objects.nonNull(abc)||b;
+                      if (b) {
+                          return!Objects.isNull(abc)&&!Objects.isNull(def);
+                      }
+                      return!Objects.isNull(abc)?b:!b;
+                  }
               }
               """,
             """
               class Hello {
                   boolean hello(String abc) {
                       return abc != null;
+                  }
+
+                  boolean hello(String abc, String def, boolean b) {
+                      assert abc == null||b;
+                      if (b) {
+                          return abc != null&&def != null;
+                      }
+                      return abc != null?b:!b;
                   }
               }
               """

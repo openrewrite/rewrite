@@ -17,6 +17,7 @@ package org.openrewrite.java;
 
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
 
@@ -46,17 +47,28 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
      */
     public static boolean joinsPrecedingToken(Cursor parensScope) {
         J.Parentheses<?> parens = parensScope.getValue();
-        return joinsPrecedingToken(parens, parens.getTree(), parensScope.getParentOrThrow());
+        return followsToken(parens, parens.getTree(), parensScope.getParentOrThrow());
     }
 
     /**
      * @param expression  An expression that is replaced.
-     * @param replacement The code to put in its place, with no space before it.
+     * @param replacement The code to put in its place.
      * @param scope       The cursor of what is around the expression.
-     * @return Whether the replacement would join the token before the expression, as {@code a} would in
-     * {@code return!(!a)}.
+     * @return The replacement, with a space before it if it would join the keyword before the expression, as
+     * {@code a} would in {@code return!(!a)}.
      */
-    public static boolean joinsPrecedingToken(J expression, J replacement, Cursor scope) {
+    public static J keepKeywordApart(J expression, J replacement, Cursor scope) {
+        if (replacement != expression && expression instanceof Expression && replacement.getPrefix().isEmpty() &&
+            followsToken(expression, replacement, scope)) {
+            String source = replacement.print(scope);
+            if (!source.isEmpty() && Character.isJavaIdentifierPart(source.charAt(0))) {
+                return replacement.withPrefix(Space.SINGLE_SPACE);
+            }
+        }
+        return replacement;
+    }
+
+    private static boolean followsToken(J expression, J replacement, Cursor scope) {
         J child = expression;
         for (Cursor cursor = scope; ; child = cursor.getValue(), cursor = cursor.getParentOrThrow()) {
             if (!(cursor.getValue() instanceof Tree) && cursor.getValue() != Cursor.ROOT_VALUE) {
