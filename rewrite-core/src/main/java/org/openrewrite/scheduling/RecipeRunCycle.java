@@ -508,6 +508,7 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
             // Effectively-final copy for inner lambdas (source may have been reassigned by flush above)
             final SourceFile src = source;
             SourceFile after = src;
+            boolean changed = false;
 
             try {
                 if (isTimedOut(recipe)) {
@@ -556,7 +557,8 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
                     return src;
                 });
 
-                if (after != src) {
+                changed = after != src && !Result.onlyUpdatesSourceSet(src, after);
+                if (changed) {
                     recordChange(recipeStack);
                     recordSourceFileResultAndSearchResults(src, after, recipeStack, ctx);
                     if (src.getMarkers().findFirst(Generated.class).isPresent()) {
@@ -582,8 +584,9 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
                             marked;
                 }
                 after = handleError(recipe, src, after, t);
+                changed = after != src;
             }
-            if (after != null && after != src) {
+            if (after != null && changed) {
                 after = addRecipesThatMadeChanges(recipeStack, after);
             }
             return after;

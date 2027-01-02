@@ -135,7 +135,8 @@ public class InMemoryLargeSourceSet implements LargeSourceSet {
             SourceFile original = sourceFileIdentities.get(s.getId());
             if (original != s) {
                 if (original != null) {
-                    if (original.getMarkers().findFirst(Generated.class).isPresent() || s.getMarkers().findFirst(DeserializationError.class).isPresent()) {
+                    if (original.getMarkers().findFirst(Generated.class).isPresent() || s.getMarkers().findFirst(DeserializationError.class).isPresent() ||
+                        Result.onlyUpdatesSourceSet(original, s)) {
                         continue;
                     }
                     changes.add(new Result(original, s));

@@ -637,7 +637,7 @@ public interface RewriteTest extends SourceSpecs {
                             boolean isRemote = result.getAfter() instanceof Remote;
                             if (!isRemote && Objects.equals(result.getBefore().getSourcePath(), result.getAfter().getSourcePath()) &&
                                 Objects.equals(before, actualAfter)) {
-                                // Marker-only change (e.g. updated JavaSourceSet classpath) — no visible diff.
+                                // Marker-only change (e.g. updated JavaVersion) — no visible diff.
                                 // Still call afterRecipe so marker assertions work, then skip.
                                 allResults.remove(result);
                                 try {
@@ -705,7 +705,8 @@ public interface RewriteTest extends SourceSpecs {
                         .isEqualTo(expected);
             }
             //noinspection unchecked
-            ((Consumer<SourceFile>) sourceSpec.afterRecipe).accept(source);
+            ((Consumer<SourceFile>) sourceSpec.afterRecipe).accept(lss instanceof LargeSourceSetCheckingExpectedCycles ?
+                    ((LargeSourceSetCheckingExpectedCycles) lss).withUpdatedSourceSet(source) : source);
         }
 
         SoftAssertions newFilesGenerated = new SoftAssertions();

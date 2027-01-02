@@ -16,6 +16,7 @@
 package org.openrewrite.test;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.LargeSourceSet;
 import org.openrewrite.Recipe;
 import org.openrewrite.Result;
 import org.openrewrite.SourceFile;
@@ -23,6 +24,8 @@ import org.openrewrite.internal.InMemoryLargeSourceSet;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
@@ -43,6 +46,12 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
      */
     private Map<UUID, @Nullable SourceFile> lastCycleVersions = emptyMap();
 
+    /**
+     * The last version of each source file that an edit returned another instance of, by id. The source set that each
+     * cycle returns shares it with the one the run began with.
+     */
+    private final Map<UUID, SourceFile> editedVersions;
+
     LargeSourceSetCheckingExpectedCycles(int expectedCyclesThatMakeChanges, List<SourceFile> ls) {
         this(expectedCyclesThatMakeChanges, ls, null, null, null, null, null);
     }
@@ -54,6 +63,7 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
                                          @Nullable RecipeFields recipeFields,
                                          @Nullable Collection<String> scannerEdits) {
         super(ls);
+        this.editedVersions = new ConcurrentHashMap<>();
         this.expectedCyclesThatMakeChanges = expectedCyclesThatMakeChanges;
         this.addedMarkers = addedMarkers;
         this.unchangedTreeIdentity = unchangedTreeIdentity;
@@ -72,6 +82,27 @@ class LargeSourceSetCheckingExpectedCycles extends InMemoryLargeSourceSet {
         this.scannerEdits = from.scannerEdits;
         this.cyclesThatResultedInChanges = from.cyclesThatResultedInChanges;
         this.lastCycleVersions = from.lastCycleVersions;
+        this.editedVersions = from.editedVersions;
+    }
+
+    @Override
+    public LargeSourceSet edit(UnaryOperator<SourceFile> map) {
+        return super.edit(before -> {
+            SourceFile after = map.apply(before);
+            if (after != null && after != before) {
+                editedVersions.put(after.getId(), after);
+            }
+            return after;
+        });
+    }
+
+    /**
+     * A file whose {@link org.openrewrite.marker.SourceSet} marker alone was updated has no result, so a test that
+     * looks at the marker gets the file from here.
+     */
+    SourceFile withUpdatedSourceSet(SourceFile source) {
+        SourceFile last = editedVersions.get(source.getId());
+        return Result.onlyUpdatesSourceSet(source, last) ? last : source;
     }
 
     @Nullable
