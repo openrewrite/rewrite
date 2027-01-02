@@ -733,6 +733,62 @@ class SpacesTest implements RewriteTest {
         }
 
         @Test
+        void keepSpaceBetweenSigns() {
+            rewriteRun(
+              spaces(),
+              kotlin(
+                """
+                  fun foo(x: Int, y: Int): Int {
+                      var a = x
+                      var b = y
+                      val c = - -a
+                      val d = + +a
+                      val e = - --a
+                      val f = a - - -b
+                      val g = - -a as Any
+                      return a * - -b
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepSpaceBetweenSignsOfAdditiveAndUnary() {
+            rewriteRun(
+              spaces(style -> style.withAroundOperators(style.getAroundOperators().withAdditive(false).withMultiplicative(false))),
+              kotlin(
+                """
+                  fun foo(x: Int, y: Int): Int {
+                      var a = x
+                      var b = y
+                      val c = a - -b
+                      val d = a + +b
+                      val e = a + ++b
+                      val f = a - -1
+                      val g = a - -b * a
+                      val h = a - -b as Int
+                      return a - +b
+                  }
+                  """,
+                """
+                  fun foo(x: Int, y: Int): Int {
+                      var a = x
+                      var b = y
+                      val c = a- -b
+                      val d = a+ +b
+                      val e = a+ ++b
+                      val f = a- -1
+                      val g = a- -b*a
+                      val h = a- -b as Int
+                      return a-+b
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void aroundOperatorsUnaryFalse() {
             rewriteRun(
               spaces(style -> style.withAroundOperators(style.getAroundOperators().withUnary(false))),
