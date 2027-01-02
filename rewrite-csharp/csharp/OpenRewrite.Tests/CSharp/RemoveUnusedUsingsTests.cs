@@ -28,6 +28,7 @@ public class RemoveUnusedUsingsTests : RewriteTest
                 """
                 global using System.Net;
                 using System;
+                using System.Diagnostics.CodeAnalysis;
                 using System.IO;
                 using System.Text;
                 using static System.Math;
@@ -43,6 +44,7 @@ public class RemoveUnusedUsingsTests : RewriteTest
                     class C
                     {
                         Stream s;
+                        object o = ([AllowNull] string x) => x;
                         string t = NewLine;
                         Used M(Used[] a) => a.First();
                     }
@@ -50,6 +52,7 @@ public class RemoveUnusedUsingsTests : RewriteTest
                 """,
                 """
                 global using System.Net;
+                using System.Diagnostics.CodeAnalysis;
                 using System.IO;
                 using static System.Environment;
                 using Used = System.Int32;
@@ -61,6 +64,7 @@ public class RemoveUnusedUsingsTests : RewriteTest
                     class C
                     {
                         Stream s;
+                        object o = ([AllowNull] string x) => x;
                         string t = NewLine;
                         Used M(Used[] a) => a.First();
                     }
