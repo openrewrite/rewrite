@@ -35,6 +35,7 @@ import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.JavadocParser;
 import org.openrewrite.java.internal.JavaTypeFactory;
+import org.openrewrite.java.internal.UnicodeEscapeTranslator;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.marker.TrailingComma;
 import org.openrewrite.java.tree.*;
@@ -76,6 +77,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
     @Nullable
     private final FileAttributes fileAttributes;
 
+    private final UnicodeEscapeTranslator unicodeEscapes;
     private final String source;
     private final Charset charset;
     private final boolean charsetBomMarked;
@@ -105,7 +107,8 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
                                          Context context) {
         this.sourcePath = sourcePath;
         this.fileAttributes = fileAttributes;
-        this.source = source.readFully();
+        this.unicodeEscapes = UnicodeEscapeTranslator.of(source.readFully());
+        this.source = unicodeEscapes.getSource();
         this.charset = source.getCharset();
         this.charsetBomMarked = source.isCharsetBomMarked();
         this.styles = styles;
@@ -523,7 +526,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
             packageDecl = new J.Package(randomId(), packagePrefix, Markers.EMPTY,
                     convert(cu.getPackageName()), packageAnnotations);
         }
-        return new J.CompilationUnit(
+        return unicodeEscapes.restore(new J.CompilationUnit(
                 randomId(),
                 fmt,
                 Markers.build(styles),
@@ -536,7 +539,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
                 convertAll(node.getImports(), this::statementDelim, this::statementDelim),
                 convertAll(node.getTypeDecls().stream().filter(JCClassDecl.class::isInstance).collect(toList())),
                 format(source.substring(cursor))
-        );
+        ));
     }
 
     @Override

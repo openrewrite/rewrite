@@ -19,18 +19,33 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.Tree;
+import org.openrewrite.java.internal.UnicodeEscapeTranslator;
 import org.openrewrite.java.marker.*;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.java.tree.J.*;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
+    /**
+     * An element printed on its own is read by other code, such as a template that looks for its last brace, so it has no
+     * unicode escapes. They are for the file that is written.
+     */
+    private boolean printsFile;
+
+    /**
+     * Where the elements that are being printed and have unicode escapes start in the output.
+     */
+    private final Map<UUID, Integer> startsOfEscaped = new HashMap<>();
+
     protected void visitRightPadded(List<? extends JRightPadded<? extends J>> nodes, JRightPadded.Location location, String suffixBetween, PrintOutputCapture<P> p) {
         for (int i = 0; i < nodes.size(); i++) {
             JRightPadded<? extends J> node = nodes.get(i);
@@ -589,6 +604,8 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
 
     @Override
     public J visitCompilationUnit(J.CompilationUnit cu, PrintOutputCapture<P> p) {
+        printsFile = true;
+        int start = p.out.length();
         beforeSyntax(cu, Space.Location.COMPILATION_UNIT_PREFIX, p);
         visitRightPadded(cu.getPadding().getPackageDeclaration(), JRightPadded.Location.PACKAGE, ";", p);
         visitRightPadded(cu.getPadding().getImports(), JRightPadded.Location.IMPORT, ";", p);
@@ -598,6 +615,8 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         visit(cu.getClasses(), p);
         afterSyntax(cu, p);
         visitSpace(cu.getEof(), Space.Location.COMPILATION_UNIT_EOF, p);
+        endOfElement(cu, p);
+        UnicodeEscapeTranslator.escapeWhatCannotBeEncoded(p.out, start, cu.getCharset());
         return cu;
     }
 
@@ -1293,7 +1312,36 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
     private static final UnaryOperator<String> JAVA_MARKER_WRAPPER =
             out -> "/*~~" + out + (out.isEmpty() ? "" : "~~") + ">*/";
 
+    /**
+     * @return Whether {@link #restoreUnicodeEscapes} is called for an element when it has been printed.
+     */
+    protected boolean hasUnicodeEscapes(J j) {
+        return printsFile && !j.getMarkers().getMarkers().isEmpty() && j.getMarkers().findFirst(UnicodeEscapes.class).isPresent();
+    }
+
+    /**
+     * Writes the unicode escapes back into an element that has just been printed.
+     *
+     * @param start Where the element starts in the output.
+     */
+    protected void restoreUnicodeEscapes(J j, int start, PrintOutputCapture<P> p) {
+        j.getMarkers().findFirst(UnicodeEscapes.class)
+                .ifPresent(escapes -> UnicodeEscapeTranslator.restore(p.out, start, escapes.getText()));
+    }
+
+    // This can't be done in an override of visit(Tree, PrintOutputCapture). The compiler would add a bridge method for it,
+    // and a printer that was compiled before and calls super.visit would call itself through that bridge without end.
+    private void endOfElement(J j, PrintOutputCapture<P> p) {
+        Integer start = startsOfEscaped.isEmpty() ? null : startsOfEscaped.remove(j.getId());
+        if (start != null) {
+            restoreUnicodeEscapes(j, start, p);
+        }
+    }
+
     protected void beforeSyntax(J j, Space.Location loc, PrintOutputCapture<P> p) {
+        if (hasUnicodeEscapes(j)) {
+            startsOfEscaped.put(j.getId(), p.out.length());
+        }
         beforeSyntax(j.getPrefix(), j.getMarkers(), loc, p);
     }
 
@@ -1316,6 +1364,9 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
 
     protected void afterSyntax(J j, PrintOutputCapture<P> p) {
         afterSyntax(j.getMarkers(), p);
+        if (!(j instanceof J.CompilationUnit)) {
+            endOfElement(j, p);
+        }
     }
 
     @SuppressWarnings("ForLoopReplaceableByForEach")

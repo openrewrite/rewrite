@@ -20,6 +20,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Parser;
+import org.openrewrite.java.internal.UnicodeEscapeTranslator;
 
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
@@ -84,7 +85,7 @@ public class Java8ParserInputFileObject implements JavaFileObject {
 
     @Override
     public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-        return input.getSource(ctx).readFully();
+        return UnicodeEscapeTranslator.of(input.getSource(ctx).readFully()).getSource();
     }
 
     @Override

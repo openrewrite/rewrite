@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.*;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Range;
 
@@ -130,5 +131,49 @@ class UpdateSourcePositionsTest {
             }
             """
         );
+    }
+
+    @Test
+    void unicodeEscapes() {
+        String source = """
+          class A \\u007b
+              int \\u0061 = 1\\u003b int b = 2;
+          }
+          """;
+        List<SourceFile> cus = JavaParser.fromJavaVersion().build().parse(source).collect(toList());
+        Result result = new UpdateSourcePositions().run(new InMemoryLargeSourceSet(cus), new InMemoryExecutionContext(), 1).getChangeset().getAllResults().getFirst();
+        List<Statement> fields = ((J.CompilationUnit) result.getAfter()).getClasses().getFirst().getBody().getStatements();
+        assertThat(fields.get(0).getMarkers().findFirst(Range.class)).hasValueSatisfying(range -> {
+            assertThat(range.getStart().getOffset()).isEqualTo(source.indexOf("int \\u0061"));
+            assertThat(range.length()).isEqualTo("int \\u0061 = 1".length());
+        });
+        assertThat(fields.get(1).getMarkers().findFirst(Range.class)).hasValueSatisfying(range -> {
+            assertThat(range.getStart().getOffset()).isEqualTo(source.indexOf("int b"));
+            assertThat(range.getStart().getLine()).isEqualTo(2);
+            assertThat(range.length()).isEqualTo("int b = 2".length());
+        });
+    }
+
+    @Test
+    void unicodeEscapesInATreeThatHoldsThemAsWritten() {
+        String source = """
+          class A { long a = 1\\u004c; int b = 2; }
+          """;
+        // rewrite 8.151 and before gave the literal this source
+        SourceFile cu = (SourceFile) new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.Literal visitLiteral(J.Literal literal, Integer p) {
+                return "3L".equals(literal.getValueSource()) ? literal.withValueSource("1\\u004c") : literal;
+            }
+        }.visitNonNull(JavaParser.fromJavaVersion().build().parse(source.replace("1\\u004c", "3L")).findFirst().orElseThrow(), 0);
+        assertThat(cu.printAll()).isEqualTo(source);
+        Result result = new UpdateSourcePositions().run(new InMemoryLargeSourceSet(List.of(cu)), new InMemoryExecutionContext(), 1).getChangeset().getAllResults().getFirst();
+        List<Statement> fields = ((J.CompilationUnit) result.getAfter()).getClasses().getFirst().getBody().getStatements();
+        assertThat(fields.get(0).getMarkers().findFirst(Range.class)).hasValueSatisfying(range ->
+          assertThat(range.length()).isEqualTo("long a = 1\\u004c".length()));
+        assertThat(fields.get(1).getMarkers().findFirst(Range.class)).hasValueSatisfying(range -> {
+            assertThat(range.getStart().getOffset()).isEqualTo(source.indexOf("int b"));
+            assertThat(range.length()).isEqualTo("int b = 2".length());
+        });
     }
 }
