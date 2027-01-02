@@ -343,6 +343,12 @@ class ReplaceConstantTest implements RewriteTest {
                   int b = 1 - Lib.MIN;
                   int c = -Lib.MIN;
                   int d = Lib.MIN-1;
+                  int e = 1-Lib.MIN*2;
+                  int f = 1-Lib.MIN%3*2;
+                  int g = 1 -Lib.MIN*2;
+                  int h = 1- Lib.MIN*2;
+                  int i = 1-2*Lib.MIN;
+                  boolean j = -Lib.MIN*2 > 1;
               }
               """,
             """
@@ -351,6 +357,12 @@ class ReplaceConstantTest implements RewriteTest {
                   int b = 1 - -5;
                   int c = -(-5);
                   int d = -5-1;
+                  int e = 1-(-5)*2;
+                  int f = 1-(-5)%3*2;
+                  int g = 1 -(-5)*2;
+                  int h = 1- -5*2;
+                  int i = 1-2*-5;
+                  boolean j = -(-5)*2 > 1;
               }
               """
           )
