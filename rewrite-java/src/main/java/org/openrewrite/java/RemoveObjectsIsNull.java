@@ -16,6 +16,7 @@
 package org.openrewrite.java;
 
 import lombok.Getter;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.cleanup.SimplifyBooleanExpressionVisitor;
 import org.openrewrite.java.cleanup.UnnecessaryParenthesesVisitor;
@@ -27,6 +28,8 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Loop;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class RemoveObjectsIsNull extends Recipe {
     private static final MethodMatcher IS_NULL = new MethodMatcher("java.util.Objects isNull(..)");
@@ -120,11 +123,32 @@ public class RemoveObjectsIsNull extends Recipe {
                 return e instanceof J.Literal || e instanceof J.Identifier;
             }
 
+            private boolean hasNullCheck(@Nullable J tree) {
+                AtomicBoolean found = new AtomicBoolean();
+                new JavaVisitor<AtomicBoolean>() {
+                    @Override
+                    public J visitLiteral(J.Literal literal, AtomicBoolean found) {
+                        Object parent = getCursor().getParentTreeCursor().getValue();
+                        if (literal.getType() == JavaType.Primitive.Null && parent instanceof J.Binary &&
+                            literal.isScope(((J.Binary) parent).getRight())) {
+                            found.set(true);
+                        }
+                        return literal;
+                    }
+                }.visit(tree, found);
+                return found.get();
+            }
+
             @Override
             public J postVisit(J tree, ExecutionContext ctx) {
                 J j = super.postVisit(tree, ctx);
                 if (Boolean.TRUE.equals(getCursor().pollMessage("SIMPLIFY_BOOLEAN_EXPRESSION"))) {
-                    j = new SimplifyBooleanExpressionVisitor().visit(j, ctx, getCursor().getParentOrThrow());
+                    J simplified = new SimplifyBooleanExpressionVisitor().visit(j, ctx, getCursor().getParentOrThrow());
+                    // Without a null check, the condition of a loop or a guard can have become a constant, which
+                    // can make other code unreachable
+                    if (hasNullCheck(simplified)) {
+                        j = simplified;
+                    }
                 }
                 if (Boolean.TRUE.equals(getCursor().pollMessage("REMOVE_UNNECESSARY_PARENTHESES"))) {
                     j = new UnnecessaryParenthesesVisitor<>().visit(j, ctx, getCursor().getParentOrThrow());

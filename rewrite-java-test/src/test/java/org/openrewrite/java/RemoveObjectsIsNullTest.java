@@ -169,6 +169,42 @@ class RemoveObjectsIsNullTest implements RewriteTest {
         );
     }
 
+    @Test
+    void doNotMakeLoopConditionConstant() {
+        rewriteRun(
+          java(
+            """
+              import java.util.Objects;
+
+              class Hello {
+                  int hello(String abc) {
+                      while (true ? false : Objects.isNull(abc)) {
+                          abc = null;
+                      }
+                      while (!(true || Objects.isNull(abc))) {
+                          abc = "";
+                      }
+                      return 1;
+                  }
+              }
+              """,
+            """
+              class Hello {
+                  int hello(String abc) {
+                      while (true ? false : (abc == null)) {
+                          abc = null;
+                      }
+                      while (!(true || (abc == null))) {
+                          abc = "";
+                      }
+                      return 1;
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/4244")
     @Test
     void negatedCallToIsNull() {
