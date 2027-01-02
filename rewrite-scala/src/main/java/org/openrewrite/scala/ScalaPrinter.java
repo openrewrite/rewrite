@@ -36,6 +36,7 @@ import org.openrewrite.scala.marker.AmpersandIntersection;
 import org.openrewrite.scala.marker.AsInstanceOfPrefix;
 import org.openrewrite.scala.marker.BlockArgument;
 import org.openrewrite.scala.marker.ChainedPackage;
+import org.openrewrite.scala.marker.CommaSeparatedParents;
 import org.openrewrite.scala.marker.DottedMatch;
 import org.openrewrite.scala.marker.Given;
 import org.openrewrite.scala.marker.GivenConditionArrow;
@@ -1128,13 +1129,14 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return;
         }
         visitSpace(parents.getBefore(), Space.Location.IMPLEMENTS, p);
-        p.append(firstKeyword);
+        String separator = parents.getMarkers().findFirst(CommaSeparatedParents.class).isPresent() ? "," : "with";
+        p.append("with".equals(firstKeyword) ? separator : firstKeyword);
         List<JRightPadded<TypeTree>> elements = parents.getPadding().getElements();
         for (int i = 0; i < elements.size(); i++) {
             visit(elements.get(i).getElement(), p);
             if (i < elements.size() - 1) {
                 visitSpace(elements.get(i).getAfter(), Space.Location.IMPLEMENTS_SUFFIX, p);
-                p.append("with");
+                p.append(separator);
             }
         }
     }
