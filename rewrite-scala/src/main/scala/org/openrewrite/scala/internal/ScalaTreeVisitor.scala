@@ -765,7 +765,10 @@ class ScalaTreeVisitor(
 
     // Convert arguments
     val arguments = if (args.isEmpty) {
-      null
+      val typeEnd = Math.max(0, tpt.span.end - offsetAdjustment)
+      val (open, close) = locateEmptyParentheses(typeEnd, Math.max(0, app.span.end - offsetAdjustment))
+      if (open < 0) null
+      else JContainer.build(ScalaSpace.format(source, typeEnd, open), noArguments(parenInterior(open, close)), Markers.EMPTY)
     } else {
       buildArgumentContainer[Trees.Tree[?], Expression](
         args.toSeq,
