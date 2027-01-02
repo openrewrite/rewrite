@@ -121,7 +121,14 @@ internal static class RemoveUsing
         {
             cu = AddUsing.WithDeclarationPrefix(cu, pending.Before);
         }
-        return cu.WithUsings(usings).WithMembers(CleanNamespaces(cu.Members));
+        var members = CleanNamespaces(cu.Members);
+        if (!ReferenceEquals(usings, cu.Usings) && cu.AttributeLists.Count == 0)
+        {
+            (usings, members) = cu.Externs.Count == 0 && !usings.Any(u => u.Element is UsingDirective)
+                ? WithLeadingDirectives(usings, members)
+                : WithoutTrailingDirectives(usings, members);
+        }
+        return cu.WithUsings(usings).WithMembers(members);
 
         IList<JRightPadded<Statement>> CleanNamespaces(IList<JRightPadded<Statement>> members) =>
             ListUtils.Map(members, m => m.Element is NamespaceDeclaration ns ? m.WithElement(CleanNamespace(ns)) : m);
@@ -129,19 +136,47 @@ internal static class RemoveUsing
         NamespaceDeclaration CleanNamespace(NamespaceDeclaration ns)
         {
             var (kept, left) = Clean(ns.Usings, ns.Externs.Count == 0, Unneeded(needs.In(ns)));
-            ns = ns.WithUsings(kept).WithMembers(CleanNamespaces(ns.Members));
-            if (left == null)
+            var members = CleanNamespaces(ns.Members);
+            if (left != null && members.Count == 0)
             {
-                return ns;
+                ns = ns.WithEnd(left.Before(ns.End));
             }
-            return ns.Members.Count == 0
-                ? ns.WithEnd(left.Before(ns.End))
-                : ns.WithMembers(ListUtils.Map(ns.Members, (i, m) =>
-                    i == 0 ? m.WithElement(J.SetPrefix(m.Element, left.Before(m.Element.Prefix))) : m));
+            else if (left != null)
+            {
+                members = ListUtils.Map(members, (i, m) =>
+                    i == 0 ? m.WithElement(J.SetPrefix(m.Element, left.Before(m.Element.Prefix))) : m);
+            }
+            if (!ReferenceEquals(kept, ns.Usings))
+            {
+                (kept, members) = WithoutTrailingDirectives(kept, members);
+            }
+            return ns.WithUsings(kept).WithMembers(members);
         }
 
         Func<UsingDirective, bool> Unneeded(UsingNeeds scope) => u =>
             isCandidate(u) && !scope.MayNeed(u, unresolvedType);
+    }
+
+    /// <summary>The parser puts the directives after the last using with the members.</summary>
+    private static (IList<JRightPadded<Statement>> Usings, IList<JRightPadded<Statement>> Members) WithoutTrailingDirectives(
+        IList<JRightPadded<Statement>> usings, IList<JRightPadded<Statement>> members)
+    {
+        var count = usings.Count;
+        while (count > 0 && GeneratedCode.IsDirective(usings[count - 1].Element))
+        {
+            count--;
+        }
+        return count == usings.Count
+            ? (usings, members)
+            : ([.. usings.Take(count)], [.. usings.Skip(count), .. members]);
+    }
+
+    /// <summary>The parser puts the directives that start a file with the usings, even when there are none.</summary>
+    private static (IList<JRightPadded<Statement>> Usings, IList<JRightPadded<Statement>> Members) WithLeadingDirectives(
+        IList<JRightPadded<Statement>> usings, IList<JRightPadded<Statement>> members)
+    {
+        var count = members.TakeWhile(m => GeneratedCode.IsDirective(m.Element)).Count();
+        return count == 0 ? (usings, members) : ([.. usings, .. members.Take(count)], [.. members.Skip(count)]);
     }
 
     /// <summary>The usings that stay, and what the removed ones leave for the element after the list.</summary>

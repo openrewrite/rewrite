@@ -1060,12 +1060,14 @@ public class AddUsingTests : RewriteTest
         Assert.StartsWith("using System.Threading.Tasks;\n\nnamespace A\n", after);
     }
 
-    [Fact]
-    public void AlreadyPresentUsingIsReferenceEqualNoOp()
+    [Theory]
+    [InlineData("using System.Threading.Tasks;")]
+    [InlineData("using global::System.Threading.Tasks;")]
+    public void AlreadyPresentUsingIsReferenceEqualNoOp(string directive)
     {
         var cu = Parse(
-            """
-            using System.Threading.Tasks;
+            $$"""
+            {{directive}}
 
             public class C
             {
