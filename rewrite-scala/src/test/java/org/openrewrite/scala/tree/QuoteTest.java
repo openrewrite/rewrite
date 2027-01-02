@@ -18,17 +18,24 @@ package org.openrewrite.scala.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JLeftPadded;
+import org.openrewrite.marker.Markers;
 import org.openrewrite.scala.ScalaIsoVisitor;
+import org.openrewrite.scala.ScalaVisitor;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.scala.Assertions.scala;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
-class MacroTest implements RewriteTest {
+class QuoteTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -50,6 +57,7 @@ class MacroTest implements RewriteTest {
       "'{ $x.toString }",
       "'{ 1 }.asExprOf[Int]",
       "'{ ${ g('x, '{ 1 }) } }",
+      "'{ ${ g('true, 'null) } }",
       "'{ class A { def a = $x } }",
       "'{\n    val a = $x // one\n    a // two\n  }",
       "Type.of(using '[Int])",
@@ -73,6 +81,7 @@ class MacroTest implements RewriteTest {
       "'{ 1 }",
       "'{ $x: Int }",
       "'{ $x + $y }",
+      "'{ $_ + 1 }",
       "'{ ${ x } + 1 }",
       "'{ ${ Expr(x) } + 1 }",
       "'{ ${ x @ Expr(_) }: Int }",
@@ -80,6 +89,7 @@ class MacroTest implements RewriteTest {
       "'{ type t; $x: `t` }",
       "'{ type t; type u; $x: (t => u) }",
       "'[Int]",
+      "' [Int]",
       "'[ List[t] ]",
       "'[ type t <: Int; List[t] ]",
       "'[ type t; t => t ]",
@@ -135,22 +145,22 @@ class MacroTest implements RewriteTest {
                 case '[(Int, t) => Int] => 1
                 case '[(Int, t)] => 2
                 case '[(Int => t)] => 3
-                case '[Int | t] => 4
+                case '[type t; Int | t] => 4
               }
               """,
             spec -> spec.afterRecipe(cu -> {
-                List<Class<?>> types = new ArrayList<>();
-                new ScalaIsoVisitor<List<Class<?>>>() {
+                List<S.Quote.Type> types = new ArrayList<>();
+                new ScalaIsoVisitor<Integer>() {
                     @Override
-                    public S.Macro visitMacro(S.Macro macro, List<Class<?>> found) {
-                        J.Block block = (J.Block) ((S.StatementExpression) macro.getExpression()).getStatement();
-                        found.add(((S.ExpressionStatement) block.getStatements().get(0)).getExpression().getClass());
-                        return macro;
+                    public S.Quote.Type visitQuoteType(S.Quote.Type type, Integer p) {
+                        types.add(type);
+                        return super.visitQuoteType(type, p);
                     }
-                }.visit(cu, types);
+                }.visit(cu, 0);
 
-                assertThat(types).containsExactly(
+                assertThat(types).extracting(t -> (Object) t.getTypeExpression().getClass()).containsExactly(
                   S.FunctionType.class, S.TupleType.class, J.ParenthesizedTypeTree.class, S.UnionType.class);
+                assertThat(types.get(3).getDefinitions()).hasSize(1);
             })
           )
         );
@@ -169,28 +179,66 @@ class MacroTest implements RewriteTest {
               }
               """,
             spec -> spec.afterRecipe(cu -> {
-                List<S.Macro> macros = new ArrayList<>();
-                new ScalaIsoVisitor<List<S.Macro>>() {
+                List<S.Quote> quotes = new ArrayList<>();
+                List<S.Splice> splices = new ArrayList<>();
+                new ScalaIsoVisitor<Integer>() {
                     @Override
-                    public S.Macro visitMacro(S.Macro macro, List<S.Macro> found) {
-                        found.add(macro);
-                        return (S.Macro) super.visitMacro(macro, found);
+                    public S.Quote visitQuote(S.Quote quote, Integer p) {
+                        quotes.add(quote);
+                        return super.visitQuote(quote, p);
                     }
-                }.visit(cu, macros);
 
-                assertThat(macros).extracting(S.Macro::getKind).containsExactly(
-                  S.Macro.Kind.Splice, S.Macro.Kind.QuoteIdent, S.Macro.Kind.QuoteBlock, S.Macro.Kind.SpliceIdent);
-                assertThat(macros).extracting(m -> String.valueOf(m.getType())).containsExactly(
-                  "int", "scala.quoted.Expr<int>", "scala.quoted.Expr<int>", "int");
+                    @Override
+                    public S.Splice visitSplice(S.Splice splice, Integer p) {
+                        splices.add(splice);
+                        return super.visitSplice(splice, p);
+                    }
+                }.visit(cu, 0);
 
-                assertThat(((J.Identifier) macros.get(1).getExpression()).getSimpleName()).isEqualTo("x");
-                assertThat(((J.Identifier) macros.get(3).getExpression()).getSimpleName()).isEqualTo("x");
-
-                S.StatementExpression quoted = (S.StatementExpression) macros.get(2).getExpression();
-                assertThat(((J.Block) quoted.getStatement()).getStatements())
+                assertThat(quotes).extracting(q -> String.valueOf(q.getType()))
+                  .containsExactly("scala.quoted.Expr<int>", "scala.quoted.Expr<int>");
+                assertThat(((J.Identifier) quotes.get(0).getBody()).getSimpleName()).isEqualTo("x");
+                assertThat(((J.Block) quotes.get(1).getBody()).getStatements())
                   .hasSize(2)
                   .first().isInstanceOf(J.VariableDeclarations.class);
+
+                assertThat(splices).extracting(s -> String.valueOf(s.getType())).containsExactly("int", "int");
+                assertThat(splices.get(0).getBody()).isInstanceOf(J.Block.class);
+                assertThat(((J.Identifier) splices.get(1).getBody()).getSimpleName()).isEqualTo("x");
             })
+          )
+        );
+    }
+
+    @Test
+    void replacedNameGetsBraces() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+              @Override
+              public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+                  return "old".equals(identifier.getSimpleName()) ?
+                    new J.FieldAccess(randomId(), identifier.getPrefix(), Markers.EMPTY, identifier.withSimpleName("a"),
+                      JLeftPadded.build(identifier.withSimpleName("b")), null) :
+                    identifier;
+              }
+          })).typeValidationOptions(TypeValidation.none()),
+          scala(
+            """
+              import scala.quoted.*
+
+              object O {
+                inline def m: Int = ${ impl('old) }
+                def n(using Quotes) = '{ $old + 1 }
+              }
+              """,
+            """
+              import scala.quoted.*
+
+              object O {
+                inline def m: Int = ${ impl('{a.b}) }
+                def n(using Quotes) = '{ ${a.b} + 1 }
+              }
+              """
           )
         );
     }

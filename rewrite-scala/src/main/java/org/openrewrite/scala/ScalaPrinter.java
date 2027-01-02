@@ -843,6 +843,12 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return visitUnionType((S.UnionType) tree, p);
         } else if (tree instanceof S.Macro) {
             return visitMacro((S.Macro) tree, p);
+        } else if (tree instanceof S.Quote) {
+            return visitQuote((S.Quote) tree, p);
+        } else if (tree instanceof S.Quote.Type) {
+            return visitQuoteType((S.Quote.Type) tree, p);
+        } else if (tree instanceof S.Splice) {
+            return visitSplice((S.Splice) tree, p);
         } else if (tree instanceof S.ExtensionMethods) {
             return visitExtensionMethods((S.ExtensionMethods) tree, p);
         } else if (tree instanceof S.For) {
@@ -2318,29 +2324,57 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     public J visitMacro(S.Macro macro, PrintOutputCapture<P> p) {
         beforeSyntax(macro, Space.Location.LANGUAGE_EXTENSION, p);
-        switch (macro.getKind()) {
-            case Splice:
-            case SpliceIdent:
-                p.append('$');
-                visit(macro.getExpression(), p);
-                break;
-            case QuoteBlock:
-            case QuoteIdent:
-                p.append('\'');
-                visit(macro.getExpression(), p);
-                break;
-            case QuoteType:
-                p.append("'[");
-                visit(macro.getExpression(), p);
-                p.append(']');
-                break;
-            case Scala2Macro:
-                p.append("macro");
-                visit(macro.getExpression(), p);
-                break;
-        }
+        p.append("macro");
+        visit(macro.getExpression(), p);
         afterSyntax(macro, p);
         return macro;
+    }
+
+    public J visitQuote(S.Quote quote, PrintOutputCapture<P> p) {
+        beforeSyntax(quote, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append('\'');
+        printStaged(quote.getBody(), isKeywordLiteral(quote.getBody()), p);
+        afterSyntax(quote, p);
+        return quote;
+    }
+
+    public J visitQuoteType(S.Quote.Type type, PrintOutputCapture<P> p) {
+        beforeSyntax(type, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append('[');
+        visitStatements(type.getPadding().getDefinitions(), JRightPadded.Location.LANGUAGE_EXTENSION, p);
+        visitRightPadded(type.getPadding().getTypeExpression(), JRightPadded.Location.LANGUAGE_EXTENSION, p);
+        p.append(']');
+        afterSyntax(type, p);
+        return type;
+    }
+
+    public J visitSplice(S.Splice splice, PrintOutputCapture<P> p) {
+        beforeSyntax(splice, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append('$');
+        printStaged(splice.getBody(), splice.getBody() instanceof S.Wildcard, p);
+        afterSyntax(splice, p);
+        return splice;
+    }
+
+    /** {@code 'true}, {@code 'false} and {@code 'null} need no braces, but {@code '1} is not valid. */
+    private static boolean isKeywordLiteral(J body) {
+        if (!(body instanceof J.Literal)) {
+            return false;
+        }
+        String source = ((J.Literal) body).getValueSource();
+        return "true".equals(source) || "false".equals(source) || "null".equals(source);
+    }
+
+    private void printStaged(J body, boolean singleToken, PrintOutputCapture<P> p) {
+        boolean braces = !(singleToken || body instanceof J.Block || body instanceof J.Identifier ||
+                           body instanceof S.Quote.Type);
+        if (braces) {
+            p.append('{');
+        }
+        visit(body, p);
+        if (braces) {
+            p.append('}');
+        }
     }
 
     public J visitExtensionMethods(S.ExtensionMethods ext, PrintOutputCapture<P> p) {

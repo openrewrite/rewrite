@@ -593,6 +593,42 @@ public class ScalaVisitor<P> extends JavaVisitor<P> {
         return m;
     }
 
+    public J visitQuote(S.Quote quote, P p) {
+        S.Quote q = quote;
+        q = q.withPrefix(visitSpace(q.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        q = q.withMarkers(visitMarkers(q.getMarkers(), p));
+        Expression temp = (Expression) visitExpression(q, p);
+        if (!(temp instanceof S.Quote)) {
+            return temp;
+        }
+        q = (S.Quote) temp;
+        q = q.withBody(visitAndCast(q.getBody(), p));
+        return q;
+    }
+
+    public J visitQuoteType(S.Quote.Type type, P p) {
+        S.Quote.Type t = type;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), p));
+        t = t.getPadding().withDefinitions(ListUtils.map(t.getPadding().getDefinitions(),
+                d -> visitRightPadded(d, JRightPadded.Location.LANGUAGE_EXTENSION, p)));
+        t = t.getPadding().withTypeExpression(visitRightPadded(t.getPadding().getTypeExpression(), JRightPadded.Location.LANGUAGE_EXTENSION, p));
+        return t;
+    }
+
+    public J visitSplice(S.Splice splice, P p) {
+        S.Splice s = splice;
+        s = s.withPrefix(visitSpace(s.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        s = s.withMarkers(visitMarkers(s.getMarkers(), p));
+        Expression temp = (Expression) visitExpression(s, p);
+        if (!(temp instanceof S.Splice)) {
+            return temp;
+        }
+        s = (S.Splice) temp;
+        s = s.withBody(visitAndCast(s.getBody(), p));
+        return s;
+    }
+
     public J visitExtensionMethods(S.ExtensionMethods ext, P p) {
         S.ExtensionMethods e = ext;
         e = e.withPrefix(visitSpace(e.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));

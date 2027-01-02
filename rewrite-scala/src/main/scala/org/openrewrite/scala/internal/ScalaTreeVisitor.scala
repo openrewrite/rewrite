@@ -8198,59 +8198,63 @@ class ScalaTreeVisitor(
       else extractPrefix(mac.span)
     cursor = if (macroKeywordStart >= 0) macroKeywordStart + "macro".length else startAdj
 
-    val expr = visitStagedExpression(mac.expr)
+    val expr: Expression = visitTree(mac.expr) match {
+      case e: Expression => e
+      case j => new S.StatementExpression(Tree.randomId(), j)
+    }
     updateCursor(mac.span.end)
-    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, S.Macro.Kind.Scala2Macro, expr, typeAt(mac))
+    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, expr, typeAt(mac))
   }
 
-  private def visitQuote(quote: Trees.Quote[?]): S.Macro = {
+  private def visitQuote(quote: Trees.Quote[?]): S.Quote = {
     val prefix = extractPrefix(quote.span)
     cursor += 1
-    val (kind, expr) = patternContext(pattern = false)(source.charAt(indexOfNextNonWhitespace()) match {
-      case '{' => (S.Macro.Kind.QuoteBlock, visitStagedBlock(quote, quote.body, isCode = true))
-      case '[' if source.charAt(cursor) == '[' =>
-        cursor += 1
-        (S.Macro.Kind.QuoteType, visitQuotedType(quote))
-      case _ => (S.Macro.Kind.QuoteIdent, quote.body match {
+    val body = patternContext(pattern = false)(source.charAt(indexOfNextNonWhitespace()) match {
+      case '{' => visitStagedBlock(quote, quote.body)
+      case '[' => visitQuotedType(quote)
+      case _ => quote.body match {
         // Dotty places the name at its start, without a length
         case id: Trees.Ident[?] => ident(id.name.toString, typeInfo = typeOfTree(id), fieldType = variableTypeOfTree(id))
-        case body => visitStagedExpression(body)
-      })
+        // The span of `true`, `false` or `null` does not cover its text, which is what the literal is read from
+        case lit: Trees.Literal[?] => visitTree(lit.withSpan(Spans.Span(cursor + offsetAdjustment, quote.span.end)))
+        case body => visitTree(body)
+      }
     })
     updateCursor(quote.span.end)
-    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, kind, expr, typeAt(quote))
+    new S.Quote(Tree.randomId(), prefix, Markers.EMPTY, body, typeAt(quote))
   }
 
-  private def visitSplice(splice: Trees.Tree[?], body: Trees.Tree[?], pattern: Boolean): S.Macro = {
+  private def visitSplice(splice: Trees.Tree[?], expr: Trees.Tree[?], pattern: Boolean): S.Splice = {
     val prefix = extractPrefix(splice.span)
     cursor += 1
-    val (kind, expr) = patternContext(pattern)(
-      if (source.charAt(indexOfNextNonWhitespace()) == '{') (S.Macro.Kind.Splice, visitStagedBlock(splice, body, isCode = !pattern))
-      else (S.Macro.Kind.SpliceIdent, visitStagedExpression(body)))
+    val body = patternContext(pattern)(
+      if (source.charAt(indexOfNextNonWhitespace()) != '{') visitTree(expr)
+      else if (pattern) withoutImplicitReturn(visitStagedBlock(splice, expr))
+      else visitStagedBlock(splice, expr))
     updateCursor(splice.span.end)
-    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, kind, expr, typeAt(splice))
-  }
-
-  private def visitStagedExpression(tree: Trees.Tree[?]): Expression = visitTree(tree) match {
-    case e: Expression => e
-    case j => new S.StatementExpression(Tree.randomId(), j)
+    new S.Splice(Tree.randomId(), prefix, Markers.EMPTY, body, typeAt(splice))
   }
 
   /**
    * The braces after the cursor, which belong to the quote or splice. Dotty leaves them out of the body's span, and
    * has no block at all around a single expression.
    */
-  private def visitStagedBlock(parent: Trees.Tree[?], body: Trees.Tree[?], isCode: Boolean): Expression = {
-    val open = indexOfNextNonWhitespace()
-    val block = visitBlock(blockOf(body).withSpan(Spans.Span(open + offsetAdjustment, parent.span.end)))
-    new S.StatementExpression(Tree.randomId(), if (isCode) block else withoutImplicitReturn(block))
-  }
+  private def visitStagedBlock(parent: Trees.Tree[?], body: Trees.Tree[?]): J.Block =
+    visitBlock(blockOf(body).withSpan(Spans.Span(indexOfNextNonWhitespace() + offsetAdjustment, parent.span.end)))
 
-  /** The type between the brackets of `'[...]`, which the definitions of type variables can precede. */
-  private def visitQuotedType(quote: Trees.Quote[?]): Expression = {
-    val block = withoutImplicitReturn(visitBlock(blockOf(quote.body).withSpan(quote.body.span), visitQuotedTypeBody))
+  private def visitQuotedType(quote: Trees.Quote[?]): S.Quote.Type = {
+    val open = indexOfNextNonWhitespace()
+    val prefix = ScalaSpace.format(source, cursor, open)
+    cursor = open + 1
+    val content = visitBlock(blockOf(quote.body).withSpan(Spans.Span(cursor + offsetAdjustment, quote.body.span.end)),
+      visitQuotedTypeBody).getPadding.getStatements
+    val typeExpression = content.get(content.size - 1).getElement match {
+      case ret: J.Return => ret.getExpression.withPrefix[Expression](ret.getPrefix)
+      case _ => throw unmappedException(quote)
+    }
     val close = Math.max(cursor, quote.span.end - offsetAdjustment - 1)
-    new S.StatementExpression(Tree.randomId(), block.withEnd(ScalaSpace.format(source, cursor, close)))
+    S.Quote.Type.build(Tree.randomId(), prefix, Markers.EMPTY, new util.ArrayList(content.subList(0, content.size - 1)),
+      new JRightPadded(typeExpression, ScalaSpace.format(source, cursor, close), Markers.EMPTY))
   }
 
   /** The wildcard `_` maps to an [[S.Wildcard]], which is no `TypeTree`. */

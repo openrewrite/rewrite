@@ -234,6 +234,21 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     }
 
     @Override
+    public S.Quote visitQuote(S.Quote quote, P p) {
+        return (S.Quote) super.visitQuote(quote, p);
+    }
+
+    @Override
+    public S.Quote.Type visitQuoteType(S.Quote.Type type, P p) {
+        return (S.Quote.Type) super.visitQuoteType(type, p);
+    }
+
+    @Override
+    public S.Splice visitSplice(S.Splice splice, P p) {
+        return (S.Splice) super.visitSplice(splice, p);
+    }
+
+    @Override
     public S.InterpolatedString visitInterpolatedString(S.InterpolatedString interpolatedString, P p) {
         return (S.InterpolatedString) super.visitInterpolatedString(interpolatedString, p);
     }
