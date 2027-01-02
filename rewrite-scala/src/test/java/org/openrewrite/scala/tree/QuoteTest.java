@@ -204,7 +204,9 @@ class QuoteTest implements RewriteTest {
 
                 assertThat(splices).extracting(s -> String.valueOf(s.getType())).containsExactly("int", "int");
                 assertThat(splices.get(0).getBody()).isInstanceOf(J.Block.class);
-                assertThat(((J.Identifier) splices.get(1).getBody()).getSimpleName()).isEqualTo("x");
+                J.Identifier spliced = (J.Identifier) splices.get(1).getBody();
+                assertThat(spliced.getSimpleName()).isEqualTo("x");
+                assertThat(String.valueOf(spliced.getType())).isEqualTo("scala.quoted.Expr<int>");
             })
           )
         );
