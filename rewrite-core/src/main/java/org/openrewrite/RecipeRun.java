@@ -18,6 +18,7 @@ package org.openrewrite;
 import lombok.Value;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ToBeRemoved;
 
 import java.util.List;
 import java.util.Objects;
@@ -33,6 +34,9 @@ public class RecipeRun {
 
     DataTableStore dataTableStore;
 
+    /// @deprecated Use [#getDataTable(String, String)].
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     public @Nullable DataTable<?> getDataTable(String name) {
         return getDataTable(name, null);
     }

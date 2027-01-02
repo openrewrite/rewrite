@@ -18,6 +18,7 @@ package org.openrewrite.xml;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
@@ -47,7 +48,10 @@ public class FilterTagChildrenVisitor<T> extends XmlVisitor<T> {
      * @param parent the tag whose direct child elements are to be filtered by 'childTest'
      * @param childTest the predicate used to evaluate the direct child elements of 'parent'.
      * @return 'parent' with its children that matched 'childTest'
+     * @deprecated Use {@link #filterChildren(Xml.Tag, Xml.Tag, Predicate)}, passing {@code parent} twice.
      */
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     public static Xml.Tag filterChildren(Xml.Tag parent, Predicate<Content> childTest) {
         return filterChildren(parent, parent, childTest);
     }

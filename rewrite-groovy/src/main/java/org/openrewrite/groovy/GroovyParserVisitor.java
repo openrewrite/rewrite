@@ -42,6 +42,7 @@ import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.EncodingDetectingInputStream;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.ImplicitReturn;
@@ -131,11 +132,17 @@ public class GroovyParserVisitor {
     @Nullable
     private static Boolean groovy4OrLater;
 
+    /// @deprecated Use [#GroovyParserVisitor(Path, FileAttributes, EncodingDetectingInputStream, JavaTypeCache, JavaTypeFactory, ExecutionContext, Path)].
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, ExecutionContext ctx) {
         this(sourcePath, fileAttributes, source, typeCache, null, ctx);
     }
 
+    /// @deprecated Use [#GroovyParserVisitor(Path, FileAttributes, EncodingDetectingInputStream, JavaTypeCache, JavaTypeFactory, ExecutionContext, Path)].
+    @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Unused")
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx) {
         this(sourcePath, fileAttributes, source, typeCache, typeFactory, ctx, null);

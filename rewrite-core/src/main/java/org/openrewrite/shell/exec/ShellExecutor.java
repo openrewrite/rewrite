@@ -17,6 +17,7 @@ package org.openrewrite.shell.exec;
 
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Incubating;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.scheduling.WorkingDirectoryExecutionContextView;
 
 import java.io.IOException;
@@ -27,6 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
+@ToBeRemoved(after = "2027-04-02", reason = "Unused")
 @Incubating(since = "8.30.0")
 @SuppressWarnings("unused")
 public interface ShellExecutor {
