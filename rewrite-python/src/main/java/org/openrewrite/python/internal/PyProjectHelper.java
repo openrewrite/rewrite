@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.singletonList;
 
@@ -575,6 +576,43 @@ public class PyProjectHelper {
         }
 
         return false;
+    }
+
+    private static final Pattern REQUIREMENTS_ARRAY = Pattern.compile(
+            "project\\.dependencies|" +
+            "build-system\\.requires|" +
+            "project\\.optional-dependencies\\..+|" +
+            "dependency-groups\\..+|" +
+            "tool\\.uv\\.(?:constraint|override|dev)-dependencies|" +
+            "tool\\.pdm\\.dev-dependencies\\..+|" +
+            "tool\\.hatch\\.envs\\..+\\.(?:extra-)?dependencies|" +
+            "tool\\.flit\\.metadata\\.(?:requires|requires-extra\\..+)");
+
+    /**
+     * Check whether a cursor is at an element of an array that holds requirements, in whichever table
+     * of a pyproject.toml. Other strings there name packages too, such as the project's own name, its
+     * keywords and the modules a tool is configured for, and none of them is a requirement.
+     *
+     * @param cursor the cursor of an array's element
+     */
+    public static boolean isRequirement(Cursor cursor) {
+        Cursor parent = cursor.getParentTreeCursor();
+        if (!(parent.getValue() instanceof Toml.Array)) {
+            return false;
+        }
+        StringBuilder path = new StringBuilder();
+        for (Cursor c = parent.getParentTreeCursor(); c.getValue() instanceof Toml; c = c.getParentTreeCursor()) {
+            String name = null;
+            if (c.getValue() instanceof Toml.KeyValue && ((Toml.KeyValue) c.getValue()).getKey() instanceof Toml.Identifier) {
+                name = ((Toml.Identifier) ((Toml.KeyValue) c.getValue()).getKey()).getName();
+            } else if (c.getValue() instanceof Toml.Table && ((Toml.Table) c.getValue()).getName() != null) {
+                name = ((Toml.Table) c.getValue()).getName().getName();
+            }
+            if (name != null) {
+                path.insert(0, path.length() == 0 ? name : name + ".");
+            }
+        }
+        return REQUIREMENTS_ARRAY.matcher(path).matches();
     }
 
     /**

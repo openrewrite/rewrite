@@ -467,6 +467,80 @@ class PythonDependencyFileTest implements RewriteTest {
         }
 
         @Test
+        void upgradesOnlyRequirementsAndLeavesOtherStringsAlone() {
+            ResolvedDependency resolved = new ResolvedDependency("django", "3.2.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            String toml = "[project]\n" +
+                          "name = \"django\"\n" +
+                          "keywords = [\"django\", \"cms\"]\n" +
+                          "classifiers = [\"Framework :: Django\"]\n" +
+                          "dependencies = [\"django>=3.2.0\"]\n" +
+                          "\n" +
+                          "[project.scripts]\n" +
+                          "manage = \"django\"\n" +
+                          "\n" +
+                          "[tool.mypy]\n" +
+                          "plugins = [\"django\"]\n";
+            Toml.Document doc = parseToml(toml, marker);
+            PyProjectFile upgraded = pyProjectTrait(doc, marker)
+              .withUpgradedVersions(singletonMap("django", "3.2.25"), null, null);
+
+            assertThat(upgraded.getTree().printAll()).isEqualTo(toml.replace("django>=3.2.0", "django>=3.2.25"));
+        }
+
+        @Test
+        void upgradesRequirementsInEveryTableThatHoldsThem() {
+            ResolvedDependency resolved = new ResolvedDependency("django", "3.2.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            String toml = "[build-system]\n" +
+                          "requires = [\"django>=3.2.0\"]\n" +
+                          "\n" +
+                          "[project]\n" +
+                          "name = \"test\"\n" +
+                          "dependencies = [\"django>=3.2.0\"]\n" +
+                          "optional-dependencies = { web = [\"django>=3.2.0\"] }\n" +
+                          "\n" +
+                          "[project.optional-dependencies]\n" +
+                          "admin = [\"django>=3.2.0\"]\n" +
+                          "\n" +
+                          "[dependency-groups]\n" +
+                          "dev = [\"django>=3.2.0\", {include-group = \"django\"}]\n" +
+                          "\n" +
+                          "[tool.uv]\n" +
+                          "constraint-dependencies = [\"django>=3.2.0\"]\n" +
+                          "\n" +
+                          "[tool.hatch.envs.default]\n" +
+                          "dependencies = [\"django>=3.2.0\"]\n";
+            Toml.Document doc = parseToml(toml, marker);
+            PyProjectFile upgraded = pyProjectTrait(doc, marker)
+              .withUpgradedVersions(singletonMap("django", "3.2.25"), null, null);
+
+            assertThat(upgraded.getTree().printAll()).isEqualTo(toml.replace("django>=3.2.0", "django>=3.2.25"));
+        }
+
+        @Test
+        void changesAndMarksOnlyRequirements() {
+            ResolvedDependency resolved = new ResolvedDependency("django", "3.2.0", null, null);
+            PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
+
+            String toml = "[project]\n" +
+                          "name = \"test\"\n" +
+                          "keywords = [\"django\"]\n" +
+                          "dependencies = [\"django>=3.2.0\"]\n";
+            Toml.Document doc = parseToml(toml, marker);
+            PyProjectFile trait = pyProjectTrait(doc, marker);
+
+            assertThat(trait.withChangedDependency("django", "flask", null, null, null).getTree().printAll())
+              .isEqualTo(toml.replace("django>=3.2.0", "flask>=3.2.0"));
+            assertThat(trait.withDependencySearchMarkers(singletonMap("django", "vulnerable"), null, null,
+                new InMemoryExecutionContext()).getTree().printAll(new PrintOutputCapture<>(0,
+                PrintOutputCapture.MarkerPrinter.SEARCH_MARKERS_ONLY)))
+              .isEqualTo(toml.replace("\"django>=3.2.0\"", "~~(vulnerable)~~>\"django>=3.2.0\""));
+        }
+
+        @Test
         void doesNotUpgradeDependenciesOutsideTargetScope() {
             ResolvedDependency resolved = new ResolvedDependency("setuptools", "68.0", null, null);
             PythonResolutionResult marker = createMarker(emptyList(), singletonList(resolved));
