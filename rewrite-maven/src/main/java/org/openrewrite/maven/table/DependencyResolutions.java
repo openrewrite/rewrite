@@ -22,6 +22,8 @@ import org.openrewrite.DataTable;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 @JsonIgnoreType
 public class DependencyResolutions extends DataTable<DependencyResolutions.Row> {
 

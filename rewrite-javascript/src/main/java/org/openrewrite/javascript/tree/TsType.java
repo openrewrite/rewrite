@@ -18,6 +18,8 @@ package org.openrewrite.javascript.tree;
 import org.openrewrite.Incubating;
 import org.openrewrite.java.tree.JavaType;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 @Incubating(since = "0.0")
 public class TsType {
     public static final JavaType.ShallowClass Any = JavaType.ShallowClass.build("any");

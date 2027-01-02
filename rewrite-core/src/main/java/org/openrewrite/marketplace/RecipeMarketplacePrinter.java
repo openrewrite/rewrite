@@ -25,6 +25,8 @@ import java.util.function.Consumer;
 
 import static java.util.stream.Collectors.toList;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 @RequiredArgsConstructor
 public class RecipeMarketplacePrinter {
     private final Options options;

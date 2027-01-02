@@ -15,5 +15,7 @@
  */
 package org.openrewrite.protobuf.tree;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 public interface TopLevelDefinition extends Proto {
 }

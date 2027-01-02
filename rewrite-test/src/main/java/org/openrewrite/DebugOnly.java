@@ -25,7 +25,10 @@ import java.lang.annotation.Target;
 /**
  * Marks a test as used only for debugging. It shouldn't
  * run as part of the normal build's tests.
+ *
+ * @deprecated Nothing in OpenRewrite uses this.
  */
+@Deprecated
 @Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 @Tag("debug")

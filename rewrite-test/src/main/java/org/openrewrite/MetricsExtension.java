@@ -25,6 +25,8 @@ import org.openrewrite.internal.LoggingMeterRegistry;
 import static org.junit.jupiter.api.extension.ExtensionContext.Namespace;
 import static org.junit.jupiter.api.extension.ExtensionContext.Store;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 public class MetricsExtension implements BeforeTestExecutionCallback, AfterTestExecutionCallback {
     private static final String METER_REGISTRY = "loggingMeterRegistry";
 

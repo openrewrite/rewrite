@@ -17,7 +17,10 @@ package org.openrewrite.scala;
 
 /**
  * Exception thrown when parsing Scala source code fails.
+ *
+ * @deprecated Nothing in OpenRewrite uses this.
  */
+@Deprecated
 public class ScalaParsingException extends RuntimeException {
     public ScalaParsingException(String message) {
         super(message);

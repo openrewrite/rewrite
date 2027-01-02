@@ -20,6 +20,8 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.util.List;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 public class ChangeTagContentVisitor<P> extends XmlVisitor<P> {
     private final Xml.Tag scope;
     private final List<Content> content;
