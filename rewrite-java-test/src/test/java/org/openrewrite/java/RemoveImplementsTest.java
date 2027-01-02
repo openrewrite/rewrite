@@ -137,4 +137,129 @@ class RemoveImplementsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeOverrideInEnumConstant() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveImplements("java.lang.Runnable", null)),
+          java(
+            """
+              enum E implements Runnable {
+                  A {
+                      @Override
+                      public void run() {
+                      }
+
+                      @Override
+                      public String toString() {
+                          return "a";
+                      }
+                  }
+              }
+              """,
+            """
+              enum E {
+                  A {
+                      public void run() {
+                      }
+
+                      @Override
+                      public String toString() {
+                          return "a";
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeOverrideInSubclass() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveImplements("java.lang.Runnable", null)),
+          java(
+            """
+              class Outer {
+                  static class First extends Base {
+                      @Override
+                      public void run() {
+                      }
+                  }
+
+                  static abstract class Base implements Runnable {
+                  }
+
+                  static class Second<T> extends Base {
+                      @Override
+                      public void run() {
+                      }
+                  }
+
+                  Base base = new Base() {
+                      @Override
+                      public void run() {
+                      }
+                  };
+
+                  static class Declares implements Runnable {
+                      @Override
+                      public void run() {
+                      }
+                  }
+
+                  static class Third extends Declares {
+                      @Override
+                      public void run() {
+                      }
+                  }
+
+                  static class Fourth extends Thread {
+                      @Override
+                      public void run() {
+                      }
+                  }
+              }
+              """,
+            """
+              class Outer {
+                  static class First extends Base {
+                      public void run() {
+                      }
+                  }
+
+                  static abstract class Base {
+                  }
+
+                  static class Second<T> extends Base {
+                      public void run() {
+                      }
+                  }
+
+                  Base base = new Base() {
+                      public void run() {
+                      }
+                  };
+
+                  static class Declares {
+                      public void run() {
+                      }
+                  }
+
+                  static class Third extends Declares {
+                      @Override
+                      public void run() {
+                      }
+                  }
+
+                  static class Fourth extends Thread {
+                      @Override
+                      public void run() {
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

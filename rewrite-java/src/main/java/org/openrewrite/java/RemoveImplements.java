@@ -19,12 +19,17 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
+
+import java.util.HashSet;
+import java.util.Set;
 
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.java.tree.TypeUtils.isOfClassType;
@@ -60,11 +65,7 @@ public class RemoveImplements extends Recipe {
         return Preconditions.check(Preconditions.and(new UsesType<>(interfaceType, true), new JavaIsoVisitor<ExecutionContext>() {
             @Override
             public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDeclaration, ExecutionContext ctx) {
-                if (!(classDeclaration.getType() instanceof JavaType.Class) || classDeclaration.getImplements() == null) {
-                    return super.visitClassDeclaration(classDeclaration, ctx);
-                }
-                JavaType.Class cdt = (JavaType.Class) classDeclaration.getType();
-                if ((filter == null || cdt.getFullyQualifiedName().startsWith(filter)) && cdt.getInterfaces().stream().anyMatch(it -> isOfClassType(it, interfaceType))) {
+                if (implementsInterface(classDeclaration)) {
                     return SearchResult.found(classDeclaration, "");
                 }
                 return super.visitClassDeclaration(classDeclaration, ctx);
@@ -73,16 +74,16 @@ public class RemoveImplements extends Recipe {
             @Nullable
             AnnotationService annotationService;
 
+            @Nullable
+            Set<String> changedClasses;
+
             @Override
             public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, ExecutionContext ctx) {
                 if (annotationService == null) {
                      annotationService = service(AnnotationService.class);
                 }
-                if (!(cd.getType() instanceof JavaType.Class) || cd.getImplements() == null) {
-                    return super.visitClassDeclaration(cd, ctx);
-                }
-                JavaType.Class cdt = (JavaType.Class) cd.getType();
-                if ((filter == null || cdt.getFullyQualifiedName().startsWith(filter)) && cdt.getInterfaces().stream().anyMatch(it -> isOfClassType(it, interfaceType))) {
+                if (implementsInterface(cd)) {
+                    JavaType.Class cdt = (JavaType.Class) cd.getType();
                     cd = cd.withImplements(cd.getImplements().stream()
                             .filter(implement -> !isOfClassType(implement.getType(), interfaceType))
                             .collect(toList()));
@@ -91,7 +92,6 @@ public class RemoveImplements extends Recipe {
                             .collect(toList()));
                     cd = cd.withType(cdt);
                     maybeRemoveImport(interfaceType);
-                    getCursor().putMessage(cdt.getFullyQualifiedName(), cdt);
                 }
                 return super.visitClassDeclaration(cd, ctx);
             }
@@ -101,11 +101,11 @@ public class RemoveImplements extends Recipe {
                 if (md.getMethodType() == null) {
                     return super.visitMethodDeclaration(md, ctx);
                 }
-                Object maybeClassType = getCursor().getNearestMessage(md.getMethodType().getDeclaringType().getFullyQualifiedName());
-                if (!(maybeClassType instanceof JavaType.Class)) {
+                JavaType.FullyQualified declaringType = md.getMethodType().getDeclaringType();
+                JavaType.FullyQualified cdt = withoutInterface(declaringType);
+                if (cdt == declaringType) {
                     return super.visitMethodDeclaration(md, ctx);
                 }
-                JavaType.Class cdt = (JavaType.Class) maybeClassType;
                 JavaType.Method mt = md.getMethodType().withDeclaringType(cdt);
                 md = md.withMethodType(mt);
                 if (md.getName().getType() != null) {
@@ -119,6 +119,49 @@ public class RemoveImplements extends Recipe {
                 md = (J.MethodDeclaration) new RemoveAnnotation("@java.lang.Override").getVisitor().visitNonNull(md, ctx, getCursor().getParentOrThrow());
                 return super.visitMethodDeclaration(md, ctx);
             }
+
+            /**
+             * @return The type as it is after this recipe, also where a class that it extends loses the interface.
+             */
+            private JavaType.@Nullable FullyQualified withoutInterface(JavaType.@Nullable FullyQualified type) {
+                if (type instanceof JavaType.Parameterized) {
+                    JavaType.Parameterized parameterized = (JavaType.Parameterized) type;
+                    return parameterized.withType(withoutInterface(parameterized.getType()));
+                }
+                if (!(type instanceof JavaType.Class)) {
+                    return type;
+                }
+                JavaType.Class clazz = (JavaType.Class) type;
+                if (changedClasses().contains(clazz.getFullyQualifiedName())) {
+                    clazz = clazz.withInterfaces(ListUtils.map(clazz.getInterfaces(), it -> isOfClassType(it, interfaceType) ? null : it));
+                }
+                return clazz.withSupertype(withoutInterface(clazz.getSupertype()));
+            }
+
+            private Set<String> changedClasses() {
+                if (changedClasses == null) {
+                    changedClasses = new HashSet<>();
+                    new JavaIsoVisitor<Set<String>>() {
+                        @Override
+                        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, Set<String> names) {
+                            if (implementsInterface(cd)) {
+                                names.add(((JavaType.Class) cd.getType()).getFullyQualifiedName());
+                            }
+                            return super.visitClassDeclaration(cd, names);
+                        }
+                    }.visit(getCursor().firstEnclosing(JavaSourceFile.class), changedClasses);
+                }
+                return changedClasses;
+            }
         });
+    }
+
+    private boolean implementsInterface(J.ClassDeclaration cd) {
+        if (!(cd.getType() instanceof JavaType.Class) || cd.getImplements() == null) {
+            return false;
+        }
+        JavaType.Class type = (JavaType.Class) cd.getType();
+        return (filter == null || type.getFullyQualifiedName().startsWith(filter)) &&
+               type.getInterfaces().stream().anyMatch(it -> isOfClassType(it, interfaceType));
     }
 }
