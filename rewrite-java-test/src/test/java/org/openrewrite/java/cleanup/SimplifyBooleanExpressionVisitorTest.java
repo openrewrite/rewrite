@@ -21,10 +21,16 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Recipe;
+import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JLeftPadded;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
+import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
@@ -37,6 +43,85 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 @SuppressWarnings("ALL")
 class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
+
+    @Test
+    void keepKeywordAndResultApart() {
+        rewriteRun(
+          java(
+            """
+              class A {
+                  boolean a(boolean b, boolean c) {
+                      assert!(!b);
+                      if (b) {
+                          return!(!b)&&c;
+                      }
+                      if (c) {
+                          return"".isEmpty();
+                      }
+                      return!(b == c);
+                  }
+
+                  int b(boolean b, boolean c) {
+                      if (b) {
+                          return!(!b)?1:2;
+                      }
+                      return true?1:2;
+                  }
+
+                  int c(Object o, boolean b) {
+                      return switch (o) {
+                          case String s when!(!b) -> 1;
+                          case Integer i -> {
+                              yield!(b == true)?1:2;
+                          }
+                          default -> 3;
+                      };
+                  }
+              }
+              """,
+            """
+              class A {
+                  boolean a(boolean b, boolean c) {
+                      assert b;
+                      if (b) {
+                          return b&&c;
+                      }
+                      if (c) {
+                          return true;
+                      }
+                      return b != c;
+                  }
+
+                  int b(boolean b, boolean c) {
+                      if (b) {
+                          return b?1:2;
+                      }
+                      return 1;
+                  }
+
+                  int c(Object o, boolean b) {
+                      return switch (o) {
+                          case String s when b -> 1;
+                          case Integer i -> {
+                              yield b?2:1;
+                          }
+                          default -> 3;
+                      };
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void simplifyExpressionWithoutParent() {
+        J.Unary not = new J.Unary(Tree.randomId(), Space.EMPTY, Markers.EMPTY, JLeftPadded.build(J.Unary.Type.Not),
+          new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, true, "true", null, JavaType.Primitive.Boolean), JavaType.Primitive.Boolean);
+        J simplified = new SimplifyBooleanExpressionVisitor().visitNonNull(not, new InMemoryExecutionContext());
+        assertThat(simplified).isInstanceOfSatisfying(J.Literal.class, literal -> assertThat(literal.getValueSource()).isEqualTo("false"));
+        assertThat(simplified.getPrefix().isEmpty()).isTrue();
+    }
 
     @Test
     void preserveNestedNegationPrecedence() {

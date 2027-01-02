@@ -45,23 +45,37 @@ public class UnwrapParentheses<P> extends JavaVisitor<P> {
      * {@code return(a) ? b : c}, {@code case(1):} and {@code a-(-1)}.
      */
     public static boolean joinsPrecedingToken(Cursor parensScope) {
-        J content = ((J.Parentheses<?>) parensScope.getValue()).getTree();
-        Cursor cursor = parensScope;
-        while (true) {
-            J child = cursor.getValue();
-            cursor = cursor.getParentTreeCursor();
+        J.Parentheses<?> parens = parensScope.getValue();
+        return joinsPrecedingToken(parens, parens.getTree(), parensScope.getParentOrThrow());
+    }
+
+    /**
+     * @param expression  An expression that is replaced.
+     * @param replacement The code to put in its place, with no space before it.
+     * @param scope       The cursor of what is around the expression.
+     * @return Whether the replacement would join the token before the expression, as {@code a} would in
+     * {@code return!(!a)}.
+     */
+    public static boolean joinsPrecedingToken(J expression, J replacement, Cursor scope) {
+        J child = expression;
+        for (Cursor cursor = scope; ; child = cursor.getValue(), cursor = cursor.getParentOrThrow()) {
+            if (!(cursor.getValue() instanceof Tree) && cursor.getValue() != Cursor.ROOT_VALUE) {
+                cursor = cursor.getParentTreeCursor();
+            }
             Object parent = cursor.getValue();
             if (parent instanceof J.Return || parent instanceof J.Throw || parent instanceof J.Yield ||
                 parent instanceof J.Assert || parent instanceof J.If.Else) {
                 return true;
             } else if (parent instanceof J.Case) {
-                return ((J.Case) parent).getCaseLabels().stream().anyMatch(child::isScope);
+                J.Case c = (J.Case) parent;
+                return c.getCaseLabels().stream().anyMatch(child::isScope) ||
+                       c.getGuard() != null && child.isScope(c.getGuard());
             } else if (parent instanceof J.DoWhileLoop) {
                 return child.isScope(((J.DoWhileLoop) parent).getBody());
             } else if (parent instanceof J.Binary && child.isScope(((J.Binary) parent).getRight())) {
                 return ((J.Binary) parent).getOperator() == J.Binary.Type.Subtraction &&
-                       content instanceof J.Literal && ((J.Literal) content).getValueSource() != null &&
-                       ((J.Literal) content).getValueSource().startsWith("-");
+                       replacement instanceof J.Literal && ((J.Literal) replacement).getValueSource() != null &&
+                       ((J.Literal) replacement).getValueSource().startsWith("-");
             } else if (!(parent instanceof J) || !((J) parent).getPrefix().isEmpty() || !startsWith((J) parent, child)) {
                 return false;
             }

@@ -169,6 +169,30 @@ class RemoveObjectsIsNullTest implements RewriteTest {
         );
     }
 
+    @Test
+    void negatedCallRightAfterKeyword() {
+        rewriteRun(
+          java(
+            """
+              import java.util.Objects;
+
+              class Hello {
+                  boolean hello(String abc) {
+                      return!Objects.isNull(abc);
+                  }
+              }
+              """,
+            """
+              class Hello {
+                  boolean hello(String abc) {
+                      return abc != null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/4244")
     @Test
     void negatedCallToIsNull() {
