@@ -277,6 +277,34 @@ class SemanticallyEqualTest {
         );
     }
 
+    @Test
+    void staticMethodThatASubclassHides() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static class Base { static String up(String s) { return s.toUpperCase(); } }
+                static class Sub extends Base { static String up(String s) { return "own " + s; } }
+                String a = Base.up("x");
+                String b = Sub.up("x");
+            }
+            """
+        );
+    }
+
+    @Test
+    void staticMethodThatASubclassInherits() {
+        assertExpressionsEqual(
+          """
+            class T {
+                static class Base { static String up(String s) { return s.toUpperCase(); } }
+                static class Sub extends Base { }
+                String a = Base.up("x");
+                String b = Sub.up("x");
+            }
+            """
+        );
+    }
+
     @CartesianTest
     void methodReferences(@CartesianTest.Values(strings = {
       "java.lang.Object::toString",
