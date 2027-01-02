@@ -63,6 +63,8 @@ public class EndMarker implements Marker {
             return "val";
         } else if (j instanceof S.ExtensionMethods) {
             return "extension";
+        } else if (j instanceof S.PackageDeclaration) {
+            return nameOf(((S.PackageDeclaration) j).getName());
         } else if (j instanceof J.Package) {
             Expression name = ((J.Package) j).getExpression();
             if (name instanceof J.FieldAccess) {

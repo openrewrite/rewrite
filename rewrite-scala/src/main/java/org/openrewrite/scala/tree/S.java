@@ -409,13 +409,14 @@ public interface S extends J {
     }
 
     /**
-     * Represents a Scala braced package, e.g. {@code package a { ... }}.
+     * Represents a Scala package that holds its statements, e.g. {@code package a { ... }}, or an indented
+     * {@code package a:} next to other statements.
      * <p>
-     * Unlike Java, Scala allows multiple and nested braced packages within a single
+     * Unlike Java, Scala allows multiple and nested packages within a single
      * file, each introducing a scope with its own body. Such a package is therefore
      * modeled as a statement that owns its body, rather than as the compilation unit's
-     * single {@link J.Package} header. The non-braced leading {@code package a.b.c}
-     * form continues to be represented as {@link S.CompilationUnit#getPackageDeclaration()}.
+     * single {@link J.Package} header. A leading {@code package a.b.c}, or a {@code package a:}
+     * that holds the whole file, is {@link S.CompilationUnit#getPackageDeclaration()}.
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
@@ -431,15 +432,15 @@ public interface S extends J {
         Markers markers;
 
         /**
-         * The {@code package <name>} header. The brace itself is owned by {@link #body}.
+         * The {@code package <name>} header. The brace or colon itself is owned by {@link #body}.
          */
         @With @Getter
         J.Package name;
 
         /**
-         * The braced body: its prefix carries the space before {@code &#123;}, its
+         * The body: its prefix carries the space before {@code &#123;} or {@code :}, its
          * statements are the package members, and its end carries the space before
-         * {@code &#125;}.
+         * {@code &#125;} or the end marker.
          */
         @With @Getter
         J.Block body;

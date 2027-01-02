@@ -9531,7 +9531,7 @@ class ScalaTreeVisitor(
     }
   }
 
-  private def unmappedException(tree: Trees.Tree[?]): UnsupportedOperationException = {
+  private[internal] def unmappedException(tree: Trees.Tree[?]): UnsupportedOperationException = {
     val adjStart = Math.max(0, tree.span.start - offsetAdjustment)
     val adjEnd = Math.max(0, tree.span.end - offsetAdjustment)
     val sourceText = if (adjStart < adjEnd && adjEnd <= source.length) source.substring(adjStart, adjEnd) else ""
@@ -9968,7 +9968,7 @@ class ScalaTreeVisitor(
    * position of the next significant character. Returns `text.length` if no
    * such character exists.
    */
-  private def indexOfNextNonWhitespace(startFrom: Int = cursor, text: String = source): Int = {
+  private[internal] def indexOfNextNonWhitespace(startFrom: Int = cursor, text: String = source): Int = {
     var i = startFrom
     while (i < text.length) {
       if (Character.isWhitespace(text.charAt(i))) {
