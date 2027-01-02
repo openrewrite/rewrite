@@ -3711,6 +3711,196 @@ describe('JavaScript type mapping', () => {
             }, {unsafeCleanup: true});
         });
 
+        test('the same module imported under different spellings gets one declaring type', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                const install = (pkg: string, files: Record<string, string>) => {
+                    for (const [file, text] of Object.entries(files)) {
+                        const target = path.join(repo.path, 'node_modules', pkg, file);
+                        fs.mkdirSync(path.dirname(target), {recursive: true});
+                        fs.writeFileSync(target, text);
+                    }
+                };
+                install('pkg', {
+                    'package.json': '{"name": "pkg", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': 'export declare function root(): void;\nexport default function main(): void;',
+                    'headers.d.ts': 'export declare function cookies(): void;'
+                });
+                install('@scope/pkg', {
+                    'package.json': '{"name": "@scope/pkg", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': 'export declare function root(): void;',
+                    'headers.d.ts': 'export declare function cookies(): void;'
+                });
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import {cookies as c1} from 'pkg/headers';
+                                import {cookies as c2} from 'pkg/headers.js';
+                                import * as h from 'pkg/headers.js';
+                                import reqHeaders = require('pkg/headers.js');
+                                import {root as r1} from 'pkg';
+                                import {root as r2} from 'pkg/index';
+                                import {root as r3} from 'pkg/index.js';
+                                import * as rNs from 'pkg/index';
+                                import d1 from 'pkg';
+                                import d2 from 'pkg/index';
+                                import d3 from 'pkg/index.js';
+                                import {cookies as sc1} from '@scope/pkg/headers.js';
+                                import {root as sr1} from '@scope/pkg/index';
+                                const {cookies: c3} = require('pkg/headers.js');
+                                const reqRoot = require('pkg/index');
+
+                                c1();
+                                c2();
+                                h.cookies();
+                                reqHeaders.cookies();
+                                c3();
+                                r1();
+                                r2();
+                                r3();
+                                rNs.root();
+                                reqRoot.root();
+                                d1();
+                                d2();
+                                d3();
+                                sc1();
+                                sr1();
+                            `,
+                            //@formatter:off
+                            `
+                                import {cookies as c1} from 'pkg/headers';
+                                import {cookies as c2} from 'pkg/headers.js';
+                                import * as h from 'pkg/headers.js';
+                                import reqHeaders = require('pkg/headers.js');
+                                import {root as r1} from 'pkg';
+                                import {root as r2} from 'pkg/index';
+                                import {root as r3} from 'pkg/index.js';
+                                import * as rNs from 'pkg/index';
+                                import d1 from 'pkg';
+                                import d2 from 'pkg/index';
+                                import d3 from 'pkg/index.js';
+                                import {cookies as sc1} from '@scope/pkg/headers.js';
+                                import {root as sr1} from '@scope/pkg/index';
+                                const {cookies: c3} = require('pkg/headers.js');
+                                const reqRoot = require('pkg/index');
+
+                                /*~~(pkg/headers#cookies)~~>*/c1();
+                                /*~~(pkg/headers#cookies)~~>*/c2();
+                                /*~~(pkg/headers#cookies)~~>*/h.cookies();
+                                /*~~(pkg/headers#cookies)~~>*/reqHeaders.cookies();
+                                /*~~(pkg/headers#cookies)~~>*/c3();
+                                /*~~(pkg#root)~~>*/r1();
+                                /*~~(pkg#root)~~>*/r2();
+                                /*~~(pkg#root)~~>*/r3();
+                                /*~~(pkg#root)~~>*/rNs.root();
+                                /*~~(pkg#root)~~>*/reqRoot.root();
+                                /*~~(pkg#<default>)~~>*/d1();
+                                /*~~(pkg#<default>)~~>*/d2();
+                                /*~~(pkg#<default>)~~>*/d3();
+                                /*~~(@scope/pkg/headers#cookies)~~>*/sc1();
+                                /*~~(@scope/pkg#root)~~>*/sr1();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(`{"name": "test-project", "version": "1.0.0"}`)
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
+        test('a module spelling is kept when the shorter spelling resolves to another file or does not resolve', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                const install = (pkg: string, files: Record<string, string>) => {
+                    for (const [file, text] of Object.entries(files)) {
+                        const target = path.join(repo.path, 'node_modules', pkg, file);
+                        fs.mkdirSync(path.dirname(target), {recursive: true});
+                        fs.writeFileSync(target, text);
+                    }
+                };
+                install('exported-pkg', {
+                    'package.json': JSON.stringify({
+                        name: 'exported-pkg',
+                        version: '1.0.0',
+                        exports: {
+                            '.': {types: './main.d.ts'},
+                            './index': {types: './other.d.ts'},
+                            './headers': {types: './headers-a.d.ts'},
+                            './headers.js': {types: './headers-b.d.ts'},
+                            './only-ext.js': {types: './only-ext.d.ts'}
+                        }
+                    }),
+                    'main.d.ts': 'export declare function root(): void;',
+                    'other.d.ts': 'export declare function root(): void;',
+                    'headers-a.d.ts': 'export declare function cookies(): void;',
+                    'headers-b.d.ts': 'export declare function cookies(): void;',
+                    'only-ext.d.ts': 'export declare function only(): void;'
+                });
+                install('highlight.js', {
+                    'package.json': '{"name": "highlight.js", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': 'export declare function highlight(): void;'
+                });
+                install('@scope/index', {
+                    'package.json': '{"name": "@scope/index", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': 'export declare function lookup(): void;'
+                });
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import {root as r1} from 'exported-pkg';
+                                import {root as r2} from 'exported-pkg/index';
+                                import {cookies as c1} from 'exported-pkg/headers';
+                                import {cookies as c2} from 'exported-pkg/headers.js';
+                                import {only} from 'exported-pkg/only-ext.js';
+                                import {highlight} from 'highlight.js';
+                                import {lookup} from '@scope/index';
+
+                                r1();
+                                r2();
+                                c1();
+                                c2();
+                                only();
+                                highlight();
+                                lookup();
+                            `,
+                            //@formatter:off
+                            `
+                                import {root as r1} from 'exported-pkg';
+                                import {root as r2} from 'exported-pkg/index';
+                                import {cookies as c1} from 'exported-pkg/headers';
+                                import {cookies as c2} from 'exported-pkg/headers.js';
+                                import {only} from 'exported-pkg/only-ext.js';
+                                import {highlight} from 'highlight.js';
+                                import {lookup} from '@scope/index';
+
+                                /*~~(exported-pkg#root)~~>*/r1();
+                                /*~~(exported-pkg/index#root)~~>*/r2();
+                                /*~~(exported-pkg/headers#cookies)~~>*/c1();
+                                /*~~(exported-pkg/headers.js#cookies)~~>*/c2();
+                                /*~~(exported-pkg/only-ext.js#only)~~>*/only();
+                                /*~~(highlight.js#highlight)~~>*/highlight();
+                                /*~~(@scope/index#lookup)~~>*/lookup();
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(`{"name": "test-project", "version": "1.0.0"}`)
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
         test('imports of a package without type declarations attribute to the package', async () => {
             // An untyped package's bindings are \`any\`, so only the import specifier identifies the module.
             const spec = new RecipeSpec();
