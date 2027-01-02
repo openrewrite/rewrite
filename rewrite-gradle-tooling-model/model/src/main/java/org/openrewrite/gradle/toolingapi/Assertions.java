@@ -39,6 +39,7 @@ import org.opentest4j.TestAbortedException;
 import javax.annotation.CheckReturnValue;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -417,7 +418,21 @@ public class Assertions {
      */
     private static @Nullable File testGradleUserHome() {
         String homes = System.getProperty("org.openrewrite.gradle.local.gradle-user-homes");
-        return homes == null ? null : new File(homes, System.getProperty("org.gradle.test.worker", "0"));
+        if (homes == null) {
+            return null;
+        }
+        File home = new File(homes, System.getProperty("org.gradle.test.worker", "0"));
+        Path properties = home.toPath().resolve("gradle.properties");
+        if (!Files.exists(properties)) {
+            try {
+                // One daemon serves hundreds of tests, which the default of 512 MB isn't always enough for
+                Files.createDirectories(home.toPath());
+                Files.write(properties, "org.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m\n".getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return home;
     }
 
     private static void deleteDirectory(File directoryToBeDeleted) {
