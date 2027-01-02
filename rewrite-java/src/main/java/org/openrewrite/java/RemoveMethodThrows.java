@@ -26,6 +26,7 @@ import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.ArrayList;
@@ -112,13 +113,16 @@ public class RemoveMethodThrows extends Recipe {
                         if (!matches || m.getThrows() == null) {
                             return m;
                         }
-                        return m.withThrows(ListUtils.map(m.getThrows(), nt -> {
+                        Space afterThrows = m.getThrows().get(0).getPrefix();
+                        m = m.withThrows(ListUtils.map(m.getThrows(), nt -> {
                             if (typeMatcher.matches(nt.getType())) {
                                 maybeRemoveImport(nt.getType().toString());
                                 return null;
                             }
                             return nt;
                         }));
+                        // The new first exception may have had nothing between the comma and its name
+                        return m.withThrows(ListUtils.mapFirst(m.getThrows(), nt -> nt.withPrefix(afterThrows)));
                     }
 
                     @Override

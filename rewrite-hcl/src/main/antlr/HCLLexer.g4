@@ -5,20 +5,37 @@ lexer grammar HCLLexer;
 
 @lexer::members
 {
-    private enum CurlyType {
+    private enum Scope {
         INTERPOLATION,
-        OBJECT
+        OBJECT,
+        TUPLE,
+        FOR
     }
 
-    private Stack<CurlyType> leftCurlyStack = new Stack<CurlyType>();
+    private Stack<Scope> scopes = new Stack<Scope>();
     private Stack<String> heredocIdentifier = new Stack<String>();
+    private int previousTokenType;
+
+    @Override
+    public void emit(Token token) {
+        super.emit(token);
+        if (token.getChannel() == DEFAULT_TOKEN_CHANNEL) {
+            previousTokenType = token.getType();
+        }
+    }
+
+    // HCL has no reserved words: `if` and `in` are only keywords directly within a for expression
+    // https://github.com/hashicorp/hcl/blob/main/hclsyntax/spec.md#keywords
+    private boolean isForKeyword() {
+        return !scopes.isEmpty() && scopes.peek() == Scope.FOR && previousTokenType != DOT;
+    }
 }
 
-FOR_BRACE             : '{' (WS|NEWLINE|COMMENT|LINE_COMMENT NEWLINE)* 'for' WS;
-FOR_BRACK             : '[' (WS|NEWLINE|COMMENT|LINE_COMMENT NEWLINE)* 'for' WS;
+FOR_BRACE             : '{' (WS|NEWLINE|COMMENT|LINE_COMMENT NEWLINE)* 'for' WS { scopes.push(Scope.FOR); };
+FOR_BRACK             : '[' (WS|NEWLINE|COMMENT|LINE_COMMENT NEWLINE)* 'for' WS { scopes.push(Scope.FOR); };
 
-IF              : 'if';
-IN              : 'in';
+IF              : 'if' { if (!isForKeyword()) setType(Identifier); };
+IN              : 'in' { if (!isForKeyword()) setType(Identifier); };
 
 BooleanLiteral
     : 'true'
@@ -29,13 +46,13 @@ NULL                            : 'null';
 
 LBRACE                          : '{'
 {
-    leftCurlyStack.push(CurlyType.OBJECT);
+    scopes.push(Scope.OBJECT);
 };
 
 RBRACE                          : '}'
 {
-    if(!leftCurlyStack.isEmpty()) {
-        if(leftCurlyStack.pop() == CurlyType.INTERPOLATION) {
+    if(!scopes.isEmpty()) {
+        if(scopes.pop() == Scope.INTERPOLATION) {
             popMode();
         } else {
             // closing an object, stay in the default mode
@@ -110,14 +127,14 @@ EQ                              : '==';
 LT                              : '<';
 DOUBLE_COLON                    : '::';
 COLON                           : ':';
-LBRACK                          : '[';
+LBRACK                          : '[' { scopes.push(Scope.TUPLE); };
 LPAREN                          : '(';
 MINUS                           : '-';
 OR                              : '||';
 NEQ                             : '!=';
 GT                              : '>';
 QUESTION                        : '?';
-RBRACK                          : ']';
+RBRACK                          : ']' { if (!scopes.isEmpty()) scopes.pop(); };
 RPAREN                          : ')';
 MUL                             : '*';
 NOT                             : '!';
@@ -136,7 +153,7 @@ TILDE                           : '~';
 mode TEMPLATE;
 // ----------------------------------------------------------------------------------------------
 
-TEMPLATE_INTERPOLATION_START    : '${' {leftCurlyStack.push(CurlyType.INTERPOLATION);} -> pushMode(DEFAULT_MODE);
+TEMPLATE_INTERPOLATION_START    : '${' {scopes.push(Scope.INTERPOLATION);} -> pushMode(DEFAULT_MODE);
 //TEMPLATE_DIRECTIVE_START        : '%{' -> pushMode(DEFAULT_MODE);
 
 TemplateStringLiteral
@@ -172,7 +189,7 @@ mode HEREDOC;
 
 H_NEWLINE                         : '\n' -> type(NEWLINE);
 
-H_TEMPLATE_INTERPOLATION_START    : '${' {leftCurlyStack.push(CurlyType.INTERPOLATION);} -> type(TEMPLATE_INTERPOLATION_START), pushMode(DEFAULT_MODE);
+H_TEMPLATE_INTERPOLATION_START    : '${' {scopes.push(Scope.INTERPOLATION);} -> type(TEMPLATE_INTERPOLATION_START), pushMode(DEFAULT_MODE);
 //H_TEMPLATE_DIRECTIVE_START        : '%{' -> type(TEMPLATE_DIRECTIVE_START), pushMode(DEFAULT_MODE);
 
 HTemplateLiteral : HTemplateLiteralChar+

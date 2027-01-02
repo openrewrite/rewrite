@@ -267,6 +267,35 @@ class RemoveMethodThrowsTest implements RewriteTest {
     }
 
     @Test
+    void removeFirstExceptionWithoutSpaceAfterTheComma() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.io.IOException;
+
+              class A {
+                  void foo() throws IOException,IllegalArgumentException {
+                  }
+
+                  void foo(int i) throws Error,IOException,IllegalArgumentException {
+                  }
+              }
+              """,
+            """
+              class A {
+                  void foo() throws IllegalArgumentException {
+                  }
+
+                  void foo(int i) throws Error,IllegalArgumentException {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeAllExceptions() {
         rewriteRun(
           spec -> spec.recipe(new RemoveMethodThrows("A foo(..)", false, "*")),
