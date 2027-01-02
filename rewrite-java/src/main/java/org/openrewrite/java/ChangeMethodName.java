@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.trait.Scope;
@@ -27,11 +28,13 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
 import javax.lang.model.SourceVersion;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
 import static java.util.Collections.emptyList;
+import static java.util.Objects.requireNonNull;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -181,6 +184,12 @@ public class ChangeMethodName extends Recipe {
                 if (methodMatcher.matches(method) && !method.getSimpleName().equals(newMethodName)) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
+                        if (subtypeOverloadMayTake(m, type)) {
+                            m = castArguments(m, type);
+                            if (m == null) {
+                                return method;
+                            }
+                        }
                         type = renamed(m, type);
                     }
                     m = m.withName(m.getName().withSimpleName(newMethodName).withType(type))
@@ -188,6 +197,121 @@ public class ChangeMethodName extends Recipe {
                     return m.getSelect() == null ? qualifyIfHidden(m, method.getSimpleName()) : m;
                 }
                 return m;
+            }
+
+            /**
+             * Whether the type of the receiver has an overload of the new name that could take the arguments of
+             * {@code call}, where the type that declares the renamed method doesn't have it. javac picks it over the
+             * renamed method when its parameters are more specific.
+             */
+            private boolean subtypeOverloadMayTake(J.MethodInvocation call, JavaType.Method type) {
+                // Kotlin, Groovy and the other languages resolve a call by rules of their own
+                if (getCursor().firstEnclosing(J.CompilationUnit.class) == null) {
+                    return false;
+                }
+                JavaType.FullyQualified declaringType = type.getDeclaringType();
+                List<JavaType.Method> overloads = new ArrayList<>();
+                if (call.getSelect() == null) {
+                    Cursor body = getCursor().dropParentUntil(tree -> tree == Cursor.ROOT_VALUE ||
+                            tree instanceof J.ClassDeclaration && isSubtype(((J.ClassDeclaration) tree).getType(), declaringType) ||
+                            tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null &&
+                            isSubtype(((J.NewClass) tree).getType(), declaringType));
+                    if (body.getValue() instanceof J.ClassDeclaration) {
+                        addOverloads(((J.ClassDeclaration) body.getValue()).getType(), call, overloads);
+                    } else if (body.getValue() instanceof J.NewClass) {
+                        // an anonymous class doesn't tell its type
+                        J.NewClass anonymous = body.getValue();
+                        addOverloads(anonymous.getType(), call, overloads);
+                        for (Statement statement : requireNonNull(anonymous.getBody()).getStatements()) {
+                            if (statement instanceof J.MethodDeclaration &&
+                                ((J.MethodDeclaration) statement).getSimpleName().equals(newMethodName) &&
+                                ((J.MethodDeclaration) statement).getMethodType() != null) {
+                                overloads.add(((J.MethodDeclaration) statement).getMethodType());
+                            }
+                        }
+                    }
+                } else {
+                    addOverloads(call.getSelect().getType(), call, overloads);
+                }
+                for (JavaType.Method overload : overloads) {
+                    if (!TypeUtils.isOfClassType(overload.getDeclaringType(), declaringType.getFullyQualifiedName()) &&
+                        isSubtype(overload.getDeclaringType(), declaringType) &&
+                        !CalledMethod.sameTypes(overload.getParameterTypes(), type.getParameterTypes()) &&
+                        CalledMethod.mayTake(overload, call.getArguments())) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private boolean isSubtype(@Nullable JavaType type, JavaType.FullyQualified supertype) {
+                return type != null && TypeUtils.isAssignableTo(supertype.getFullyQualifiedName(), type);
+            }
+
+            private void addOverloads(@Nullable JavaType receiver, J.MethodInvocation call, List<JavaType.Method> overloads) {
+                if (receiver instanceof JavaType.GenericTypeVariable) {
+                    for (JavaType bound : ((JavaType.GenericTypeVariable) receiver).getBounds()) {
+                        addOverloads(bound, call, overloads);
+                    }
+                } else if (receiver instanceof JavaType.Intersection) {
+                    for (JavaType bound : ((JavaType.Intersection) receiver).getBounds()) {
+                        addOverloads(bound, call, overloads);
+                    }
+                } else if (receiver instanceof JavaType.FullyQualified) {
+                    overloads.addAll(CalledMethod.candidates((JavaType.FullyQualified) receiver, newMethodName,
+                            call.getArguments()));
+                }
+            }
+
+            /**
+             * With each argument of exactly the type that the renamed method takes, no other overload is more
+             * specific than that method.
+             *
+             * @return {@code null} where a parameter has a type that an argument can't be cast to without a change to
+             * what javac infers.
+             */
+            private J.@Nullable MethodInvocation castArguments(J.MethodInvocation call, JavaType.Method type) {
+                List<JavaType> parameterTypes = type.getParameterTypes();
+                if (type.hasFlags(Flag.Varargs) || parameterTypes.size() != call.getArguments().size()) {
+                    return null;
+                }
+                for (JavaType parameterType : parameterTypes) {
+                    if (!(parameterType instanceof JavaType.Primitive) && !(parameterType instanceof JavaType.Class)) {
+                        return null;
+                    }
+                }
+                return call.withArguments(ListUtils.map(call.getArguments(), (i, argument) -> {
+                    JavaType parameterType = parameterTypes.get(i);
+                    Expression unwrapped = argument.unwrap();
+                    if (!(unwrapped instanceof J.Lambda) && !(unwrapped instanceof J.MemberReference) &&
+                        TypeUtils.isOfType(argument.getType(), parameterType)) {
+                        return argument;
+                    }
+                    TypeTree typeTree = parameterType instanceof JavaType.Primitive ?
+                            new J.Primitive(Tree.randomId(), Space.EMPTY, Markers.EMPTY, (JavaType.Primitive) parameterType) :
+                            TypeTree.build(((JavaType.Class) parameterType).getFullyQualifiedName().replace('$', '.'));
+                    if (parameterType instanceof JavaType.Class) {
+                        typeTree = typeTree.withType(parameterType);
+                        doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(typeTree));
+                    }
+                    Expression operand = needsParentheses(argument, parameterType) ?
+                            new J.Parentheses<>(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                                    JRightPadded.build(argument.withPrefix(Space.EMPTY))) : argument;
+                    return new J.TypeCast(Tree.randomId(), argument.getPrefix(), Markers.EMPTY,
+                            new J.ControlParentheses<>(Tree.randomId(), Space.EMPTY, Markers.EMPTY, JRightPadded.build(typeTree)),
+                            operand.withPrefix(Space.SINGLE_SPACE));
+                }));
+            }
+
+            private boolean needsParentheses(Expression operand, JavaType castTo) {
+                if (operand instanceof J.Unary || operand instanceof J.Literal &&
+                                                  String.valueOf(((J.Literal) operand).getValueSource()).startsWith("-")) {
+                    // `(Number) -1` is a subtraction
+                    return !(castTo instanceof JavaType.Primitive);
+                }
+                return operand instanceof J.Binary || operand instanceof J.Ternary || operand instanceof J.InstanceOf ||
+                       operand instanceof J.Assignment || operand instanceof J.AssignmentOperation ||
+                       operand instanceof J.SwitchExpression;
             }
 
             /**

@@ -91,6 +91,38 @@ final class CalledMethod {
     }
 
     /**
+     * Whether javac could pass {@code arguments} to {@code method}, boxed and unboxed where that is needed. An
+     * argument whose type doesn't tell is taken as one that it could.
+     */
+    static boolean mayTake(JavaType.Method method, List<Expression> arguments) {
+        List<JavaType> parameterTypes = method.getParameterTypes();
+        for (int i = 0; i < arguments.size(); i++) {
+            JavaType argumentType = arguments.get(i) instanceof J.Empty ? null : tellingType(arguments.get(i));
+            if (argumentType == null) {
+                continue;
+            }
+            JavaType parameterType = parameterTypes.get(Math.min(i, parameterTypes.size() - 1));
+            if (method.hasFlags(Flag.Varargs) && i >= parameterTypes.size() - 1 && parameterType instanceof JavaType.Array &&
+                mayTakeBoxed(((JavaType.Array) parameterType).getElemType(), argumentType)) {
+                continue;
+            }
+            if (!mayTakeBoxed(parameterType, argumentType)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean mayTakeBoxed(JavaType parameter, JavaType argument) {
+        if (argument == JavaType.Primitive.Null) {
+            return !(parameter instanceof JavaType.Primitive) || parameter == JavaType.Primitive.String;
+        }
+        JavaType.Primitive unboxed = parameter instanceof JavaType.Primitive && argument instanceof JavaType.Class ?
+                JavaType.Primitive.fromClassName(((JavaType.Class) argument).getFullyQualifiedName()) : null;
+        return mayTake(parameter, argument) || unboxed != null && mayTake(parameter, unboxed);
+    }
+
+    /**
      * @return {@code declared} with the types that a call on a receiver of {@code type} has, such as
      * {@code List<String>} for a {@code List<T>} called on a {@code Box<String>}, or {@code null} when {@code type}
      * has no argument for one of their type variables. A raw type and a wildcard are no argument, and javac infers a
