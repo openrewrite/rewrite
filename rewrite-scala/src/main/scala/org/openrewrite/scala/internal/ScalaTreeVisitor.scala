@@ -7026,7 +7026,8 @@ class ScalaTreeVisitor(
     if (isCurried) {
       markerList.add(new Curried(Tree.randomId()))
     }
-    if (beforeEqualsSpace != Space.EMPTY) {
+    // Without the marker, the prefix of the body also stands for the space before the `=`.
+    if (beforeEqualsSpace != Space.EMPTY || (body != null && !body.getPrefix.isEmpty && !isProcedureSyntax)) {
       markerList.add(org.openrewrite.scala.marker.MethodBodyEqualsPrefix.create(beforeEqualsSpace))
     }
     val methodMarkers = if (!markerList.isEmpty) Markers.build(markerList) else Markers.EMPTY
