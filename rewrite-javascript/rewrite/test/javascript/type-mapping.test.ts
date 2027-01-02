@@ -16,12 +16,13 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../src/test";
-import {javascript, JavaScriptVisitor, JS, npm, packageJson, tsx, typescript} from "../../src/javascript";
+import {javascript, JavaScriptParser, JavaScriptVisitor, JS, npm, packageJson, tsx, typescript} from "../../src/javascript";
 import {J, Type} from "../../src/java";
 import {ExecutionContext, foundSearchResult, Recipe} from "../../src";
 import {withDir} from "tmp-promise";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import {renderType} from "../../src/javascript/type-report";
 import FullyQualified = Type.FullyQualified;
 
 describe('JavaScript type mapping', () => {
@@ -2090,6 +2091,130 @@ describe('JavaScript type mapping', () => {
     });
 
     describe('variable types (fieldType)', () => {
+        test('every mention of a variable has the same type instance, unless it is narrowed', async () => {
+            const source = `
+                import {EOL} from 'os';
+                function f(p: string | number) {
+                    p; p; EOL; EOL;
+                    if (typeof p === 'string') { p; }
+                }`;
+            const types: Record<string, Type.Variable[]> = {p: [], EOL: []};
+            const collector = new class extends JavaScriptVisitor<void> {
+                protected override async visitIdentifier(identifier: J.Identifier, _: void): Promise<J | undefined> {
+                    types[identifier.simpleName]?.push(identifier.fieldType!);
+                    return identifier;
+                }
+            };
+            for await (const cu of new JavaScriptParser().parse({text: source, sourcePath: 'a.ts'})) {
+                await collector.visit(cu as JS.CompilationUnit, undefined);
+            }
+
+            const [declared, first, second, , narrowed] = types.p;
+            expect(first).toBe(declared);
+            expect(second).toBe(declared);
+            expect(narrowed).not.toBe(declared);
+            expect(narrowed.type).toBe(Type.Primitive.String);
+            expect(types.EOL.at(-1)).toBe(types.EOL.at(-2));
+        });
+
+        test('a call on what may be null is resolved in a project that does not check for null', async () => {
+            const source = `
+                class User { name(): string { return ''; } }
+                declare const cond: boolean, found: User;
+                const and = cond && found;
+                const called = and.name();`;
+            expect((await typesIn(source, {strict: false})).called).toBe('String');
+            expect((await typesIn(source, {strict: true, strictNullChecks: false})).called).toBe('String');
+        });
+
+        test('a recursive type that ends on an undefined condition is resolved', async () => {
+            const source = `
+                type Intersect<U> = (U extends any ? (k: U) => void : never) extends (k: infer I) => void ? I : never;
+                type Pop<U> = Intersect<U extends any ? () => U : never> extends () => infer R ? [Exclude<U, R>, R] : undefined;
+                type Items<U, R extends any[] = []> = Pop<U> extends [infer Rest, infer Next] ? Items<Rest, [Next, ...R]> : R;
+                declare const popped: Items<'a' | 'b'>[0];`;
+            expect((await typesIn(source, {strict: true})).popped).toBe('String');
+            // TypeScript is strict where a config does not say
+            expect((await typesIn(source, {})).popped).toBe('String');
+        });
+
+        test('null and undefined are left out of a type', async () => {
+            const types = await typesIn(`
+                enum Status { On, Off }
+                interface Named { name?: string; nick: string | null; tags: Array<string | undefined>; both: string | number | null; flag?: boolean; status?: Status; run(): void }
+                function f<T>(n: Named | undefined, generic: T | undefined) {
+                    const name = n.name, nick = n.nick, tags = n.tags, both = n.both, flag = n.flag, status = n.status;
+                    const upper = n.name.toUpperCase(), same = generic, nothing = n?.run();
+                }`);
+            expect(types.n).toBe('Named');
+            expect(types.name).toBe('String');
+            expect(types.nick).toBe('String');
+            expect(types.tags).toBe('Array<String>');
+            expect(types.both).toBe('String | double');
+            expect(types.flag).toBe('boolean');
+            expect(types.status).toBe('Status');
+            expect(types.nothing).toBe('void');
+            expect(types.upper).toBe('String');
+            expect(types.same).toBe(types.generic);
+        });
+
+        test('a variable is not typed by the null, undefined or falsy value it may hold', async () => {
+            const types = await typesIn(`
+                class User { name: string }
+                declare const cond: boolean, untyped: any, found: User, nullable: User | null;
+                const and = cond && found, wrapped = (cond && found), fromAny = untyped && found;
+                let later = null;
+                if (nullable === null) { const whenNull = nullable; nullable; }
+                if (!found) { found; }
+                function f<T>(value: T) { if (value) { const narrowed = value; } }`);
+            expect(types.and).toBe('User');
+            expect(types.wrapped).toBe('User');
+            expect(types.fromAny).toBe('User');
+            expect(types.later).toBe('<unknown>');
+            expect(types.nullable).toBe('User');
+            expect(types.found).toBe('User');
+            expect(types.narrowed).toBe('T');
+        });
+
+        test('a property or function whose value is a logical and has the type of its right side', async () => {
+            const source = `
+                class User { name: string }
+                declare const cond: boolean, untyped: any, found: User;
+                class Holder { prop = cond && found; }
+                const literal = {member: cond && found};
+                const arrow = () => cond && found;
+                const block = function () { if (!cond) { return null; } return untyped && found; };
+                const either = () => cond ? found : false;
+                arrow(); block(); either();`;
+            const types = await typesIn(source);
+            const returned: string[] = [];
+            const collector = new class extends JavaScriptVisitor<void> {
+                protected override async visitMethodInvocation(call: J.MethodInvocation, _: void): Promise<J | undefined> {
+                    returned.push(renderType(call.methodType!.returnType));
+                    return call;
+                }
+            };
+            for await (const cu of new JavaScriptParser().parse({text: source, sourcePath: 'a.ts'})) {
+                await collector.visit(cu as JS.CompilationUnit, undefined);
+            }
+            expect(types.prop).toBe('User');
+            expect(types.member).toBe('User');
+            expect(returned).toEqual(['User', 'User', 'User | boolean']);
+        });
+
+        test('a logical and has the type of its right side', async () => {
+            const recorded: string[] = [];
+            const collector = new class extends JavaScriptVisitor<void> {
+                protected override async visitBinary(binary: J.Binary, _: void): Promise<J | undefined> {
+                    recorded.push(renderType(binary.type));
+                    return binary;
+                }
+            };
+            const source = `declare const x: any, s: string, b: boolean; x && b; s && b; x && s && b;`;
+            await visitIn(source, {strict: true}, collector);
+            expect(recorded).toEqual(['boolean', 'boolean', 'boolean']);
+        });
+
         test('should map imported variable reference with owner type', async () => {
             const spec = new RecipeSpec();
             spec.recipe = markTypes((node, type) => {
@@ -2480,6 +2605,16 @@ describe('JavaScript type mapping', () => {
         main.path = 'main.ts';
         await withDir(async repo => spec.rewriteRun(npm(repo.path, util, main)), {unsafeCleanup: true});
     });
+
+    test('a function that reads `arguments` is typed where its parameters come from context', () => new RecipeSpec().rewriteRun(
+        //language=javascript
+        javascript(`window.onerror = function () { old.apply(this, arguments); };`)
+    ));
+
+    test('a function assigned to a computed `exports` member of `module` is parsed', () => new RecipeSpec().rewriteRun(
+        //language=javascript
+        javascript(`module['exports'] = function () {};`)
+    ));
 
     describe('a member call on an object of no class, built in a parsed source', () => {
         const markMembers = () => markTypes((node, type) =>
@@ -4122,4 +4257,28 @@ function loneSurrogateStrings(root: unknown): string[] {
     };
     visit(root);
     return found;
+}
+
+/** The type of each variable the source declares, by its name, in a project with the compiler options. */
+async function typesIn(source: string, compilerOptions: object = {strict: true}): Promise<Record<string, string>> {
+    const types: Record<string, string> = {};
+    const collector = new class extends JavaScriptVisitor<void> {
+        protected override async visitIdentifier(identifier: J.Identifier, _: void): Promise<J | undefined> {
+            if (identifier.fieldType) {
+                types[identifier.simpleName] = renderType(identifier.fieldType.type);
+            }
+            return identifier;
+        }
+    };
+    await visitIn(source, compilerOptions, collector);
+    return types;
+}
+
+async function visitIn(source: string, compilerOptions: object, visitor: JavaScriptVisitor<void>): Promise<void> {
+    await withDir(async repo => {
+        fs.writeFileSync(path.join(repo.path, 'tsconfig.json'), JSON.stringify({compilerOptions}));
+        for await (const cu of new JavaScriptParser({relativeTo: repo.path}).parse({text: source, sourcePath: path.join(repo.path, 'a.ts')})) {
+            await visitor.visit(cu as JS.CompilationUnit, undefined);
+        }
+    }, {unsafeCleanup: true});
 }

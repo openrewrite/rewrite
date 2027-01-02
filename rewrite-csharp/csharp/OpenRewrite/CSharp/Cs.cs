@@ -882,7 +882,7 @@ public sealed class DeclarationExpression(
     Markers markers,
     TypeTree? typeExpression,
     Expression variables
-) : Cs, Expression, IEquatable<DeclarationExpression>
+) : Cs, Pattern, IEquatable<DeclarationExpression>
 {
     public Guid Id { get; } = id;
     public Space Prefix { get; } = prefix;
@@ -995,7 +995,7 @@ public sealed class RelationalPattern(
     public RelationalPattern WithValue(Expression value) =>
         ReferenceEquals(value, Value) ? this : new(Id, Prefix, Markers, Operator, value);
 
-    JavaType? Expression.Type => null;
+    JavaType? Expression.Type => JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
 
     public enum Type
     {
@@ -1216,7 +1216,7 @@ public sealed class DefaultExpression(
     public DefaultExpression WithTypeOperator(JContainer<TypeTree>? typeOperator) =>
         ReferenceEquals(typeOperator, TypeOperator) ? this : new(Id, Prefix, Markers, typeOperator);
 
-    public JavaType? Type => null; // Type is derived from the TypeOperator elements on the Java side
+    public JavaType? Type => TypeOperator?.Elements[0].Element.Type;
 
     Tree Tree.WithId(Guid id) => WithId(id);
 
@@ -1337,6 +1337,49 @@ public sealed class PropertyPattern(
 
     public bool Equals(PropertyPattern? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as PropertyPattern);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// A positional pattern together with the properties or the name that follow it, as in
+/// <c>Point(1, 2) { Z: 3 } p</c>. One that ends at its parentheses is a plain <see cref="DeconstructionPattern"/>.
+/// </summary>
+public sealed class PositionalPattern(
+    Guid id,
+    Space prefix,
+    Markers markers,
+    DeconstructionPattern pattern,
+    PropertyPattern? properties,
+    VariableDesignation? designation
+) : Cs, Pattern, IEquatable<PositionalPattern>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Markers Markers { get; } = markers;
+    public DeconstructionPattern Pattern { get; } = pattern;
+    /// <summary>The property clause, which has neither a type nor a designation of its own.</summary>
+    public PropertyPattern? Properties { get; } = properties;
+    public VariableDesignation? Designation { get; } = designation;
+
+    public PositionalPattern WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Markers, Pattern, Properties, Designation);
+    public PositionalPattern WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, Pattern, Properties, Designation);
+    public PositionalPattern WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, Pattern, Properties, Designation);
+    public PositionalPattern WithPattern(DeconstructionPattern pattern) =>
+        ReferenceEquals(pattern, Pattern) ? this : new(Id, Prefix, Markers, pattern, Properties, Designation);
+    public PositionalPattern WithProperties(PropertyPattern? properties) =>
+        ReferenceEquals(properties, Properties) ? this : new(Id, Prefix, Markers, Pattern, properties, Designation);
+    public PositionalPattern WithDesignation(VariableDesignation? designation) =>
+        ReferenceEquals(designation, Designation) ? this : new(Id, Prefix, Markers, Pattern, Properties, designation);
+
+    public JavaType? Type => Pattern.Type;
+
+    Tree Tree.WithId(Guid id) => WithId(id);
+
+    public bool Equals(PositionalPattern? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as PositionalPattern);
     public override int GetHashCode() => Id.GetHashCode();
 }
 
@@ -3307,7 +3350,7 @@ public sealed class ListPattern(
     public ListPattern WithDesignation(VariableDesignation? designation) =>
         ReferenceEquals(designation, Designation) ? this : new(Id, Prefix, Markers, Patterns, designation);
 
-    public JavaType? Type => null;
+    public JavaType? Type => JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
 
     Tree Tree.WithId(Guid id) => WithId(id);
 
@@ -3319,19 +3362,24 @@ public sealed class ListPattern(
 public sealed class SlicePattern(
     Guid id,
     Space prefix,
-    Markers markers
+    Markers markers,
+    Expression? pattern = null
 ) : Cs, Pattern, IEquatable<SlicePattern>
 {
     public Guid Id { get; } = id;
     public Space Prefix { get; } = prefix;
     public Markers Markers { get; } = markers;
+    /// <summary>The pattern the slice has to match, such as <c>var rest</c> in <c>[1, .. var rest]</c>.</summary>
+    public Expression? Pattern { get; } = pattern;
 
     public SlicePattern WithId(Guid id) =>
-        id == Id ? this : new(id, Prefix, Markers);
+        id == Id ? this : new(id, Prefix, Markers, Pattern);
     public SlicePattern WithPrefix(Space prefix) =>
-        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers);
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, Pattern);
     public SlicePattern WithMarkers(Markers markers) =>
-        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers);
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, Pattern);
+    public SlicePattern WithPattern(Expression? pattern) =>
+        ReferenceEquals(pattern, Pattern) ? this : new(Id, Prefix, Markers, pattern);
 
     public JavaType? Type => JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
 

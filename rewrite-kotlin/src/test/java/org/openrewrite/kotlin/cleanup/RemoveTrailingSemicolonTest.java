@@ -221,4 +221,39 @@ class RemoveTrailingSemicolonTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepSemicolonBeforeLambda() {
+        rewriteRun(
+          kotlin(
+            """
+              fun method() {
+                  val list = listOf(1);
+                  { println(list) }()
+                  val other = listOf(2);
+                  label@ { println(other) }()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepSemicolonOfEmptyBody() {
+        rewriteRun(
+          kotlin(
+            """
+              fun method(n: Int): Int {
+                  var i = n
+                  while (i++ < 3);
+                  if (i > 9);
+                  if (i > 5) println(i) else;
+                  for (j in 1..3);
+                  outer@ while (i++ < 5);
+                  return i
+              }
+              """
+          )
+        );
+    }
 }

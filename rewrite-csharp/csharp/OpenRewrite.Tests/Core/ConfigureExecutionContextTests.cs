@@ -153,7 +153,7 @@ public class ConfigureExecutionContextTests : RewriteTest
                     return call;
                 }
                 onRename?.Invoke(ctx);
-                return call.WithName(call.Name.WithSimpleName("Bar"));
+                return call.RenamedTo("Bar");
             }
             private static string Print(OpenRewrite.Xml.Document doc)
             {

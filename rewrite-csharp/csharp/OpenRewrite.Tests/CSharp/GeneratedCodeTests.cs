@@ -207,7 +207,8 @@ public class GeneratedCodeTests : RewriteTest
             public override J VisitClassDeclaration(ClassDeclaration cd, ExecutionContext ctx)
             {
                 cd = (ClassDeclaration)base.VisitClassDeclaration(cd, ctx);
-                return cd.WithName(cd.Name.WithSimpleName(cd.Name.SimpleName.ToUpperInvariant()));
+                var name = cd.Name.SimpleName.ToUpperInvariant();
+                return cd.Name.SimpleName == name ? cd : cd.RenamedTo(name);
             }
         }
     }

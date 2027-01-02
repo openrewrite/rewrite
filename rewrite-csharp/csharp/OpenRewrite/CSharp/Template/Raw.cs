@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.Java;
+
 namespace OpenRewrite.CSharp.Template;
 
 /// <summary>
@@ -30,13 +32,29 @@ public sealed class Raw
 {
     public string Value { get; }
 
-    private Raw(string value) => Value = value;
+    internal JavaType? JavaType { get; }
+
+    internal TypeTree? TypeTree { get; }
+
+    private Raw(string value, JavaType? type = null, TypeTree? typeTree = null) =>
+        (Value, JavaType, TypeTree) = (value, type, typeTree);
 
     /// <summary>
     /// Create a raw code splice from a string value.
     /// The value is inserted directly into the template code before parsing.
     /// </summary>
     public static Raw Code(string code) => new(code);
+
+    /// <summary>
+    /// A type to write into a template, such as <c>typeof({Raw.Type(type)})</c>. It is spelled with its short name, and
+    /// gets a using or its full name where the file needs one. The code it is part of has the types that follow from it.
+    /// An array of several dimensions is written as <c>T[]</c>, since its type doesn't have the number of them.
+    /// </summary>
+    /// <returns>Null for a type that can't be written, such as an anonymous type or a class nested in a generic
+    /// one.</returns>
+    public static Raw? Type(JavaType? type) => TypeSpelling.Of(type) is { } tree
+        ? new Raw(new CSharpPrinter<int>().Print((J)tree), type, tree)
+        : null;
 
     public override string ToString() => Value;
 }

@@ -17,10 +17,10 @@ import ts from "typescript";
 import * as path from "path";
 
 /**
- * What a project gets to decide: where a module specifier resolves to, and which ambient
- * declarations are in scope. The shape of the types themselves stays with the parser — `target`
- * and `lib` bound the global scope, `strict` adds a `null` to every nullable type — which pins
- * the widest view it can rather than the one a project compiles against.
+ * What a project gets to decide, besides `strictNullChecks`: where a module specifier resolves to,
+ * and which ambient declarations are in scope. The rest stays with the parser — `target` and `lib`
+ * bound the global scope — which pins the widest view it can rather than the one a project
+ * compiles against.
  */
 const RESOLUTION_OPTIONS: string[] = [
     "baseUrl",
@@ -147,7 +147,11 @@ export class TsConfigResolver {
         if (isNodeModuleResolution(resolution.moduleResolution)) {
             delete resolution.moduleResolution;
         }
-        return {...defaults, ...resolution};
+        // Without it, a recursive type that ends on `undefined` never ends, and becomes `any` after hundreds of thousands
+        // of instantiations. With it, a call on a value that may be null is unresolved, and a project that checks for null
+        // does not compile with one. The type mapping leaves `null` and `undefined` out of the types themselves.
+        const strictNullChecks = projectOptions.strictNullChecks ?? projectOptions.strict ?? true;
+        return {...defaults, ...resolution, strictNullChecks};
     }
 }
 

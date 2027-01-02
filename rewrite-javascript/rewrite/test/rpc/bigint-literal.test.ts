@@ -52,6 +52,20 @@ test("a bigint literal keeps its value and source over the wire", async () => {
     expect(await TreePrinters.print(received)).toBe(text);
 });
 
+test("a number too large for a double keeps its value and source over the wire", async () => {
+    // given
+    const parsed = await parse("const a = [2e999];");
+
+    // when
+    const batch = await new RpcSendQueue(new ReferenceMap(), JS.Kind.CompilationUnit, false).generate(parsed, undefined);
+    const received = await new RpcReceiveQueue(new Map(), JS.Kind.CompilationUnit, [wireCopy(batch)], undefined, false)
+        .receive<JS.CompilationUnit>(undefined);
+
+    // then
+    expect(literals(received).map(l => l.value)).toEqual([Infinity]);
+    expect(await TreePrinters.print(received)).toBe("const a = [2e999];");
+});
+
 test("a changed bigint value is received as a bigint", async () => {
     // given
     const parsed = await parse(text);

@@ -789,4 +789,142 @@ class RemoveMethodInvocationsVisitorTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void emptyBodyWithoutBraces() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          //language=java
+          java(
+            """
+              class Test {
+                  void method(StringBuilder sb, int n) {
+                      if (n > 0) sb.append("a");
+                      sb.reverse();
+                      if (n > 1) sb.append("a");
+                      else sb.append("b");
+                      for (int i = 0; i < n; i++) sb.append("c");
+                      while (n-- > 0) sb.append("d");
+                      switch (n) {
+                          case 1 -> sb.append("e");
+                          default -> sb.reverse();
+                      }
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void method(StringBuilder sb, int n) {
+                      if (n > 0) {}
+                      sb.reverse();
+                      if (n > 1) {}
+                      else {}
+                      for (int i = 0; i < n; i++) {}
+                      while (n-- > 0) {}
+                      switch (n) {
+                          case 1 -> {}
+                          default -> sb.reverse();
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepCallsWhoseValueIsUsed() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.util.List isEmpty()", "java.util.List add(java.lang.Object)")),
+          //language=java
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  void method(List<String> list, boolean b) {
+                      if (list.isEmpty()) {
+                          b = true;
+                      }
+                      if (!list.isEmpty() && b) {
+                          b |= list.add("x");
+                      }
+                      while (b && list.isEmpty()) {
+                          assert list.add("x");
+                      }
+                      for (; list.isEmpty(); ) {
+                          b = switch (list.size()) {
+                              case 1 -> list.add("x");
+                              default -> false;
+                          };
+                      }
+                      do {
+                          b = false;
+                      } while (list.isEmpty());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepReceiverAsValueOfLambda() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("java.lang.StringBuilder append(java.lang.String)")),
+          //language=java
+          java(
+            """
+              import java.util.function.Consumer;
+              import java.util.function.UnaryOperator;
+
+              class Test {
+                  interface Customizer extends Consumer<StringBuilder> {
+                  }
+
+                  UnaryOperator<StringBuilder> value = sb -> sb.append("a");
+                  Customizer statement = sb -> sb.append("a");
+              }
+              """,
+            """
+              import java.util.function.Consumer;
+              import java.util.function.UnaryOperator;
+
+              class Test {
+                  interface Customizer extends Consumer<StringBuilder> {
+                  }
+
+                  UnaryOperator<StringBuilder> value = sb -> sb;
+                  Customizer statement = sb -> {};
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void emptyLambdaOfUnqualifiedCall() {
+        rewriteRun(
+          spec -> spec.recipe(createRemoveMethodsRecipe("Test log()")),
+          //language=java
+          java(
+            """
+              class Test {
+                  Runnable r = () -> log();
+
+                  void log() {
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Runnable r = () -> {};
+
+                  void log() {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

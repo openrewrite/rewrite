@@ -221,9 +221,7 @@ class RpcRecipeValidationTest {
     }
 
     private static RecipeDescriptor descriptor(OptionDescriptor... options) {
-        return new RecipeDescriptor("org.example.Demo", "Demo", "Demo", "A demo recipe.",
-                emptySet(), null, Arrays.asList(options), emptyList(), emptyList(), emptyList(),
-                emptyList(), emptyList(), URI.create("urn:test"));
+        return new RecipeDescriptor("org.example.Demo", "Demo", "Demo", "A demo recipe.", emptySet(), null, Arrays.asList(options), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), URI.create("urn:test"));
     }
 
     private static OptionDescriptor option(String name, boolean required, @Nullable Object value) {

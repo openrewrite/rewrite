@@ -45,6 +45,40 @@ class InvertConditionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void parenthesizeOperandThatBindsLooserThanNot() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.If visitIf(J.If iff, ExecutionContext ctx) {
+                  return iff.withIfCondition(InvertCondition.invert(iff.getIfCondition(), getCursor()));
+              }
+          }).withMaxCycles(1)),
+          java(
+            """
+              class A {
+                  void f(boolean a, boolean b, Object o, double x, double y) {
+                      if (a ? x < y : x > y) {}
+                      if (o instanceof String) {}
+                      if (a = b) {}
+                      if (a &= b) {}
+                  }
+              }
+              """,
+            """
+              class A {
+                  void f(boolean a, boolean b, Object o, double x, double y) {
+                      if (a ? !(x < y) : !(x > y)) {}
+                      if (!(o instanceof String)) {}
+                      if (!(a = b)) {}
+                      if (!(a &= b)) {}
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @DocumentExample
     @SuppressWarnings({"StatementWithEmptyBody", "ConstantConditions", "InfiniteRecursion"})
     @Test

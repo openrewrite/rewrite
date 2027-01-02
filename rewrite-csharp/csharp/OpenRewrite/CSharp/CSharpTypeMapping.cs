@@ -17,6 +17,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using OpenRewrite.Java;
 
 namespace OpenRewrite.CSharp;
@@ -203,6 +204,11 @@ internal class CSharpTypeMapping
                 return projectContaining.GetMembers(symbol.Name)
                     .FirstOrDefault(m => SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, definition));
             }
+            case IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.ReducedExtension } reduced } parameter:
+                // without its receiver parameter, a method can have the signature of another overload
+                return reduced.GetConstructedReducedFrom() is { } extension
+                    ? ProjectSymbol(extension.Parameters[parameter.Ordinal + 1])
+                    : null;
             case IParameterSymbol parameter:
                 return ProjectSymbol(parameter.ContainingSymbol) switch
                 {
@@ -262,6 +268,16 @@ internal class CSharpTypeMapping
     }
 
     /// <summary>
+    /// Gets the type of an expression that takes it from what it is converted to where it has none of its own, such as
+    /// <c>[1, 2]</c> or <c>found ? 1 : null</c>.
+    /// </summary>
+    public JavaType? TargetType(ExpressionSyntax node) => Type(node) ?? MapType(_model.GetTypeInfo(node).ConvertedType);
+
+    /// <summary>Gets the type that <paramref name="pointer"/> points to, as <c>*p</c> and <c>p->X</c> read it.</summary>
+    public JavaType? PointedAtType(ExpressionSyntax pointer) =>
+        _model.GetTypeInfo(pointer).Type is IPointerTypeSymbol type ? MapType(type.PointedAtType) : null;
+
+    /// <summary>
     /// Gets the fully-qualified type for a type declaration (class, struct, interface, etc.).
     /// </summary>
     public JavaType.FullyQualified? ClassType(SyntaxNode node)
@@ -273,6 +289,16 @@ internal class CSharpTypeMapping
         }
         return null;
     }
+
+    /// <summary>
+    /// Gets the type of the values a pattern, or a designation within a <c>var</c> pattern, matches, such as
+    /// <c>Point</c> for <c>Point(1, 2)</c>.
+    /// </summary>
+    public JavaType? PatternType(SyntaxNode node) =>
+        MapType(_model.GetTypeInfo(node).ConvertedType ?? (_model.GetOperation(node) as IPatternOperation)?.NarrowedType);
+
+    /// <summary>Gets the type variable a type parameter declares.</summary>
+    public JavaType? TypeParameterType(TypeParameterSyntax node) => MapType(_model.GetDeclaredSymbol(node));
 
     /// <summary>
     /// Gets the raw (unparameterized) type for a generic name, e.g., List for List&lt;int&gt;.
@@ -304,7 +330,7 @@ internal class CSharpTypeMapping
                     .SingleOrDefault(c => c.DeclaringSyntaxReferences.Any(r =>
                         r.SyntaxTree == declaration.SyntaxTree && r.Span == declaration.Span)),
             InvocationExpressionSyntax => _model.GetSymbolInfo(node).Symbol,
-            ObjectCreationExpressionSyntax => _model.GetSymbolInfo(node).Symbol,
+            BaseObjectCreationExpressionSyntax => _model.GetSymbolInfo(node).Symbol ?? DelegateConstructor(node),
             _ => _model.GetSymbolInfo(node).Symbol
         };
 
@@ -314,6 +340,10 @@ internal class CSharpTypeMapping
         }
         return null;
     }
+
+    /// <summary>The constructor that <c>new Action(M)</c> calls, which the compiler doesn't report as its symbol.</summary>
+    private ISymbol? DelegateConstructor(SyntaxNode node) =>
+        _model.GetTypeInfo(node).Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate, InstanceConstructors: [var constructor] } ? constructor : null;
 
     /// <summary>
     /// The user-defined operator that <paramref name="node"/> calls, such as <c>op_Addition</c> for a binary,
@@ -450,10 +480,7 @@ internal class CSharpTypeMapping
 
         // A method group, such as Twice in Func<int, int> f = Twice, has no type of its own. It names a
         // method, as the name of a call does, so it takes the method's type as a call's name does.
-        if (type == null && MethodOf(symbolInfo) is { } method)
-        {
-            type = MapMethod(method);
-        }
+        type ??= MethodGroup(node);
 
         var fieldType = VariableFromSymbol(symbolInfo.Symbol);
         return (type, fieldType);
@@ -461,8 +488,8 @@ internal class CSharpTypeMapping
 
     /// <summary>
     /// Gets the delegate or <c>Expression&lt;TDelegate&gt;</c> type a lambda or anonymous method converts to,
-    /// falling back to its natural delegate type. Null when the target cannot be established, such as an
-    /// argument of a call that did not bind to a single overload.
+    /// falling back to its natural type, as for a target such as <c>Delegate</c> or <c>LambdaExpression</c>. Null when
+    /// the target cannot be established, such as an argument of a call that did not bind to a single overload.
     /// </summary>
     public JavaType? LambdaType(AnonymousFunctionExpressionSyntax node)
     {
@@ -473,7 +500,7 @@ internal class CSharpTypeMapping
     private ITypeSymbol? LambdaTargetType(AnonymousFunctionExpressionSyntax node)
     {
         var typeInfo = _model.GetTypeInfo(node);
-        var natural = typeInfo.Type is { TypeKind: TypeKind.Delegate } type ? type : null;
+        var natural = IsFunctionType(typeInfo.Type) ? typeInfo.Type : null;
 
         ExpressionSyntax outer = node;
         while (outer.Parent is ParenthesizedExpressionSyntax parenthesized)
@@ -561,9 +588,26 @@ internal class CSharpTypeMapping
     /// or null when <paramref name="node"/> is not a method group.
     /// </summary>
     public JavaType.Method? MethodGroup(SyntaxNode node) =>
-        _model.GetTypeInfo(node).Type == null && MethodOf(_model.GetSymbolInfo(node)) is { } method
+        _model.GetTypeInfo(node).Type == null && (MethodOf(_model.GetSymbolInfo(node)) ?? OnlyMethod(node)) is { } method
             ? MapMethod(method)
             : null;
+
+    /// <summary>
+    /// The type of the value a method group stands for, which is the delegate its conversion creates: the
+    /// <c>Action&lt;string&gt;</c> of <c>Action&lt;string&gt; a = Console.WriteLine</c>, or <c>Func&lt;int, int&gt;</c> for a
+    /// method passed as a <c>Delegate</c>. A group that nothing converts, as in <c>nameof(C.M)</c>, stands for its method.
+    /// </summary>
+    public JavaType? MethodGroupType(SyntaxNode node) =>
+        _model.GetOperation(node) is IMethodReferenceOperation { Parent: IDelegateCreationOperation { Type: { } created } }
+            ? MapType(created)
+            : MethodGroup(node);
+
+    /// <summary>
+    /// The method of a group that converts to <c>Delegate</c> or <c>object</c>, which name no signature to choose an
+    /// overload by. The compiler accepts that only for a single method, and doesn't report it as the group's symbol.
+    /// </summary>
+    private IMethodSymbol? OnlyMethod(SyntaxNode node) =>
+        _model.GetMemberGroup(node) is [IMethodSymbol method] ? method : null;
 
     /// <summary>
     /// The method a name binds to. A method group nothing converts, as the name in <c>nameof(Execute)</c>, binds to no
@@ -579,13 +623,45 @@ internal class CSharpTypeMapping
         {
             IFieldSymbol f => MapVariable(f, f.Name, DeclaringType(f.ContainingType), MapType(f.Type)),
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
-            IParameterSymbol p => MapVariable(p, p.Name,
-                p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
+            IRangeVariableSymbol v => MapRangeVariable(v),
+            IParameterSymbol p => MapVariable(p, p.Name, Declarer(p), MapType(p.Type)),
             IPropertySymbol prop => MapVariable(prop, MemberName(prop), DeclaringType(prop.ContainingType), MapType(prop.Type)),
             IEventSymbol evt => MapVariable(evt, MemberName(evt), DeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
+
+    /// <summary>
+    /// The method, lambda or accessor that declares a parameter. An indexer's parameter belongs to its accessor, as its
+    /// uses in the accessor's body do.
+    /// </summary>
+    private JavaType? Declarer(IParameterSymbol parameter) => parameter.ContainingSymbol switch
+    {
+        IMethodSymbol method => MapMethod(method),
+        IPropertySymbol indexer when (indexer.GetMethod ?? indexer.SetMethod) is { } accessor => MapMethod(accessor),
+        _ => null
+    };
+
+    /// <summary>
+    /// The variable of a query, such as <c>w</c> in <c>from w in words</c>, whose symbol has no type. The query
+    /// translates to method calls. There a <c>let</c> variable holds its expression, and every other one is a lambda
+    /// parameter declared where the variable is.
+    /// </summary>
+    private JavaType.Variable MapRangeVariable(IRangeVariableSymbol symbol)
+    {
+        if (_rangeVariables.TryGetValue(symbol, out var cached))
+            return cached;
+        var declaration = symbol.DeclaringSyntaxReferences[0].GetSyntax();
+        var type = declaration is LetClauseSyntax let
+            ? _model.GetTypeInfo(let.Expression).Type
+            : _model.GetOperation(declaration.FirstAncestorOrSelf<QueryExpressionSyntax>()!)?.Descendants()
+                .OfType<IAnonymousFunctionOperation>()
+                .SelectMany(lambda => lambda.Symbol.Parameters)
+                .FirstOrDefault(parameter => parameter.Locations.SequenceEqual(symbol.Locations))?.Type;
+        return _rangeVariables[symbol] = MapVariable(symbol, symbol.Name, null, MapType(type));
+    }
+
+    private readonly Dictionary<IRangeVariableSymbol, JavaType.Variable> _rangeVariables = new(SymbolEqualityComparer.Default);
 
     /// <summary>
     /// Maps a Roslyn ITypeSymbol to a JavaType.
@@ -625,6 +701,10 @@ internal class CSharpTypeMapping
         // Check cache
         if (cache.TryGetValue(symbol, out var cached))
             return cached;
+
+        // Dictionary<,> in typeof names the definition, and has error symbols for its type arguments
+        if (symbol.IsUnboundGenericType)
+            return MapType(symbol.OriginalDefinition)!;
 
         // Handle generic instantiations as Parameterized
         if (symbol.IsGenericType && !symbol.IsDefinition)
@@ -971,7 +1051,9 @@ internal class CSharpTypeMapping
             IEventSymbol { ExplicitInterfaceImplementations: { Length: > 0 } events } => events[0],
             _ => null
         };
-        return implemented == null
+        // A public member can be listed as an implementation too, as those of the number types are. Only an explicit
+        // implementation's own name has the interface in it.
+        return implemented == null || !member.Name.Contains('.')
             ? member.Name
             : GetFullyQualifiedName(implemented.ContainingType) + "." + implemented.Name;
     }

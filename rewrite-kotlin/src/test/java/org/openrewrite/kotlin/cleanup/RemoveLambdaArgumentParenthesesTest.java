@@ -156,4 +156,89 @@ class RemoveLambdaArgumentParenthesesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void noChangeWhenLambdaIsNotTheLastParameter() {
+        rewriteRun(
+          kotlin(
+            """
+              fun first(x: () -> Int = { 1 }, y: () -> Int = { 2 }) = x() + y()
+              fun String.second(x: () -> Int, n: Int = 1) = x() + n
+              val a = first({ 3 })
+              val b = "".second({ 3 })
+              """
+          )
+        );
+    }
+
+    @Test
+    void noChangeWhenParameterIsVararg() {
+        rewriteRun(
+          kotlin(
+            """
+              fun all(vararg x: () -> Int) = x.size
+              val a = all({ 1 })
+              """
+          )
+        );
+    }
+
+    @Test
+    void noChangeWhenCallingTheResultOfACall() {
+        rewriteRun(
+          kotlin(
+            """
+              class Runner {
+                  operator fun invoke(x: () -> Int) = x()
+              }
+              val a = Runner()({ 1 })
+              """
+          )
+        );
+    }
+
+    @Test
+    void noChangeWhenDelegateIsFollowedByClassBody() {
+        rewriteRun(
+          kotlin(
+            """
+              interface A
+              class B : A by run({ object : A {} }) {
+                  val x = 1
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void noChangeWhenCommentPrecedesLambda() {
+        rewriteRun(
+          kotlin(
+            """
+              val a = run /* one */ ({ 1 })
+              val b = run( // two
+                  { 1 })
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTrailingCommaAndLineBreaks() {
+        rewriteRun(
+          kotlin(
+            """
+              val a = run({ 1 },)
+              val b = run(
+                  { 1 }
+              )
+              """,
+            """
+              val a = run { 1 }
+              val b = run { 1 }
+              """
+          )
+        );
+    }
 }

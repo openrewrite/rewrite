@@ -871,6 +871,164 @@ class InlineMethodCallsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"next()", "count++", "count = a", "new int[]{next()}[0]"})
+    void repeatedArgumentWithSideEffectIsSkipped(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int)",
+              "x + x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return old(%s);
+                  }
+              }
+              """.formatted(argument)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "1", "this.count"})
+    void repeatedArgumentWithoutSideEffectIsInlined(String argument) {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int)",
+              "x + x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return old(%s);
+                  }
+              }
+              """.formatted(argument),
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x) { return x + x; }
+
+                  int usage(int a) {
+                      return %s + %s;
+                  }
+              }
+              """.formatted(argument, argument)
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentWithSideEffectIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return old(a, next());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void droppedArgumentWithoutSideEffectIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "x",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return old(next(), a);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static int count;
+
+                  static int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  static int old(int x, int y) { return x; }
+
+                  int usage(int a) {
+                      return next();
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void parameterNameInStringLiteralNotReplaced() {
         rewriteRun(
@@ -1923,6 +2081,151 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void narrowerArgumentsResolvingToOtherOverloadAreSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib add(long, long)",
+              "Math.addExact(a, b)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, int y) {
+                      return add(x, y);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void narrowerArgumentResolvingToSameOverloadIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib add(long, long)",
+              "Math.addExact(a, b)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, long y) {
+                      return add(x, y);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  @Deprecated
+                  public static long add(long a, long b) { return Math.addExact(a, b); }
+
+                  long usage(int x, long y) {
+                      return Math.addExact(x, y);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayPassedAsObjectResolvingToOtherOverloadIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib string(Object)",
+              "String.valueOf(o)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static String string(Object o) { return String.valueOf(o); }
+
+                  String usage(char[] chars) {
+                      return string(chars);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unboxedArgumentResolvingToOtherOverloadIsSkipped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib remove(java.util.List, Integer)",
+              "list.remove(o)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static void remove(java.util.List<Integer> list, Integer o) { list.remove(o); }
+
+                  void usage(java.util.List<Integer> numbers, int number) {
+                      remove(numbers, number);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentOfGenericParameterIsInlined() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib notNull(..)",
+              "java.util.Objects.requireNonNull(value)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  public static <T> T notNull(T value) { return java.util.Objects.requireNonNull(value); }
+
+                  String usage(String name) {
+                      return notNull(name);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  @Deprecated
+                  public static <T> T notNull(T value) { return java.util.Objects.requireNonNull(value); }
+
+                  String usage(String name) {
+                      return java.util.Objects.requireNonNull(name);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void multiLineLambdaArgumentKeepsItsFormatting() {
         //language=java
         rewriteRun(
@@ -2170,5 +2473,211 @@ class InlineMethodCallsTest implements RewriteTest {
 
     private static String instanceName(String methodPattern) {
         return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
+    }
+
+    @Test
+    void anonymousClassKeepsItsBody() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.Date <constructor>(int, int, int)",
+              "this(year, month, date, 0, 0)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1);
+              }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1, 0, 0) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1, 0, 0);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void anonymousClassIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.HashMap <constructor>(int)",
+              "HashMap.newHashMap(initialCapacity)",
+              Set.of("java.util.HashMap"),
+              null,
+              null)),
+          java(
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = new HashMap<String, String>(8);
+              }
+              """,
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = HashMap.newHashMap(8);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void superCallIsNotReplacedByThisCall() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "this(String.valueOf(number))",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  final String id;
+
+                  @Deprecated
+                  Id(int number) {
+                      this(String.valueOf(number));
+                  }
+
+                  Id(String id) {
+                      this.id = id;
+                  }
+
+                  static Id one() {
+                      return new Id(String.valueOf(1));
+                  }
+              }
+
+              class Named extends Id {
+                  Named(int number) {
+                      super(number);
+                  }
+
+                  Named(String name) {
+                      super(name);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void thisCallIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Id <constructor>(int)",
+              "Id.of(number)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return new Id(1);
+                  }
+              }
+              """,
+            """
+              class Id {
+                  @Deprecated
+                  Id(int number) {
+                  }
+
+                  Id() {
+                      this(1);
+                  }
+
+                  static Id of(int number) {
+                      return null;
+                  }
+
+                  static Id one() {
+                      return Id.of(1);
+                  }
+              }
+              """
+          )
+        );
     }
 }

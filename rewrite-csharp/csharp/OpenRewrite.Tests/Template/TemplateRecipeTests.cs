@@ -426,7 +426,7 @@ class PrimaryConstructorTemplateRecipe : OpenRewrite.Core.Recipe
         {
             if (declaration.Body.Statements.Any(s => s.Element.Markers.FindFirst<PrimaryConstructor>() != null))
                 return declaration;
-            var template = CSharpTemplate.ClassMember("class C(int value) { }");
+            var template = CSharpTemplate.ClassMember($"class {Raw.Code(declaration.Name.SimpleName)}(int value) {{ }}");
             var scaffold = (ClassDeclaration)template.Apply(Cursor)!;
             return declaration.WithBody(declaration.Body.WithStatements(
                 [scaffold.Body.Statements[0], .. declaration.Body.Statements]));

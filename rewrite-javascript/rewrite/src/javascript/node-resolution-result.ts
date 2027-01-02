@@ -272,31 +272,62 @@ export interface NodeResolutionResult extends Marker {
 registerHeavyweight(NodeResolutionResultKind);
 
 /**
- * Creates a NodeResolutionResult marker from a package.json file.
- * Should be called during parsing to attach to JS.CompilationUnit.
+ * Coerces the engines field to the Map<String,String> shape Java's
+ * NodeResolutionResult.ResolvedDependency expects. The npm registry
+ * accepts and serves several shapes that don't fit that type; sending
+ * any of them across RPC throws ClassCastException, which (because
+ * pendingData survives mid-stream failures) cascades the receive queue
+ * out of sync for every subsequent file in the build.
  *
- * All Dependency instances are wrapped with asRef() to enable
- * reference deduplication during RPC serialization.
- *
- * @param path Path to the package.json file
- * @param packageJsonContent Parsed package.json content
- * @param packageLockContent Optional parsed package-lock.json content for resolution info
- * @param workspacePackagePaths Optional resolved paths to workspace package.json files (only for workspace root)
- * @param packageManager Optional package manager that was detected from lock file
- * @param npmrcConfigs Optional npm configuration from various scopes
- * @param packagePath Manifest directory relative to the selected lock root, never the marker/source root
+ * Shapes seen in the wild and what we do with them:
+ *  - object: keep the string-valued entries. Cordova nests an object
+ *      under `cordovaDependencies`, which npm does not read.
+ *  - ["node >=0.6.0"]: split on the first space → {node: ">=0.6.0"}.
+ *  - ["node", "rhino"]: bare names with no version. Preserve the
+ *      engine list as {node: "*", rhino: "*"}.
+ *  - ">=0.10.40": bare semver with no engine name (qs@5.2.1 ships this
+ *      verbatim from its published package.json). npm itself drops it —
+ *      npm-install-checks reads eng.node/eng.npm off the string, both
+ *      undefined, so the constraint is silently ignored. Match that.
  */
-export function createNodeResolutionResultMarker(
-    path: string,
-    packageJsonContent: PackageJsonContent,
-    packageLockContent?: PackageLockContent,
-    workspacePackagePaths?: string[],
-    packageManager?: PackageManager,
-    npmrcConfigs?: Npmrc[],
-    // Construction-only context: directory of the manifest relative to the selected lock root.
-    // Marker paths are relative to the source root, which may contain independent lock roots.
-    packagePath: string = ""
-): NodeResolutionResult {
+function normalizeEngines(engines?: unknown): Record<string, string> | undefined {
+    if (!engines) return undefined;
+    if (Array.isArray(engines)) {
+        const result: Record<string, string> = {};
+        for (const entry of engines) {
+            if (typeof entry !== 'string') continue;
+            const spaceIdx = entry.indexOf(' ');
+            if (spaceIdx > 0) {
+                result[entry.substring(0, spaceIdx)] = entry.substring(spaceIdx + 1);
+            } else {
+                result[entry] = "*";
+            }
+        }
+        return Object.keys(result).length > 0 ? result : undefined;
+    }
+    if (typeof engines !== 'object') return undefined;
+    const result: Record<string, string> = {};
+    for (const [name, constraint] of Object.entries(engines)) {
+        if (typeof constraint === 'string') {
+            result[name] = constraint;
+        }
+    }
+    return result;
+}
+
+/**
+ * The packages of a lock file, for the markers of all the manifests it locks to share.
+ */
+export interface ResolvedLockFile {
+    readonly resolvedDependencies: ResolvedDependency[];
+
+    /** The requests of the manifest in `packagePath`, a directory relative to the lock root. */
+    parseDependencies(deps: Record<string, string> | undefined, packagePath: string): Dependency[];
+
+    parseBundledDependencies(deps: string[] | undefined, packagePath: string): Dependency[];
+}
+
+export function resolveLockFile(packageLockContent?: PackageLockContent): ResolvedLockFile {
     // Cache for deduplicating resolved dependencies with the same name+version.
     const resolvedDependencyCache = new Map<string, ResolvedDependency>();
 
@@ -309,50 +340,6 @@ export function createNodeResolutionResultMarker(
 
     // Cache for deduplicating dependencies with the same name+versionConstraint+contextPath.
     const dependencyCache = new Map<string, Dependency>();
-
-    /**
-     * Coerces the engines field to the Map<String,String> shape Java's
-     * NodeResolutionResult.ResolvedDependency expects. The npm registry
-     * accepts and serves several shapes that don't fit that type; sending
-     * any of them across RPC throws ClassCastException, which (because
-     * pendingData survives mid-stream failures) cascades the receive queue
-     * out of sync for every subsequent file in the build.
-     *
-     * Shapes seen in the wild and what we do with them:
-     *  - object: keep the string-valued entries. Cordova nests an object
-     *      under `cordovaDependencies`, which npm does not read.
-     *  - ["node >=0.6.0"]: split on the first space → {node: ">=0.6.0"}.
-     *  - ["node", "rhino"]: bare names with no version. Preserve the
-     *      engine list as {node: "*", rhino: "*"}.
-     *  - ">=0.10.40": bare semver with no engine name (qs@5.2.1 ships this
-     *      verbatim from its published package.json). npm itself drops it —
-     *      npm-install-checks reads eng.node/eng.npm off the string, both
-     *      undefined, so the constraint is silently ignored. Match that.
-     */
-    function normalizeEngines(engines?: unknown): Record<string, string> | undefined {
-        if (!engines) return undefined;
-        if (Array.isArray(engines)) {
-            const result: Record<string, string> = {};
-            for (const entry of engines) {
-                if (typeof entry !== 'string') continue;
-                const spaceIdx = entry.indexOf(' ');
-                if (spaceIdx > 0) {
-                    result[entry.substring(0, spaceIdx)] = entry.substring(spaceIdx + 1);
-                } else {
-                    result[entry] = "*";
-                }
-            }
-            return Object.keys(result).length > 0 ? result : undefined;
-        }
-        if (typeof engines !== 'object') return undefined;
-        const result: Record<string, string> = {};
-        for (const [name, constraint] of Object.entries(engines)) {
-            if (typeof constraint === 'string') {
-                result[name] = constraint;
-            }
-        }
-        return result;
-    }
 
     /**
      * Normalizes the license field from package-lock.json.
@@ -681,8 +668,41 @@ export function createNodeResolutionResultMarker(
         return Array.from(resolvedDependencyCache.values());
     }
 
-    // Parse resolved dependencies first (before dependencies) so we can link them
-    const resolvedDependencies = packageLockContent ? parseResolutions(packageLockContent) : [];
+    return {
+        resolvedDependencies: packageLockContent ? parseResolutions(packageLockContent) : [],
+        parseDependencies,
+        parseBundledDependencies
+    };
+}
+
+/**
+ * Creates a NodeResolutionResult marker from a package.json file.
+ * Should be called during parsing to attach to JS.CompilationUnit.
+ *
+ * All Dependency instances are wrapped with asRef() to enable
+ * reference deduplication during RPC serialization.
+ *
+ * @param path Path to the package.json file
+ * @param packageJsonContent Parsed package.json content
+ * @param lockFile Optional parsed package-lock.json content for resolution info, or what resolveLockFile made of it
+ * @param workspacePackagePaths Optional resolved paths to workspace package.json files (only for workspace root)
+ * @param packageManager Optional package manager that was detected from lock file
+ * @param npmrcConfigs Optional npm configuration from various scopes
+ * @param packagePath Manifest directory relative to the selected lock root, never the marker/source root
+ */
+export function createNodeResolutionResultMarker(
+    path: string,
+    packageJsonContent: PackageJsonContent,
+    lockFile?: PackageLockContent | ResolvedLockFile,
+    workspacePackagePaths?: string[],
+    packageManager?: PackageManager,
+    npmrcConfigs?: Npmrc[],
+    // Construction-only context: directory of the manifest relative to the selected lock root.
+    // Marker paths are relative to the source root, which may contain independent lock roots.
+    packagePath: string = ""
+): NodeResolutionResult {
+    const {resolvedDependencies, parseDependencies, parseBundledDependencies} =
+        lockFile && "resolvedDependencies" in lockFile ? lockFile : resolveLockFile(lockFile);
 
     // Resolve manifest dependencies relative to the selected lock root.
     const dependencies = parseDependencies(packageJsonContent.dependencies, packagePath);

@@ -16,7 +16,6 @@
 package org.openrewrite.javascript;
 
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
@@ -39,11 +38,6 @@ import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class LockFileParserParityTest {
-
-    @BeforeEach
-    void setUp() {
-        DependencyWorkspace.clearCache();
-    }
 
     @Test
     void parityNpmTinyProject() throws Exception {

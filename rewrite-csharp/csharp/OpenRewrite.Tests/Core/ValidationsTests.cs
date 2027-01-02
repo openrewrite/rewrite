@@ -38,15 +38,16 @@ public class ValidationsTests
     {
         var none = Validations.None;
         Assert.False(none.WhitespaceInSpaces || none.PrintEqualsInput || none.PrintIdempotence ||
-                     none.FormattingReconciliation || none.InputCompiles);
+                     none.FormattingReconciliation || none.InputCompiles || none.ParsedTypes ||
+                     none.TypesAttributed);
         Assert.True(none.ReportingMarkersOnly && none.ExecutionContextUnchanged && none.NoEditsInScanningPhase &&
                     none.LightweightAccumulators && none.ParserShapedTrees && none.MinimalFormatting &&
                     none.UniqueIds);
     }
 
     [Fact]
-    public void TypesAttributedAndSourceFileIdentityAreOptIn()
+    public void SourceFileIdentityAndCompilableOutputAreOptIn()
     {
-        Assert.False(Validations.All.TypesAttributed || Validations.All.SourceFileIdentity);
+        Assert.False(Validations.All.SourceFileIdentity || Validations.All.CompilableOutput);
     }
 }

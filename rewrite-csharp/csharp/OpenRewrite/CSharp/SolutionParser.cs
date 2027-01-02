@@ -522,6 +522,7 @@ public class SolutionParser
         solution = RemoveOuterBuilds(solution);
         RecordUnevaluatedProjects(declaredProjects, solution, diags);
         solution = WithClassicProjects(solution, path, declaredProjects, referenceAssemblyRoots, msbuildProperties);
+        solution = WithFilesFoundIgnoringCase(solution);
         solution = RemoveMissingFiles(solution);
 
         var projects = solution.Projects.ToList();
@@ -664,6 +665,52 @@ public class SolutionParser
         foreach (var outerBuild in outerBuilds)
             solution = solution.RemoveProject(outerBuild);
         return solution;
+    }
+
+    /// <summary>
+    /// Points a document at the file on disk whose path differs only in case. A project written on Windows can list
+    /// <c>Widget.designer.cs</c> for <c>Widget.Designer.cs</c>, which a case-sensitive file system doesn't find.
+    /// </summary>
+    private static Solution WithFilesFoundIgnoringCase(Solution solution)
+    {
+        foreach (var project in solution.Projects)
+        {
+            foreach (var document in project.Documents)
+            {
+                if (document.FilePath == null || File.Exists(document.FilePath) ||
+                    FindIgnoringCase(document.FilePath) is not { } onDisk ||
+                    project.Documents.Any(d => d.FilePath == onDisk))
+                    continue;
+                solution = solution
+                    .WithDocumentFilePath(document.Id, onDisk)
+                    .WithDocumentTextLoader(document.Id, new FileTextLoader(onDisk, null), PreservationMode.PreserveValue);
+            }
+        }
+        return solution;
+    }
+
+    /// <returns>Null when no file, or more than one, has the path in another case.</returns>
+    private static string? FindIgnoringCase(string path)
+    {
+        var found = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(found))
+            return null;
+        foreach (var name in path[found.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var exact = Path.Combine(found, name);
+            if (Path.Exists(exact))
+            {
+                found = exact;
+                continue;
+            }
+            if (!Directory.Exists(found) ||
+                Directory.EnumerateFileSystemEntries(found)
+                    .Where(entry => string.Equals(Path.GetFileName(entry), name, StringComparison.OrdinalIgnoreCase))
+                    .ToList() is not [var only])
+                return null;
+            found = only;
+        }
+        return File.Exists(found) ? found : null;
     }
 
     /// <summary>

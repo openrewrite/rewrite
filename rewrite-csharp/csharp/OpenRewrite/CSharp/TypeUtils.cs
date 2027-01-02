@@ -241,6 +241,8 @@ public static partial class TypeUtils
     {
         return expr switch
         {
+            // nameof calls no method
+            MethodInvocation { MethodType: null, Select: null, Name.SimpleName: "nameof" } => JavaType.Primitive.Of(JavaType.PrimitiveKind.String),
             MethodInvocation mi => mi.MethodType?.ReturnType,
             NewClass nc => nc.ConstructorType?.DeclaringType,
             Identifier id => id.Type,
@@ -638,7 +640,7 @@ public static partial class TypeUtils
         return IsObject(targetElem) || IsAssignableTo(sourceElem, targetElem);
     }
 
-    private static bool AreEquivalent(JavaType? a, JavaType? b)
+    internal static bool AreEquivalent(JavaType? a, JavaType? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a == null || b == null) return false;

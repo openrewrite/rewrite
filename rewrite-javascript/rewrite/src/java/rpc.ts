@@ -802,8 +802,9 @@ export class JavaSender extends JavaRpcVisitor<RpcSendQueue> {
     }
 
     protected visitLiteral(literal: J.Literal, q: RpcSendQueue): J | undefined {
-        // JSON has no bigint, and a number would lose precision, so it travels as its decimal text
-        q.getAndSend(literal, l => typeof l.value === "bigint" ? l.value.toString() : l.value);
+        // JSON has no bigint, and a number would lose precision, so it travels as its decimal text.
+        // JSON has no `Infinity` either, which is the value of a number too large for a double, such as `2e999`.
+        q.getAndSend(literal, l => typeof l.value === "bigint" || l.value === Infinity ? l.value.toString() : l.value);
         q.getAndSend(literal, l => l.valueSource);
         q.getAndSendList(literal, l => l.unicodeEscapes, e => e.valueSourceIndex + e.codePoint, (e) => {
             q.getAndSend(e, u => u.valueSourceIndex);
@@ -1474,6 +1475,8 @@ export class JavaReceiver extends JavaRpcVisitor<RpcReceiveQueue> {
         if (updates.type === Type.Primitive.BigInt && (typeof updates.value === "string" ||
             (typeof updates.value === "number" && Number.isInteger(updates.value)))) {
             updates.value = BigInt(updates.value);
+        } else if (updates.type === Type.Primitive.Double && updates.value === "Infinity") {
+            updates.value = Infinity;
         }
         return updateIfChanged(literal, updates);
     }

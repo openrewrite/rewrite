@@ -53,4 +53,34 @@ class ReplaceCharToIntWithCodeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void safeCall() {
+        rewriteRun(
+          kotlin(
+            """
+              fun a(c: Char?) = c?.toInt()
+              fun b(s: String?) = s?.get(0)?.toInt() ?: 0
+              """,
+            """
+              fun a(c: Char?) = c?.code
+              fun b(s: String?) = s?.get(0)?.code ?: 0
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedCalls() {
+        rewriteRun(
+          kotlin(
+            """
+              fun a(s: String) = s[s[0].toInt()].toInt()
+              """,
+            """
+              fun a(s: String) = s[s[0].code].code
+              """
+          )
+        );
+    }
 }

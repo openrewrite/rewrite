@@ -155,8 +155,7 @@ export class JavaScriptParser extends Parser {
             emitDecoratorMetadata: true,
             forceConsistentCasingInFileNames: false,
             jsx: ts.JsxEmit.Preserve,
-            // Strictness is a property of the parsed project rather than of the compiler we pin: under
-            // `strictNullChecks` every nullable type carries an extra `null` union constituent.
+            // Only `strictNullChecks` follows the project's config, which TsConfigResolver explains
             strict: false,
             // `types` defaults to `[]`, which attributes ambient `@types/*` packages only when named;
             // `*` enumerates everything under `node_modules/@types`.
@@ -1019,19 +1018,8 @@ export class JavaScriptParserVisitor {
     }
 
     visitNumericLiteral(node: ts.NumericLiteral): J.Literal {
-        // Parse the numeric value from the text
-        const text = node.text;
-        let value: number;
-
-        if (text.includes('.') || text.toLowerCase().includes('e')) {
-            // Floating point number
-            value = parseFloat(text);
-        } else {
-            // Integer - but JavaScript doesn't distinguish, so use number
-            value = parseInt(text, text.startsWith('0x') ? 16 : text.startsWith('0o') ? 8 : text.startsWith('0b') ? 2 : 10);
-        }
-
-        return this.mapLiteral(node, value);
+        // The scanner has already evaluated the literal, so its text is decimal or `Infinity`
+        return this.mapLiteral(node, Number(node.text));
     }
 
     visitTrueKeyword(node: ts.TrueLiteral): J.Literal {

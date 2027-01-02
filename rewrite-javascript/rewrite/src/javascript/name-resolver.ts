@@ -18,7 +18,7 @@ import * as path from "path";
 import {randomId} from "../uuid";
 import {JS} from "./tree";
 import {ResolvedNames} from "./markers";
-import {JavaScriptTypeMapping} from "./type-mapping";
+import {ignoringNullish, JavaScriptTypeMapping} from "./type-mapping";
 import {moduleName, moduleOfFile} from "./package-name";
 
 /** A lone surrogate prints as a six character `\uXXXX` escape in place of its one code unit. */
@@ -96,7 +96,7 @@ export class JavaScriptNameResolver {
     constructor(private readonly program: ts.Program,
                 private readonly resolveModule: (specifier: ts.StringLiteralLike) => string | undefined,
                 repositoryRoot: string) {
-        this.checker = program.getTypeChecker();
+        this.checker = ignoringNullish(program.getTypeChecker());
         // Module resolution reports a symlinked path by what it links to.
         this.roots = [...new Set([repositoryRoot, ts.sys.realpath?.(repositoryRoot) ?? repositoryRoot])];
     }

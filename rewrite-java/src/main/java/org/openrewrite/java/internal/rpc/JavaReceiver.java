@@ -403,6 +403,10 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
                 if (value instanceof BigInteger && Double.isFinite(((BigInteger) value).doubleValue())) {
                     return ((BigInteger) value).doubleValue();
                 }
+                // JSON has no infinity, so a sender writes it as text.
+                if ("Infinity".equals(value)) {
+                    return Double.POSITIVE_INFINITY;
+                }
                 return value instanceof Float ? ((Float) value).doubleValue() : value;
             default:
                 return value;
