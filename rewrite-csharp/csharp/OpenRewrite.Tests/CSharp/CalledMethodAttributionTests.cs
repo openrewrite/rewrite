@@ -164,7 +164,7 @@ public class CalledMethodAttributionTests
     }
 
     [Fact]
-    public async Task AwaitsLoopsDeconstructionsAndInitializersCarryTheMethodsTheyCall()
+    public async Task AwaitsLoopsDeconstructionsAndInitializersCarryTheExtensionMethodsTheyCall()
     {
         var cu = await ParseAsync("""
             using System.Collections.Generic;
@@ -177,23 +177,24 @@ public class CalledMethodAttributionTests
                 public static TaskAwaiter GetAwaiter(this int i) => Task.Delay(i).GetAwaiter();
                 public static IEnumerator<Point> GetEnumerator(this Point p) { yield return p; }
                 public static void Deconstruct(this Inner p, out int x, out int y) => x = y = 0;
-                public static void Add(this List<int> l, string s) { }
+                extension(List<int> l) { public void Add(string s) { } }
             }
             class Use
             {
-                async Task M(Point p, IAsyncEnumerable<int> stream, Task t, (int, Point) tuple, object o)
+                async Task M(Point p, IAsyncEnumerable<int> stream, Task t, (int, Point) tuple, int[] array, object o)
                 {
                     await 1;
                     await t;
+                    foreach (var x in array) { }
                     foreach (var x in p) { }
-                    foreach (var (x, y) in p) { }
+                    foreach (var (_, (x, y)) in p) { }
                     await foreach (var x in stream) { }
                     var (i, (j, (k, l))) = tuple;
                     (i, j) = (j, i);
-                    List<int> list = new() { 1, 2, "a" };
+                    List<int> list = new() { 1, "a", "b" };
                     var nested = new { List = new Dictionary<int, int> { { 1, 2 }, { 3, 4 } } };
-                    var property = new Use { Numbers = { 1 } };
-                    if (o is Point(1, _) { } q) { }
+                    var property = new Use { Numbers = { "a" } };
+                    if (o is Point(1, Inner(2, _) { } q)) { }
                     if (tuple is (1, _)) { }
                 }
                 List<int> Numbers { get; } = new();
@@ -203,15 +204,12 @@ public class CalledMethodAttributionTests
         Assert.Equal(
             [
                 "await 1: Extensions.GetAwaiter",
-                "await t: Task.GetAwaiter",
                 "foreach (var x in p) { }: Extensions.GetEnumerator",
-                "foreach (var (x, y) in p) { }: Extensions.GetEnumerator, Point.Deconstruct",
-                "foreach (var x in stream) { }: IAsyncEnumerable.GetAsyncEnumerator",
-                "var (i, (j, (k, l))) = tuple: Point.Deconstruct, Extensions.Deconstruct",
-                "{ 1, 2, \"a\" }: List.Add, Extensions.Add",
-                "{ { 1, 2 }, { 3, 4 } }: Dictionary.Add",
-                "{ 1 }: List.Add",
-                "Point(1, _): Point.Deconstruct"
+                "foreach (var (_, (x, y)) in p) { }: Extensions.GetEnumerator, Extensions.Deconstruct",
+                "var (i, (j, (k, l))) = tuple: Extensions.Deconstruct",
+                "{ 1, \"a\", \"b\" }: Extensions.Add",
+                "{ \"a\" }: Extensions.Add",
+                "Inner(2, _): Extensions.Deconstruct"
             ],
             FindAll<J>(cu).Where(j => j is not ExpressionStatement && Called(j).Count > 0).Select(j =>
                 $"{new CSharpPrinter<object>().Print(j).Trim()}: {string.Join(", ", Called(j).Select(m => $"{TypeUtils.WithoutArity(TypeUtils.GetFullyQualifiedName(m.DeclaringType)!.Split('.')[^1])}.{m.Name}"))}"));

@@ -362,8 +362,8 @@ public sealed class PrimaryConstructor(
 /// assignment calls a user-defined operator such as <c>op_Addition</c>. A cast or an implicitly converted
 /// expression calls a conversion operator such as <c>op_Implicit</c>. An element access calls an indexer's
 /// <c>get_Item</c> or <c>set_Item</c>. A query clause calls a method such as <c>Where</c>.
-/// An <c>await</c> calls <c>GetAwaiter</c>, a loop <c>GetEnumerator</c> or <c>GetAsyncEnumerator</c>, a deconstruction
-/// <c>Deconstruct</c>, and a collection initializer <c>Add</c>.
+/// An <c>await</c>, a loop, a deconstruction or a collection initializer carries the method it calls, such as
+/// <c>GetAwaiter</c>, only when that is an extension method, since the type declares it otherwise.
 /// A tree can carry more than one, such as an indexer's getter and setter in <c>a[i] += 1</c>.
 /// </summary>
 public sealed class CalledMethod(

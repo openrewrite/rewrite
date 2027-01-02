@@ -3405,9 +3405,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 : new Empty(Tree.RandomId(), Space.Empty, Markers.Empty);
 
             var type = _typeMapping?.PatternType(node);
-            var deconstruction = WithCalledMethod(
+            var deconstruction = WithCalledMethods(
                 new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
-                _typeMapping?.DeconstructMethod(node));
+                _typeMapping?.ImplicitExtensionMethods(node));
             if (node.PropertyPatternClause == null && node.Designation == null)
             {
                 return deconstruction.WithPrefix(prefix);
@@ -3825,7 +3825,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         var containerBefore = Space.Empty; // Space before { is in prefix
         return WithCalledMethods(new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
-            new JContainer<Expression>(containerBefore, elements, Markers.Empty)), _typeMapping?.AddMethods(node));
+            new JContainer<Expression>(containerBefore, elements, Markers.Empty)), _typeMapping?.ImplicitExtensionMethods(node));
     }
 
     public override J VisitDefaultExpression(DefaultExpressionSyntax node)
@@ -4389,7 +4389,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        ), _typeMapping?.LoopMethods(node));
+        ), _typeMapping?.ImplicitExtensionMethods(node));
 
         if (hasAwait)
         {
@@ -5165,13 +5165,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {expression?.GetType().Name}");
         }
 
-        return WithCalledMethod(new AwaitExpression(
+        return WithCalledMethods(new AwaitExpression(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             expr,
             _typeMapping?.Type(node)
-        ), _typeMapping?.AwaiterMethod(node));
+        ), _typeMapping?.ImplicitExtensionMethods(node));
     }
 
     private static string Truncate(string s, int maxLen = 120) =>
@@ -5381,7 +5381,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 leftExpr,
                 new JLeftPadded<Expression>(operatorPrefix, rightExpr),
                 _typeMapping?.Type(node)
-            ), _typeMapping?.DeconstructMethods(node));
+            ), _typeMapping?.ImplicitExtensionMethods(node));
         }
         else
         {
@@ -10381,7 +10381,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        ), _typeMapping?.LoopMethods(node));
+        ), _typeMapping?.ImplicitExtensionMethods(node));
 
         if (hasAwait)
         {
