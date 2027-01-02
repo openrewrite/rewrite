@@ -22,6 +22,7 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 
 class SyncGradleExtPropertiesWithBomTest implements RewriteTest {
@@ -625,6 +626,92 @@ class SyncGradleExtPropertiesWithBomTest implements RewriteTest {
 
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void raisesOverrideInGradleProperties() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi()).recipe(new SyncGradleExtPropertiesWithBom("org.springframework.boot", "spring-boot-dependencies", "3.4.0", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  imports { mavenBom 'org.springframework.boot:spring-boot-dependencies:3.4.0' }
+              }
+              """
+          ),
+          properties(
+            """
+              org.gradle.parallel=true
+              netty.version=4.1.100.Final
+              tomcat.version=99.0.0
+              """,
+            """
+              org.gradle.parallel=true
+              netty.version=4.1.115.Final
+              tomcat.version=99.0.0
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @Test
+    void removesRedundantOverrideInGradleProperties() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi()).recipe(new SyncGradleExtPropertiesWithBom("org.springframework.boot", "spring-boot-dependencies", "3.4.0", true)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  imports { mavenBom 'org.springframework.boot:spring-boot-dependencies:3.4.0' }
+              }
+              """
+          ),
+          properties(
+            """
+              org.gradle.parallel=true
+              netty.version=4.1.100.Final
+              tomcat.version=99.0.0
+              """,
+            """
+              org.gradle.parallel=true
+              tomcat.version=99.0.0
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @Test
+    void leavesGradlePropertiesWithoutTheSpringPlugin() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi()).recipe(new SyncGradleExtPropertiesWithBom("org.springframework.boot", "spring-boot-dependencies", "3.4.0", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+              """
+          ),
+          properties(
+            """
+              org.gradle.parallel=true
+              netty.version=4.1.100.Final
+              tomcat.version=99.0.0
+              """,
+            spec -> spec.path("gradle.properties")
           )
         );
     }

@@ -210,6 +210,20 @@ class LiteralTest implements RewriteTest {
     }
 
     @Test
+    void unicodeEscapeWithMultipleUs() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  String letter = "\\uu0041b";
+                  String surrogates = "a\\uuud83c\\uudf09b";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void transformString() {
         rewriteRun(
           java(

@@ -1114,10 +1114,8 @@ public class SemanticallyEqual {
                 } else {
                     JavaType.FullyQualified methodDeclaringType = method.getMethodType().getDeclaringType();
                     JavaType.FullyQualified compareToDeclaringType = compareTo.getMethodType().getDeclaringType();
-                    if (!isAssignableTo(methodDeclaringType instanceof JavaType.Parameterized ?
-                                    ((JavaType.Parameterized) methodDeclaringType).getType() : methodDeclaringType,
-                            compareToDeclaringType instanceof JavaType.Parameterized ?
-                                    ((JavaType.Parameterized) compareToDeclaringType).getType() : compareToDeclaringType)) {
+                    // A static method of a subclass hides the one of its superclass, and is another method
+                    if (!methodDeclaringType.getFullyQualifiedName().equals(compareToDeclaringType.getFullyQualifiedName())) {
                         isEqual.set(false);
                         return method;
                     }

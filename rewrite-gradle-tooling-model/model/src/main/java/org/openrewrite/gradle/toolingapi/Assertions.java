@@ -39,6 +39,7 @@ import org.opentest4j.TestAbortedException;
 import javax.annotation.CheckReturnValue;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -209,7 +210,7 @@ public class Assertions {
     private static boolean isBuildInput(Path path) {
         String p = path.toString();
         return p.endsWith(".gradle") || p.endsWith(".gradle.kts") || path.endsWith("gradle.properties") ||
-               p.endsWith(".versions.toml") || p.endsWith("gradle.lockfile");
+               p.endsWith(".toml") || p.endsWith("gradle.lockfile");
     }
 
     /**
@@ -282,7 +283,7 @@ public class Assertions {
                     }
                 } else if (sourceFile instanceof Toml.Document) {
                     Toml.Document d = (Toml.Document) sourceFile;
-                    if (d.getSourcePath().startsWith("gradle/") && d.getSourcePath().toString().endsWith(".versions.toml")) {
+                    if (d.getSourcePath().startsWith("gradle/") && d.getSourcePath().toString().endsWith(".toml")) {
                         Path versionCatalog = tempDirectory.resolve(d.getSourcePath());
                         Files.createDirectories(versionCatalog.getParent());
                         Files.write(versionCatalog, written(d));
@@ -378,7 +379,7 @@ public class Assertions {
                 // Construct a synthetic marker to apply to freestanding Gradle scripts to aid recipes in resolving dependencies
                 GradleProject freestandingScriptMarker = new GradleProject(
                         randomId(), "", "", "", "", emptyList(), new ArrayList<>(allRepositories),
-                        emptyList(), emptyMap(), new GradleBuildscript(randomId(), new ArrayList<>(allBuildscriptRepositories), emptyMap()), null, null, null);
+                        emptyList(), emptyMap(), new GradleBuildscript(randomId(), new ArrayList<>(allBuildscriptRepositories), emptyMap()), null, null, null, null);
                 for (int i = 0; i < sourceFiles.size(); i++) {
                     SourceFile sourceFile = sourceFiles.get(i);
                     if ((sourceFile.getSourcePath().toString().endsWith(".gradle") || sourceFile.getSourcePath().toString().endsWith(".gradle.kts")) &&
@@ -417,7 +418,21 @@ public class Assertions {
      */
     private static @Nullable File testGradleUserHome() {
         String homes = System.getProperty("org.openrewrite.gradle.local.gradle-user-homes");
-        return homes == null ? null : new File(homes, System.getProperty("org.gradle.test.worker", "0"));
+        if (homes == null) {
+            return null;
+        }
+        File home = new File(homes, System.getProperty("org.gradle.test.worker", "0"));
+        Path properties = home.toPath().resolve("gradle.properties");
+        if (!Files.exists(properties)) {
+            try {
+                // One daemon serves hundreds of tests, which the default of 512 MB isn't always enough for
+                Files.createDirectories(home.toPath());
+                Files.write(properties, "org.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m\n".getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return home;
     }
 
     private static void deleteDirectory(File directoryToBeDeleted) {

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 the original author or authors.
+ * Copyright 2027 the original author or authors.
  * <p>
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -39,7 +39,7 @@ public class DockerParser extends Parser {
 		COMMA=27, EQUALS=28, FLAG=29, DASH_DASH=30, DOUBLE_QUOTED_STRING=31, SINGLE_QUOTED_STRING=32,
 		ENV_VAR=33, SPECIAL_VAR=34, COMMAND_SUBST=35, BACKTICK_SUBST=36, DOLLAR=37,
 		UNQUOTED_TEXT=38, WS=39, NEWLINE=40, HP_LINE_CONTINUATION=41, HP_WS=42,
-		HP_COMMENT=43, HP_LINE_COMMENT=44, HEREDOC_CONTENT=45, H_NEWLINE=46;
+		HP_COMMENT=43, HP_LINE_COMMENT=44, HEREDOC_CONTENT=45, H_CARRIAGE_RETURN=46;
 	public static final int
 		RULE_dockerfile = 0, RULE_parserDirective = 1, RULE_globalArgs = 2, RULE_stage = 3,
 		RULE_stageInstruction = 4, RULE_instruction = 5, RULE_fromInstruction = 6,
@@ -90,7 +90,7 @@ public class DockerParser extends Parser {
 			"'ARG'", "'ONBUILD'", "'STOPSIGNAL'", "'HEALTHCHECK'", "'SHELL'", "'MAINTAINER'",
 			"'AS'", null, null, "'['", "']'", "','", "'='", null, "'--'", null, null,
 			null, null, null, null, "'$'", null, null, null, null, null, null, null,
-			null, "'\\n'"
+			null, "'\\r'"
 		};
 	}
 	private static final String[] _LITERAL_NAMES = makeLiteralNames();
@@ -103,7 +103,7 @@ public class DockerParser extends Parser {
 			"EQUALS", "FLAG", "DASH_DASH", "DOUBLE_QUOTED_STRING", "SINGLE_QUOTED_STRING",
 			"ENV_VAR", "SPECIAL_VAR", "COMMAND_SUBST", "BACKTICK_SUBST", "DOLLAR",
 			"UNQUOTED_TEXT", "WS", "NEWLINE", "HP_LINE_CONTINUATION", "HP_WS", "HP_COMMENT",
-			"HP_LINE_COMMENT", "HEREDOC_CONTENT", "H_NEWLINE"
+			"HP_LINE_COMMENT", "HEREDOC_CONTENT", "H_CARRIAGE_RETURN"
 		};
 	}
 	private static final String[] _SYMBOLIC_NAMES = makeSymbolicNames();
@@ -151,6 +151,12 @@ public class DockerParser extends Parser {
 
 	@Override
 	public ATN getATN() { return _ATN; }
+
+
+	    // Docker ends the key at the first space, so in `key = value` the `=` belongs to the value of the old `key value` form
+	    private boolean equalsFollowsKey() {
+	        return _input.LT(2).getType() == EQUALS && _input.LT(1).getStopIndex() + 1 == _input.LT(2).getStartIndex();
+	    }
 
 	public DockerParser(TokenStream input) {
 		super(input);
@@ -1122,7 +1128,6 @@ public class DockerParser extends Parser {
 	public final AddInstructionContext addInstruction() throws RecognitionException {
 		AddInstructionContext _localctx = new AddInstructionContext(_ctx, getState());
 		enterRule(_localctx, 24, RULE_addInstruction);
-		int _la;
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
@@ -1130,37 +1135,30 @@ public class DockerParser extends Parser {
 			match(ADD);
 			setState(228);
 			_errHandler.sync(this);
-			_la = _input.LA(1);
-			if (_la==FLAG) {
+			switch ( getInterpreter().adaptivePredict(_input,11,_ctx) ) {
+			case 1:
 				{
 				setState(227);
 				flags();
 				}
+				break;
 			}
-
 			setState(235);
 			_errHandler.sync(this);
-			switch (_input.LA(1)) {
-			case HEREDOC_START:
+			switch ( getInterpreter().adaptivePredict(_input,12,_ctx) ) {
+			case 1:
 				{
 				setState(230);
 				heredoc();
 				}
 				break;
-			case LBRACKET:
+			case 2:
 				{
 				setState(231);
 				jsonArray();
 				}
 				break;
-			case EQUALS:
-			case DOUBLE_QUOTED_STRING:
-			case SINGLE_QUOTED_STRING:
-			case ENV_VAR:
-			case SPECIAL_VAR:
-			case COMMAND_SUBST:
-			case BACKTICK_SUBST:
-			case UNQUOTED_TEXT:
+			case 3:
 				{
 				setState(232);
 				sourceList();
@@ -1168,8 +1166,6 @@ public class DockerParser extends Parser {
 				destination();
 				}
 				break;
-			default:
-				throw new NoViableAltException(this);
 			}
 			}
 		}
@@ -1224,7 +1220,6 @@ public class DockerParser extends Parser {
 	public final CopyInstructionContext copyInstruction() throws RecognitionException {
 		CopyInstructionContext _localctx = new CopyInstructionContext(_ctx, getState());
 		enterRule(_localctx, 26, RULE_copyInstruction);
-		int _la;
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
@@ -1232,37 +1227,30 @@ public class DockerParser extends Parser {
 			match(COPY);
 			setState(239);
 			_errHandler.sync(this);
-			_la = _input.LA(1);
-			if (_la==FLAG) {
+			switch ( getInterpreter().adaptivePredict(_input,13,_ctx) ) {
+			case 1:
 				{
 				setState(238);
 				flags();
 				}
+				break;
 			}
-
 			setState(246);
 			_errHandler.sync(this);
-			switch (_input.LA(1)) {
-			case HEREDOC_START:
+			switch ( getInterpreter().adaptivePredict(_input,14,_ctx) ) {
+			case 1:
 				{
 				setState(241);
 				heredoc();
 				}
 				break;
-			case LBRACKET:
+			case 2:
 				{
 				setState(242);
 				jsonArray();
 				}
 				break;
-			case EQUALS:
-			case DOUBLE_QUOTED_STRING:
-			case SINGLE_QUOTED_STRING:
-			case ENV_VAR:
-			case SPECIAL_VAR:
-			case COMMAND_SUBST:
-			case BACKTICK_SUBST:
-			case UNQUOTED_TEXT:
+			case 3:
 				{
 				setState(243);
 				sourceList();
@@ -1270,8 +1258,6 @@ public class DockerParser extends Parser {
 				destination();
 				}
 				break;
-			default:
-				throw new NoViableAltException(this);
 			}
 			}
 		}
@@ -2418,49 +2404,54 @@ public class DockerParser extends Parser {
 		enterRule(_localctx, 66, RULE_heredocPreamble);
 		int _la;
 		try {
+			int _alt;
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(329);
-			match(HEREDOC_START);
-			setState(333);
+			setState(336);
+			_errHandler.sync(this);
+			_alt = 1;
+			do {
+				switch (_alt) {
+				case 1:
+					{
+					{
+					setState(332);
+					_errHandler.sync(this);
+					_la = _input.LA(1);
+					while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 549722259456L) != 0)) {
+						{
+						{
+						setState(329);
+						preambleElement();
+						}
+						}
+						setState(334);
+						_errHandler.sync(this);
+						_la = _input.LA(1);
+					}
+					setState(335);
+					match(HEREDOC_START);
+					}
+					}
+					break;
+				default:
+					throw new NoViableAltException(this);
+				}
+				setState(338);
+				_errHandler.sync(this);
+				_alt = getInterpreter().adaptivePredict(_input,27,_ctx);
+			} while ( _alt!=2 && _alt!=org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER );
+			setState(343);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 549722259456L) != 0)) {
 				{
 				{
-				setState(330);
+				setState(340);
 				preambleElement();
 				}
 				}
-				setState(335);
-				_errHandler.sync(this);
-				_la = _input.LA(1);
-			}
-			setState(345);
-			_errHandler.sync(this);
-			_la = _input.LA(1);
-			while (_la==HEREDOC_START) {
-				{
-				{
-				setState(336);
-				match(HEREDOC_START);
-				setState(340);
-				_errHandler.sync(this);
-				_la = _input.LA(1);
-				while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 549722259456L) != 0)) {
-					{
-					{
-					setState(337);
-					preambleElement();
-					}
-					}
-					setState(342);
-					_errHandler.sync(this);
-					_la = _input.LA(1);
-				}
-				}
-				}
-				setState(347);
+				setState(345);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 			}
@@ -2519,7 +2510,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(348);
+			setState(346);
 			_la = _input.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 549722259456L) != 0)) ) {
 			_errHandler.recoverInline(this);
@@ -2575,9 +2566,9 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(350);
+			setState(348);
 			heredocContent();
-			setState(351);
+			setState(349);
 			heredocEnd();
 			}
 		}
@@ -2628,13 +2619,13 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(356);
+			setState(354);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			while (_la==NEWLINE || _la==HEREDOC_CONTENT) {
 				{
 				{
-				setState(353);
+				setState(351);
 				_la = _input.LA(1);
 				if ( !(_la==NEWLINE || _la==HEREDOC_CONTENT) ) {
 				_errHandler.recoverInline(this);
@@ -2646,7 +2637,7 @@ public class DockerParser extends Parser {
 				}
 				}
 				}
-				setState(358);
+				setState(356);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 			}
@@ -2691,7 +2682,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(359);
+			setState(357);
 			match(UNQUOTED_TEXT);
 			}
 		}
@@ -2739,19 +2730,19 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(361);
+			setState(359);
 			match(LBRACKET);
-			setState(363);
+			setState(361);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			if (_la==DOUBLE_QUOTED_STRING) {
 				{
-				setState(362);
+				setState(360);
 				jsonArrayElements();
 				}
 			}
 
-			setState(365);
+			setState(363);
 			match(RBRACKET);
 			}
 		}
@@ -2804,21 +2795,21 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(367);
+			setState(365);
 			jsonString();
-			setState(372);
+			setState(370);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			while (_la==COMMA) {
 				{
 				{
-				setState(368);
+				setState(366);
 				match(COMMA);
-				setState(369);
+				setState(367);
 				jsonString();
 				}
 				}
-				setState(374);
+				setState(372);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 			}
@@ -2863,7 +2854,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(375);
+			setState(373);
 			match(DOUBLE_QUOTED_STRING);
 			}
 		}
@@ -2908,7 +2899,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(377);
+			setState(375);
 			text();
 			}
 		}
@@ -2951,7 +2942,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(379);
+			setState(377);
 			match(UNQUOTED_TEXT);
 			}
 		}
@@ -2996,24 +2987,30 @@ public class DockerParser extends Parser {
 	public final LabelPairsContext labelPairs() throws RecognitionException {
 		LabelPairsContext _localctx = new LabelPairsContext(_ctx, getState());
 		enterRule(_localctx, 86, RULE_labelPairs);
-		int _la;
 		try {
+			int _alt;
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(382);
+			setState(380);
 			_errHandler.sync(this);
-			_la = _input.LA(1);
+			_alt = 1;
 			do {
-				{
-				{
-				setState(381);
-				labelPair();
+				switch (_alt) {
+				case 1:
+					{
+					{
+					setState(379);
+					labelPair();
+					}
+					}
+					break;
+				default:
+					throw new NoViableAltException(this);
 				}
-				}
-				setState(384);
+				setState(382);
 				_errHandler.sync(this);
-				_la = _input.LA(1);
-			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & 281320357888L) != 0) );
+				_alt = getInterpreter().adaptivePredict(_input,32,_ctx);
+			} while ( _alt!=2 && _alt!=org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER );
 			}
 		}
 		catch (RecognitionException re) {
@@ -3062,26 +3059,28 @@ public class DockerParser extends Parser {
 		LabelPairContext _localctx = new LabelPairContext(_ctx, getState());
 		enterRule(_localctx, 88, RULE_labelPair);
 		try {
-			setState(393);
+			setState(392);
 			_errHandler.sync(this);
 			switch ( getInterpreter().adaptivePredict(_input,33,_ctx) ) {
 			case 1:
 				enterOuterAlt(_localctx, 1);
 				{
-				setState(386);
+				setState(384);
+				if (!( equalsFollowsKey() )) throw new FailedPredicateException(this, " equalsFollowsKey() ");
+				setState(385);
 				labelKey();
-				setState(387);
+				setState(386);
 				match(EQUALS);
-				setState(388);
+				setState(387);
 				labelValue();
 				}
 				break;
 			case 2:
 				enterOuterAlt(_localctx, 2);
 				{
-				setState(390);
+				setState(389);
 				labelKey();
-				setState(391);
+				setState(390);
 				labelOldValue();
 				}
 				break;
@@ -3129,7 +3128,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(395);
+			setState(394);
 			_la = _input.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 281320357888L) != 0)) ) {
 			_errHandler.recoverInline(this);
@@ -3183,7 +3182,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(397);
+			setState(396);
 			_la = _input.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 281320357888L) != 0)) ) {
 			_errHandler.recoverInline(this);
@@ -3240,7 +3239,7 @@ public class DockerParser extends Parser {
 			int _alt;
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(400);
+			setState(399);
 			_errHandler.sync(this);
 			_alt = 1;
 			do {
@@ -3248,7 +3247,7 @@ public class DockerParser extends Parser {
 				case 1:
 					{
 					{
-					setState(399);
+					setState(398);
 					labelOldValueElement();
 					}
 					}
@@ -3256,7 +3255,7 @@ public class DockerParser extends Parser {
 				default:
 					throw new NoViableAltException(this);
 				}
-				setState(402);
+				setState(401);
 				_errHandler.sync(this);
 				_alt = getInterpreter().adaptivePredict(_input,34,_ctx);
 			} while ( _alt!=2 && _alt!=org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER );
@@ -3315,7 +3314,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(404);
+			setState(403);
 			_la = _input.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 549722259456L) != 0)) ) {
 			_errHandler.recoverInline(this);
@@ -3372,17 +3371,17 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(407);
+			setState(406);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			do {
 				{
 				{
-				setState(406);
+				setState(405);
 				port();
 				}
 				}
-				setState(409);
+				setState(408);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 			} while ( (((_la) & ~0x3f) == 0 && ((1L << _la) & 403726925824L) != 0) );
@@ -3432,7 +3431,7 @@ public class DockerParser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(411);
+			setState(410);
 			_la = _input.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 403726925824L) != 0)) ) {
 			_errHandler.recoverInline(this);
@@ -3485,24 +3484,30 @@ public class DockerParser extends Parser {
 	public final EnvPairsContext envPairs() throws RecognitionException {
 		EnvPairsContext _localctx = new EnvPairsContext(_ctx, getState());
 		enterRule(_localctx, 102, RULE_envPairs);
-		int _la;
 		try {
+			int _alt;
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(414);
+			setState(413);
 			_errHandler.sync(this);
-			_la = _input.LA(1);
+			_alt = 1;
 			do {
-				{
-				{
-				setState(413);
-				envPair();
+				switch (_alt) {
+				case 1:
+					{
+					{
+					setState(412);
+					envPair();
+					}
+					}
+					break;
+				default:
+					throw new NoViableAltException(this);
 				}
-				}
-				setState(416);
+				setState(415);
 				_errHandler.sync(this);
-				_la = _input.LA(1);
-			} while ( _la==UNQUOTED_TEXT );
+				_alt = getInterpreter().adaptivePredict(_input,36,_ctx);
+			} while ( _alt!=2 && _alt!=org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER );
 			}
 		}
 		catch (RecognitionException re) {
@@ -3557,6 +3562,8 @@ public class DockerParser extends Parser {
 			case 1:
 				enterOuterAlt(_localctx, 1);
 				{
+				setState(417);
+				if (!( equalsFollowsKey() )) throw new FailedPredicateException(this, " equalsFollowsKey() ");
 				setState(418);
 				envKey();
 				setState(419);
@@ -3917,6 +3924,9 @@ public class DockerParser extends Parser {
 	public static class SourcePathContext extends ParserRuleContext {
 		public TerminalNode UNQUOTED_TEXT() { return getToken(DockerParser.UNQUOTED_TEXT, 0); }
 		public TerminalNode EQUALS() { return getToken(DockerParser.EQUALS, 0); }
+		public TerminalNode LBRACKET() { return getToken(DockerParser.LBRACKET, 0); }
+		public TerminalNode RBRACKET() { return getToken(DockerParser.RBRACKET, 0); }
+		public TerminalNode COMMA() { return getToken(DockerParser.COMMA, 0); }
 		public TerminalNode DOUBLE_QUOTED_STRING() { return getToken(DockerParser.DOUBLE_QUOTED_STRING, 0); }
 		public TerminalNode SINGLE_QUOTED_STRING() { return getToken(DockerParser.SINGLE_QUOTED_STRING, 0); }
 		public TerminalNode ENV_VAR() { return getToken(DockerParser.ENV_VAR, 0); }
@@ -3951,7 +3961,7 @@ public class DockerParser extends Parser {
 			{
 			setState(445);
 			_la = _input.LA(1);
-			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 410437812224L) != 0)) ) {
+			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 410672693248L) != 0)) ) {
 			_errHandler.recoverInline(this);
 			}
 			else {
@@ -4021,6 +4031,9 @@ public class DockerParser extends Parser {
 	public static class DestinationPathContext extends ParserRuleContext {
 		public TerminalNode UNQUOTED_TEXT() { return getToken(DockerParser.UNQUOTED_TEXT, 0); }
 		public TerminalNode EQUALS() { return getToken(DockerParser.EQUALS, 0); }
+		public TerminalNode LBRACKET() { return getToken(DockerParser.LBRACKET, 0); }
+		public TerminalNode RBRACKET() { return getToken(DockerParser.RBRACKET, 0); }
+		public TerminalNode COMMA() { return getToken(DockerParser.COMMA, 0); }
 		public TerminalNode DOUBLE_QUOTED_STRING() { return getToken(DockerParser.DOUBLE_QUOTED_STRING, 0); }
 		public TerminalNode SINGLE_QUOTED_STRING() { return getToken(DockerParser.SINGLE_QUOTED_STRING, 0); }
 		public TerminalNode ENV_VAR() { return getToken(DockerParser.ENV_VAR, 0); }
@@ -4055,7 +4068,7 @@ public class DockerParser extends Parser {
 			{
 			setState(449);
 			_la = _input.LA(1);
-			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 410437812224L) != 0)) ) {
+			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 410672693248L) != 0)) ) {
 			_errHandler.recoverInline(this);
 			}
 			else {
@@ -4548,6 +4561,30 @@ public class DockerParser extends Parser {
 		return _localctx;
 	}
 
+	public boolean sempred(RuleContext _localctx, int ruleIndex, int predIndex) {
+		switch (ruleIndex) {
+		case 44:
+			return labelPair_sempred((LabelPairContext)_localctx, predIndex);
+		case 52:
+			return envPair_sempred((EnvPairContext)_localctx, predIndex);
+		}
+		return true;
+	}
+	private boolean labelPair_sempred(LabelPairContext _localctx, int predIndex) {
+		switch (predIndex) {
+		case 0:
+			return  equalsFollowsKey() ;
+		}
+		return true;
+	}
+	private boolean envPair_sempred(EnvPairContext _localctx, int predIndex) {
+		switch (predIndex) {
+		case 1:
+			return  equalsFollowsKey() ;
+		}
+		return true;
+	}
+
 	public static final String _serializedATN =
 		"\u0004\u0001.\u01dc\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002"+
 		"\u0002\u0007\u0002\u0002\u0003\u0007\u0003\u0002\u0004\u0007\u0004\u0002"+
@@ -4596,16 +4633,16 @@ public class DockerParser extends Parser {
 		"\b\u001a\u000b\u001a\f\u001a\u0133\u0001\u001b\u0001\u001b\u0001\u001c"+
 		"\u0001\u001c\u0001\u001d\u0001\u001d\u0001\u001e\u0004\u001e\u013d\b\u001e"+
 		"\u000b\u001e\f\u001e\u013e\u0001\u001f\u0001\u001f\u0001 \u0001 \u0001"+
-		" \u0004 \u0146\b \u000b \f \u0147\u0001!\u0001!\u0005!\u014c\b!\n!\f!"+
-		"\u014f\t!\u0001!\u0001!\u0005!\u0153\b!\n!\f!\u0156\t!\u0005!\u0158\b"+
-		"!\n!\f!\u015b\t!\u0001\"\u0001\"\u0001#\u0001#\u0001#\u0001$\u0005$\u0163"+
-		"\b$\n$\f$\u0166\t$\u0001%\u0001%\u0001&\u0001&\u0003&\u016c\b&\u0001&"+
-		"\u0001&\u0001\'\u0001\'\u0001\'\u0005\'\u0173\b\'\n\'\f\'\u0176\t\'\u0001"+
-		"(\u0001(\u0001)\u0001)\u0001*\u0001*\u0001+\u0004+\u017f\b+\u000b+\f+"+
-		"\u0180\u0001,\u0001,\u0001,\u0001,\u0001,\u0001,\u0001,\u0003,\u018a\b"+
-		",\u0001-\u0001-\u0001.\u0001.\u0001/\u0004/\u0191\b/\u000b/\f/\u0192\u0001"+
-		"0\u00010\u00011\u00041\u0198\b1\u000b1\f1\u0199\u00012\u00012\u00013\u0004"+
-		"3\u019f\b3\u000b3\f3\u01a0\u00014\u00014\u00014\u00014\u00014\u00014\u0001"+
+		" \u0004 \u0146\b \u000b \f \u0147\u0001!\u0005!\u014b\b!\n!\f!\u014e\t"+
+		"!\u0001!\u0004!\u0151\b!\u000b!\f!\u0152\u0001!\u0005!\u0156\b!\n!\f!"+
+		"\u0159\t!\u0001\"\u0001\"\u0001#\u0001#\u0001#\u0001$\u0005$\u0161\b$"+
+		"\n$\f$\u0164\t$\u0001%\u0001%\u0001&\u0001&\u0003&\u016a\b&\u0001&\u0001"+
+		"&\u0001\'\u0001\'\u0001\'\u0005\'\u0171\b\'\n\'\f\'\u0174\t\'\u0001(\u0001"+
+		"(\u0001)\u0001)\u0001*\u0001*\u0001+\u0004+\u017d\b+\u000b+\f+\u017e\u0001"+
+		",\u0001,\u0001,\u0001,\u0001,\u0001,\u0001,\u0001,\u0003,\u0189\b,\u0001"+
+		"-\u0001-\u0001.\u0001.\u0001/\u0004/\u0190\b/\u000b/\f/\u0191\u00010\u0001"+
+		"0\u00011\u00041\u0197\b1\u000b1\f1\u0198\u00012\u00012\u00013\u00043\u019e"+
+		"\b3\u000b3\f3\u019f\u00014\u00014\u00014\u00014\u00014\u00014\u00014\u0001"+
 		"4\u00034\u01aa\b4\u00015\u00015\u00016\u00016\u00017\u00017\u00018\u0004"+
 		"8\u01b3\b8\u000b8\f8\u01b4\u00019\u00019\u0001:\u0004:\u01ba\b:\u000b"+
 		":\f:\u01bb\u0001;\u0001;\u0001<\u0001<\u0001=\u0001=\u0001>\u0001>\u0001"+
@@ -4615,7 +4652,7 @@ public class DockerParser extends Parser {
 		"\u0012\u0014\u0016\u0018\u001a\u001c\u001e \"$&(*,.02468:<>@BDFHJLNPR"+
 		"TVXZ\\^`bdfhjlnprtvxz|~\u0080\u0082\u0084\u0086\u0088\u008a\u008c\u0000"+
 		"\u0007\u0001\u0000\u0019&\u0002\u0000((--\u0002\u0000\u001f &&\u0002\u0000"+
-		"!$&&\u0001\u0000\u001f&\u0003\u0000\u001c\u001c\u001f$&&\u0002\u0000\u001f"+
+		"!$&&\u0001\u0000\u001f&\u0003\u0000\u0019\u001c\u001f$&&\u0002\u0000\u001f"+
 		"$&&\u01d0\u0000\u0091\u0001\u0000\u0000\u0000\u0002\u009c\u0001\u0000"+
 		"\u0000\u0000\u0004\u00a1\u0001\u0000\u0000\u0000\u0006\u00a4\u0001\u0000"+
 		"\u0000\u0000\b\u00bc\u0001\u0000\u0000\u0000\n\u00c0\u0001\u0000\u0000"+
@@ -4631,15 +4668,15 @@ public class DockerParser extends Parser {
 		"\u0001\u0000\u0000\u00004\u0131\u0001\u0000\u0000\u00006\u0135\u0001\u0000"+
 		"\u0000\u00008\u0137\u0001\u0000\u0000\u0000:\u0139\u0001\u0000\u0000\u0000"+
 		"<\u013c\u0001\u0000\u0000\u0000>\u0140\u0001\u0000\u0000\u0000@\u0142"+
-		"\u0001\u0000\u0000\u0000B\u0149\u0001\u0000\u0000\u0000D\u015c\u0001\u0000"+
-		"\u0000\u0000F\u015e\u0001\u0000\u0000\u0000H\u0164\u0001\u0000\u0000\u0000"+
-		"J\u0167\u0001\u0000\u0000\u0000L\u0169\u0001\u0000\u0000\u0000N\u016f"+
-		"\u0001\u0000\u0000\u0000P\u0177\u0001\u0000\u0000\u0000R\u0179\u0001\u0000"+
-		"\u0000\u0000T\u017b\u0001\u0000\u0000\u0000V\u017e\u0001\u0000\u0000\u0000"+
-		"X\u0189\u0001\u0000\u0000\u0000Z\u018b\u0001\u0000\u0000\u0000\\\u018d"+
-		"\u0001\u0000\u0000\u0000^\u0190\u0001\u0000\u0000\u0000`\u0194\u0001\u0000"+
-		"\u0000\u0000b\u0197\u0001\u0000\u0000\u0000d\u019b\u0001\u0000\u0000\u0000"+
-		"f\u019e\u0001\u0000\u0000\u0000h\u01a9\u0001\u0000\u0000\u0000j\u01ab"+
+		"\u0001\u0000\u0000\u0000B\u0150\u0001\u0000\u0000\u0000D\u015a\u0001\u0000"+
+		"\u0000\u0000F\u015c\u0001\u0000\u0000\u0000H\u0162\u0001\u0000\u0000\u0000"+
+		"J\u0165\u0001\u0000\u0000\u0000L\u0167\u0001\u0000\u0000\u0000N\u016d"+
+		"\u0001\u0000\u0000\u0000P\u0175\u0001\u0000\u0000\u0000R\u0177\u0001\u0000"+
+		"\u0000\u0000T\u0179\u0001\u0000\u0000\u0000V\u017c\u0001\u0000\u0000\u0000"+
+		"X\u0188\u0001\u0000\u0000\u0000Z\u018a\u0001\u0000\u0000\u0000\\\u018c"+
+		"\u0001\u0000\u0000\u0000^\u018f\u0001\u0000\u0000\u0000`\u0193\u0001\u0000"+
+		"\u0000\u0000b\u0196\u0001\u0000\u0000\u0000d\u019a\u0001\u0000\u0000\u0000"+
+		"f\u019d\u0001\u0000\u0000\u0000h\u01a9\u0001\u0000\u0000\u0000j\u01ab"+
 		"\u0001\u0000\u0000\u0000l\u01ad\u0001\u0000\u0000\u0000n\u01af\u0001\u0000"+
 		"\u0000\u0000p\u01b2\u0001\u0000\u0000\u0000r\u01b6\u0001\u0000\u0000\u0000"+
 		"t\u01b9\u0001\u0000\u0000\u0000v\u01bd\u0001\u0000\u0000\u0000x\u01bf"+
@@ -4756,56 +4793,56 @@ public class DockerParser extends Parser {
 		"\u0145\u0005(\u0000\u0000\u0144\u0146\u0003F#\u0000\u0145\u0144\u0001"+
 		"\u0000\u0000\u0000\u0146\u0147\u0001\u0000\u0000\u0000\u0147\u0145\u0001"+
 		"\u0000\u0000\u0000\u0147\u0148\u0001\u0000\u0000\u0000\u0148A\u0001\u0000"+
-		"\u0000\u0000\u0149\u014d\u0005\u0017\u0000\u0000\u014a\u014c\u0003D\""+
-		"\u0000\u014b\u014a\u0001\u0000\u0000\u0000\u014c\u014f\u0001\u0000\u0000"+
-		"\u0000\u014d\u014b\u0001\u0000\u0000\u0000\u014d\u014e\u0001\u0000\u0000"+
-		"\u0000\u014e\u0159\u0001\u0000\u0000\u0000\u014f\u014d\u0001\u0000\u0000"+
-		"\u0000\u0150\u0154\u0005\u0017\u0000\u0000\u0151\u0153\u0003D\"\u0000"+
-		"\u0152\u0151\u0001\u0000\u0000\u0000\u0153\u0156\u0001\u0000\u0000\u0000"+
-		"\u0154\u0152\u0001\u0000\u0000\u0000\u0154\u0155\u0001\u0000\u0000\u0000"+
-		"\u0155\u0158\u0001\u0000\u0000\u0000\u0156\u0154\u0001\u0000\u0000\u0000"+
-		"\u0157\u0150\u0001\u0000\u0000\u0000\u0158\u015b\u0001\u0000\u0000\u0000"+
-		"\u0159\u0157\u0001\u0000\u0000\u0000\u0159\u015a\u0001\u0000\u0000\u0000"+
-		"\u015aC\u0001\u0000\u0000\u0000\u015b\u0159\u0001\u0000\u0000\u0000\u015c"+
-		"\u015d\u0007\u0000\u0000\u0000\u015dE\u0001\u0000\u0000\u0000\u015e\u015f"+
-		"\u0003H$\u0000\u015f\u0160\u0003J%\u0000\u0160G\u0001\u0000\u0000\u0000"+
-		"\u0161\u0163\u0007\u0001\u0000\u0000\u0162\u0161\u0001\u0000\u0000\u0000"+
-		"\u0163\u0166\u0001\u0000\u0000\u0000\u0164\u0162\u0001\u0000\u0000\u0000"+
-		"\u0164\u0165\u0001\u0000\u0000\u0000\u0165I\u0001\u0000\u0000\u0000\u0166"+
-		"\u0164\u0001\u0000\u0000\u0000\u0167\u0168\u0005&\u0000\u0000\u0168K\u0001"+
-		"\u0000\u0000\u0000\u0169\u016b\u0005\u0019\u0000\u0000\u016a\u016c\u0003"+
-		"N\'\u0000\u016b\u016a\u0001\u0000\u0000\u0000\u016b\u016c\u0001\u0000"+
-		"\u0000\u0000\u016c\u016d\u0001\u0000\u0000\u0000\u016d\u016e\u0005\u001a"+
-		"\u0000\u0000\u016eM\u0001\u0000\u0000\u0000\u016f\u0174\u0003P(\u0000"+
-		"\u0170\u0171\u0005\u001b\u0000\u0000\u0171\u0173\u0003P(\u0000\u0172\u0170"+
-		"\u0001\u0000\u0000\u0000\u0173\u0176\u0001\u0000\u0000\u0000\u0174\u0172"+
-		"\u0001\u0000\u0000\u0000\u0174\u0175\u0001\u0000\u0000\u0000\u0175O\u0001"+
-		"\u0000\u0000\u0000\u0176\u0174\u0001\u0000\u0000\u0000\u0177\u0178\u0005"+
-		"\u001f\u0000\u0000\u0178Q\u0001\u0000\u0000\u0000\u0179\u017a\u0003\u008a"+
-		"E\u0000\u017aS\u0001\u0000\u0000\u0000\u017b\u017c\u0005&\u0000\u0000"+
-		"\u017cU\u0001\u0000\u0000\u0000\u017d\u017f\u0003X,\u0000\u017e\u017d"+
-		"\u0001\u0000\u0000\u0000\u017f\u0180\u0001\u0000\u0000\u0000\u0180\u017e"+
-		"\u0001\u0000\u0000\u0000\u0180\u0181\u0001\u0000\u0000\u0000\u0181W\u0001"+
-		"\u0000\u0000\u0000\u0182\u0183\u0003Z-\u0000\u0183\u0184\u0005\u001c\u0000"+
-		"\u0000\u0184\u0185\u0003\\.\u0000\u0185\u018a\u0001\u0000\u0000\u0000"+
-		"\u0186\u0187\u0003Z-\u0000\u0187\u0188\u0003^/\u0000\u0188\u018a\u0001"+
-		"\u0000\u0000\u0000\u0189\u0182\u0001\u0000\u0000\u0000\u0189\u0186\u0001"+
-		"\u0000\u0000\u0000\u018aY\u0001\u0000\u0000\u0000\u018b\u018c\u0007\u0002"+
-		"\u0000\u0000\u018c[\u0001\u0000\u0000\u0000\u018d\u018e\u0007\u0002\u0000"+
-		"\u0000\u018e]\u0001\u0000\u0000\u0000\u018f\u0191\u0003`0\u0000\u0190"+
-		"\u018f\u0001\u0000\u0000\u0000\u0191\u0192\u0001\u0000\u0000\u0000\u0192"+
-		"\u0190\u0001\u0000\u0000\u0000\u0192\u0193\u0001\u0000\u0000\u0000\u0193"+
-		"_\u0001\u0000\u0000\u0000\u0194\u0195\u0007\u0000\u0000\u0000\u0195a\u0001"+
-		"\u0000\u0000\u0000\u0196\u0198\u0003d2\u0000\u0197\u0196\u0001\u0000\u0000"+
-		"\u0000\u0198\u0199\u0001\u0000\u0000\u0000\u0199\u0197\u0001\u0000\u0000"+
-		"\u0000\u0199\u019a\u0001\u0000\u0000\u0000\u019ac\u0001\u0000\u0000\u0000"+
-		"\u019b\u019c\u0007\u0003\u0000\u0000\u019ce\u0001\u0000\u0000\u0000\u019d"+
-		"\u019f\u0003h4\u0000\u019e\u019d\u0001\u0000\u0000\u0000\u019f\u01a0\u0001"+
-		"\u0000\u0000\u0000\u01a0\u019e\u0001\u0000\u0000\u0000\u01a0\u01a1\u0001"+
-		"\u0000\u0000\u0000\u01a1g\u0001\u0000\u0000\u0000\u01a2\u01a3\u0003j5"+
-		"\u0000\u01a3\u01a4\u0005\u001c\u0000\u0000\u01a4\u01a5\u0003l6\u0000\u01a5"+
-		"\u01aa\u0001\u0000\u0000\u0000\u01a6\u01a7\u0003j5\u0000\u01a7\u01a8\u0003"+
-		"n7\u0000\u01a8\u01aa\u0001\u0000\u0000\u0000\u01a9\u01a2\u0001\u0000\u0000"+
+		"\u0000\u0000\u0149\u014b\u0003D\"\u0000\u014a\u0149\u0001\u0000\u0000"+
+		"\u0000\u014b\u014e\u0001\u0000\u0000\u0000\u014c\u014a\u0001\u0000\u0000"+
+		"\u0000\u014c\u014d\u0001\u0000\u0000\u0000\u014d\u014f\u0001\u0000\u0000"+
+		"\u0000\u014e\u014c\u0001\u0000\u0000\u0000\u014f\u0151\u0005\u0017\u0000"+
+		"\u0000\u0150\u014c\u0001\u0000\u0000\u0000\u0151\u0152\u0001\u0000\u0000"+
+		"\u0000\u0152\u0150\u0001\u0000\u0000\u0000\u0152\u0153\u0001\u0000\u0000"+
+		"\u0000\u0153\u0157\u0001\u0000\u0000\u0000\u0154\u0156\u0003D\"\u0000"+
+		"\u0155\u0154\u0001\u0000\u0000\u0000\u0156\u0159\u0001\u0000\u0000\u0000"+
+		"\u0157\u0155\u0001\u0000\u0000\u0000\u0157\u0158\u0001\u0000\u0000\u0000"+
+		"\u0158C\u0001\u0000\u0000\u0000\u0159\u0157\u0001\u0000\u0000\u0000\u015a"+
+		"\u015b\u0007\u0000\u0000\u0000\u015bE\u0001\u0000\u0000\u0000\u015c\u015d"+
+		"\u0003H$\u0000\u015d\u015e\u0003J%\u0000\u015eG\u0001\u0000\u0000\u0000"+
+		"\u015f\u0161\u0007\u0001\u0000\u0000\u0160\u015f\u0001\u0000\u0000\u0000"+
+		"\u0161\u0164\u0001\u0000\u0000\u0000\u0162\u0160\u0001\u0000\u0000\u0000"+
+		"\u0162\u0163\u0001\u0000\u0000\u0000\u0163I\u0001\u0000\u0000\u0000\u0164"+
+		"\u0162\u0001\u0000\u0000\u0000\u0165\u0166\u0005&\u0000\u0000\u0166K\u0001"+
+		"\u0000\u0000\u0000\u0167\u0169\u0005\u0019\u0000\u0000\u0168\u016a\u0003"+
+		"N\'\u0000\u0169\u0168\u0001\u0000\u0000\u0000\u0169\u016a\u0001\u0000"+
+		"\u0000\u0000\u016a\u016b\u0001\u0000\u0000\u0000\u016b\u016c\u0005\u001a"+
+		"\u0000\u0000\u016cM\u0001\u0000\u0000\u0000\u016d\u0172\u0003P(\u0000"+
+		"\u016e\u016f\u0005\u001b\u0000\u0000\u016f\u0171\u0003P(\u0000\u0170\u016e"+
+		"\u0001\u0000\u0000\u0000\u0171\u0174\u0001\u0000\u0000\u0000\u0172\u0170"+
+		"\u0001\u0000\u0000\u0000\u0172\u0173\u0001\u0000\u0000\u0000\u0173O\u0001"+
+		"\u0000\u0000\u0000\u0174\u0172\u0001\u0000\u0000\u0000\u0175\u0176\u0005"+
+		"\u001f\u0000\u0000\u0176Q\u0001\u0000\u0000\u0000\u0177\u0178\u0003\u008a"+
+		"E\u0000\u0178S\u0001\u0000\u0000\u0000\u0179\u017a\u0005&\u0000\u0000"+
+		"\u017aU\u0001\u0000\u0000\u0000\u017b\u017d\u0003X,\u0000\u017c\u017b"+
+		"\u0001\u0000\u0000\u0000\u017d\u017e\u0001\u0000\u0000\u0000\u017e\u017c"+
+		"\u0001\u0000\u0000\u0000\u017e\u017f\u0001\u0000\u0000\u0000\u017fW\u0001"+
+		"\u0000\u0000\u0000\u0180\u0181\u0004,\u0000\u0000\u0181\u0182\u0003Z-"+
+		"\u0000\u0182\u0183\u0005\u001c\u0000\u0000\u0183\u0184\u0003\\.\u0000"+
+		"\u0184\u0189\u0001\u0000\u0000\u0000\u0185\u0186\u0003Z-\u0000\u0186\u0187"+
+		"\u0003^/\u0000\u0187\u0189\u0001\u0000\u0000\u0000\u0188\u0180\u0001\u0000"+
+		"\u0000\u0000\u0188\u0185\u0001\u0000\u0000\u0000\u0189Y\u0001\u0000\u0000"+
+		"\u0000\u018a\u018b\u0007\u0002\u0000\u0000\u018b[\u0001\u0000\u0000\u0000"+
+		"\u018c\u018d\u0007\u0002\u0000\u0000\u018d]\u0001\u0000\u0000\u0000\u018e"+
+		"\u0190\u0003`0\u0000\u018f\u018e\u0001\u0000\u0000\u0000\u0190\u0191\u0001"+
+		"\u0000\u0000\u0000\u0191\u018f\u0001\u0000\u0000\u0000\u0191\u0192\u0001"+
+		"\u0000\u0000\u0000\u0192_\u0001\u0000\u0000\u0000\u0193\u0194\u0007\u0000"+
+		"\u0000\u0000\u0194a\u0001\u0000\u0000\u0000\u0195\u0197\u0003d2\u0000"+
+		"\u0196\u0195\u0001\u0000\u0000\u0000\u0197\u0198\u0001\u0000\u0000\u0000"+
+		"\u0198\u0196\u0001\u0000\u0000\u0000\u0198\u0199\u0001\u0000\u0000\u0000"+
+		"\u0199c\u0001\u0000\u0000\u0000\u019a\u019b\u0007\u0003\u0000\u0000\u019b"+
+		"e\u0001\u0000\u0000\u0000\u019c\u019e\u0003h4\u0000\u019d\u019c\u0001"+
+		"\u0000\u0000\u0000\u019e\u019f\u0001\u0000\u0000\u0000\u019f\u019d\u0001"+
+		"\u0000\u0000\u0000\u019f\u01a0\u0001\u0000\u0000\u0000\u01a0g\u0001\u0000"+
+		"\u0000\u0000\u01a1\u01a2\u00044\u0001\u0000\u01a2\u01a3\u0003j5\u0000"+
+		"\u01a3\u01a4\u0005\u001c\u0000\u0000\u01a4\u01a5\u0003l6\u0000\u01a5\u01aa"+
+		"\u0001\u0000\u0000\u0000\u01a6\u01a7\u0003j5\u0000\u01a7\u01a8\u0003n"+
+		"7\u0000\u01a8\u01aa\u0001\u0000\u0000\u0000\u01a9\u01a1\u0001\u0000\u0000"+
 		"\u0000\u01a9\u01a6\u0001\u0000\u0000\u0000\u01aai\u0001\u0000\u0000\u0000"+
 		"\u01ab\u01ac\u0005&\u0000\u0000\u01ack\u0001\u0000\u0000\u0000\u01ad\u01ae"+
 		"\u0003p8\u0000\u01aem\u0001\u0000\u0000\u0000\u01af\u01b0\u0003\u008a"+
@@ -4833,8 +4870,8 @@ public class DockerParser extends Parser {
 		"\u0000\u01d9\u01da\u0007\u0000\u0000\u0000\u01da\u008d\u0001\u0000\u0000"+
 		"\u0000*\u0091\u0098\u00a1\u00a8\u00bc\u00c0\u00c4\u00c9\u00cd\u00d2\u00d7"+
 		"\u00e4\u00eb\u00ef\u00f6\u00fb\u0100\u010c\u010e\u011a\u011f\u0121\u0126"+
-		"\u0133\u013e\u0147\u014d\u0154\u0159\u0164\u016b\u0174\u0180\u0189\u0192"+
-		"\u0199\u01a0\u01a9\u01b4\u01bb\u01c8\u01d7";
+		"\u0133\u013e\u0147\u014c\u0152\u0157\u0162\u0169\u0172\u017e\u0188\u0191"+
+		"\u0198\u019f\u01a9\u01b4\u01bb\u01c8\u01d7";
 	public static final ATN _ATN =
 		new ATNDeserializer().deserialize(_serializedATN.toCharArray());
 	static {

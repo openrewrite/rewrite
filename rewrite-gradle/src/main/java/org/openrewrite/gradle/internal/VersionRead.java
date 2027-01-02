@@ -21,9 +21,11 @@ import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.kotlin.marker.IndexedAccess;
 import org.openrewrite.kotlin.tree.K;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,11 +35,11 @@ import static java.util.Collections.emptyList;
 /**
  * Finds the Gradle property or version catalog entry that an expression reads.
  */
-public final class VersionSource {
+public final class VersionRead {
     private static final Pattern CATALOG_VERSION = Pattern.compile("(\\w+)\\.versions\\.([\\w.]+)");
-    private static final String CATALOG_FILE_SUFFIX = ".versions.toml";
+    private static final Path DEFAULT_CATALOG = Paths.get("gradle", "libs.versions.toml");
 
-    private VersionSource() {
+    private VersionRead() {
     }
 
     /**
@@ -56,10 +58,15 @@ public final class VersionSource {
      * @return the name that {@link #nameOf} gives a read of it.
      */
     public static String catalogVersion(Path catalogFile, String alias) {
-        String fileName = catalogFile.getFileName().toString();
-        String catalog = fileName.endsWith(CATALOG_FILE_SUFFIX) ?
-                fileName.substring(0, fileName.length() - CATALOG_FILE_SUFFIX.length()) : fileName;
+        String catalog = isDefaultCatalog(catalogFile) ? "libs" : CatalogFileNames.catalogName(catalogFile);
         return catalog + ".versions." + alias.replace('-', '.').replace('_', '.');
+    }
+
+    /**
+     * @return whether this is the file that Gradle itself loads as the catalog {@code libs}.
+     */
+    public static boolean isDefaultCatalog(Path file) {
+        return file.endsWith(DEFAULT_CATALOG);
     }
 
     private static @Nullable String read(@Nullable J expression, boolean provider, Cursor cursor) {
@@ -78,10 +85,16 @@ public final class VersionSource {
             Matcher version = CATALOG_VERSION.matcher(field.printTrimmed(cursor));
             return provider && version.matches() ? version.group() : null;
         }
+        if (expression instanceof G.Binary && ((G.Binary) expression).getOperator() == G.Binary.Type.Access) {
+            return extraProperty(((G.Binary) expression).getLeft(), ((G.Binary) expression).getRight());
+        }
         if (!(expression instanceof J.MethodInvocation)) {
             return null;
         }
         J.MethodInvocation call = (J.MethodInvocation) expression;
+        if (call.getMarkers().findFirst(IndexedAccess.class).isPresent()) {
+            return extraProperty(call.getSelect(), call.getArguments().get(0));
+        }
         switch (call.getSimpleName()) {
             case "property":
             case "findProperty":
@@ -99,6 +112,18 @@ public final class VersionSource {
             default:
                 return null;
         }
+    }
+
+    /**
+     * The name that {@code ext['name']}, {@code extra["name"]} or {@code properties['name']} reads, all of which include
+     * the Gradle properties.
+     */
+    private static @Nullable String extraProperty(@Nullable Expression properties, Expression name) {
+        String container = properties instanceof J.Identifier ? ((J.Identifier) properties).getSimpleName() :
+                properties instanceof J.FieldAccess ? ((J.FieldAccess) properties).getSimpleName() : null;
+        return ("ext".equals(container) || "extra".equals(container) || "properties".equals(container)) &&
+               name instanceof J.Literal && ((J.Literal) name).getValue() instanceof String ?
+                (String) ((J.Literal) name).getValue() : null;
     }
 
     private static @Nullable Expression initializer(String variable, Cursor cursor) {

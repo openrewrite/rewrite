@@ -103,6 +103,16 @@ case class PackageSemicolon(id: UUID) extends Marker {
 }
 
 /**
+ * Marks a J.FieldAccess in a package name whose last segment opens a package clause of its own, as `b` does in
+ * `package a` followed by `package b`. The name reads as `a.b`, and the printer writes `package` where the `.` would be.
+ * With a [[PackageSemicolon]] beside it, the clause before ends with a `;`.
+ */
+case class ChainedPackage(id: UUID) extends Marker {
+  override def getId(): UUID = id
+  override def withId[M <: Marker](newId: UUID): M = copy(id = newId).asInstanceOf[M]
+}
+
+/**
  * Marks a Scala 3 `given` declaration. Applied to:
  * - `J.VariableDeclarations` for named given aliases (`given x: Int = 42`).
  * - `J.MethodDeclaration` for method-shaped given aliases
