@@ -39,11 +39,16 @@ public class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         return "xml";
     }
 
+    /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
+    /// Use [#maybeAutoFormat(Xml, Xml, Xml, Object, Cursor)] with the cursor of its parent.
+    @Deprecated
     @CheckReturnValue
     public <X extends Xml> X maybeAutoFormat(X before, X after, P p) {
         return maybeAutoFormat(before, after, p, getCursor());
     }
 
+    /// @deprecated Use [#maybeAutoFormat(Xml, Xml, Xml, Object, Cursor)].
+    @Deprecated
     @CheckReturnValue
     public <X extends Xml> X maybeAutoFormat(X before, X after, P p, Cursor cursor) {
         return maybeAutoFormat(before, after, null, p, cursor);
