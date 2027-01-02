@@ -23,7 +23,9 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.Lockfiles;
+import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
+import org.openrewrite.gradle.internal.plugins.GradleClasspath;
 import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.gradle.util.DistributionInfos;
 import org.openrewrite.gradle.util.GradleWrapper;
@@ -550,6 +552,11 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                 if ((sourceFile instanceof Quark || sourceFile instanceof Remote) && PathUtils.matchesGlob(sourceFile.getSourcePath(), "**/" + WRAPPER_JAR_LOCATION_RELATIVE_PATH) &&
                     acc.wrapperDirectories.contains(wrapperDirectory(sourceFile.getSourcePath(), 3))) {
                     return gradleWrapper.wrapperJar(sourceFile);
+                }
+                if (sourceFile instanceof JavaSourceFile && currentVersion != null && Lockfiles.isClasspathLocked(sourceFile, ctx)) {
+                    String from = currentVersion;
+                    sourceFile = PluginClasspath.update(sourceFile, classpath ->
+                            GradleClasspath.upgradeGradle(classpath, from, gradleWrapper.getVersion(), ctx));
                 }
                 if (sourceFile instanceof JavaSourceFile && IsBuildGradle.matches(sourceFile.getSourcePath())) {
                     sourceFile = (SourceFile) new WrapperDslVisitor(gradleWrapper).visitNonNull(sourceFile, ctx);

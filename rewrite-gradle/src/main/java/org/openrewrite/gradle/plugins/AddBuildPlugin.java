@@ -19,12 +19,13 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.semver.Semver;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class AddBuildPlugin extends Recipe {
+public class AddBuildPlugin extends ScanningRecipe<Object> {
     @Option(displayName = "Plugin id",
             description = "The plugin id to apply.",
             example = "com.jfrog.bintray")
@@ -78,10 +79,20 @@ public class AddBuildPlugin extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(
                 new FindGradleProject(FindGradleProject.SearchCriteria.Marker),
                 new AddPluginVisitor(pluginId, version, versionPattern, apply, acceptTransitive)
-        );
+        ));
     }
 }

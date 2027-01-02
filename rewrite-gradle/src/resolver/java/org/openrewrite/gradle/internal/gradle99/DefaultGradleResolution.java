@@ -20,11 +20,13 @@ import org.gradle.api.Named;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ArtifactCollection;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.artifacts.ExternalDependency;
 import org.gradle.api.artifacts.ModuleDependency;
 import org.gradle.api.artifacts.component.ComponentIdentifier;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.artifacts.dsl.DependencyLockingHandler;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 import org.gradle.api.attributes.Attribute;
@@ -38,11 +40,14 @@ import org.gradle.api.attributes.java.TargetJvmEnvironment;
 import org.gradle.api.attributes.plugin.GradlePluginApiVersion;
 import org.gradle.api.capabilities.Capability;
 import org.gradle.api.initialization.dsl.ScriptHandler;
+import org.gradle.api.internal.GradleInternal;
 import org.gradle.api.internal.artifacts.dsl.dependencies.DependencyLockingProvider;
 import org.gradle.api.internal.project.ProjectInternal;
 import org.gradle.api.internal.project.ProjectStateInternal;
 import org.gradle.api.plugins.JvmEcosystemPlugin;
+import org.gradle.internal.build.BuildModelLifecycleListener;
 import org.gradle.internal.component.external.model.DefaultImmutableCapability;
+import org.gradle.internal.event.ListenerManager;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.gradle.LibraryClasspath;
@@ -153,7 +158,27 @@ public final class DefaultGradleResolution implements GradleResolution {
     @Override
     public String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile,
                               Collection<String> added, Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
-        Resolved resolved = resolve(project, build, lockfile, added, new ArrayList<>(update), ignored, ctx);
+        return updated(lockfile, resolve(project, build, lockfile, added, new ArrayList<>(update), ignored, ctx));
+    }
+
+    @Override
+    public Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
+        return resolveBuildscript(buildscript, null, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), ctx).configurations;
+    }
+
+    @Override
+    public Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, String lockfile,
+                                                                         Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
+        return resolveBuildscript(buildscript, lockfile, Collections.emptyList(), new ArrayList<>(update), ignored, ctx).configurations;
+    }
+
+    @Override
+    public String updateBuildscriptLocks(GradleBuildscript buildscript, String lockfile, Collection<String> added, Collection<String> update,
+                                         Collection<String> ignored, ExecutionContext ctx) {
+        return updated(lockfile, resolveBuildscript(buildscript, lockfile, added, new ArrayList<>(update), ignored, ctx));
+    }
+
+    private static String updated(String lockfile, Resolved resolved) {
         if (resolved.failure != null) {
             throw new IllegalStateException(resolved.failure);
         }
@@ -240,54 +265,66 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
             markConfigured(projects.values());
             Project resolving = projects.get(project.getPath());
-            Path lock = resolving.getProjectDir().toPath().resolve("gradle.lockfile");
-            Set<String> lockedConfigurations = lockfile == null ? new LinkedHashSet<>() : lockedConfigurations(lockfile);
-            lockedConfigurations.addAll(added);
-            if (lockfile != null) {
-                try {
-                    Files.createDirectories(lock.getParent());
-                    Files.write(lock, lockfile.getBytes(StandardCharsets.UTF_8));
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-                // What a locked configuration resolved to without locking it is what the build says to ignore
-                resolving.getDependencyLocking().getIgnoredDependencies().addAll(ignored);
-                for (String locked : lockedConfigurations) {
-                    Configuration c = resolving.getConfigurations().findByName(locked);
-                    if (c != null) {
-                        c.getResolutionStrategy().activateDependencyLocking();
-                    }
-                }
-            }
-            if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
-                printFailures(resolving.getConfigurations());
-            }
-            Map<String, GradleDependencyConfiguration> configurations = withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
-                    resolving.getConfigurations()), rejected), project.getNameToConfiguration());
-            configurations.values().removeIf(c -> !c.isCanBeResolved());
-            if (lockfile == null) {
-                return new Resolved(configurations, null, null);
-            }
-            for (String locked : lockedConfigurations) {
-                GradleDependencyConfiguration c = configurations.get(locked);
-                // Gradle resolves a cycle, such as between a project and its own test fixtures
-                if (c != null && c.getExceptionType() != null && !c.getExceptionType().endsWith(".CyclicDependencyException")) {
-                    return new Resolved(configurations, null, locked + " of " + project.getPath() + " did not resolve: " +
-                                                              causeOfFailure(resolving.getConfigurations().getByName(locked), c));
-                }
-            }
-            ((ProjectInternal) resolving).getServices().get(DependencyLockingProvider.class).buildFinished();
-            try {
-                return new Resolved(configurations, new String(Files.readAllBytes(lock), StandardCharsets.UTF_8), null);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+            return resolve(project.getPath(), resolving.getConfigurations(), resolving.getDependencyLocking(),
+                    resolving.getProjectDir().toPath().resolve("gradle.lockfile"), lockfile, added, ignored, rejected,
+                    project.getNameToConfiguration(),
+                    () -> ((ProjectInternal) resolving).getServices().get(DependencyLockingProvider.class).buildFinished());
         });
     }
 
-    @Override
-    public Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
-        return inBuild(ctx, buildscript.getMavenRepositories(), "buildscript", (resolution, buildDir) -> {
+    /**
+     * @param lock       Where Gradle looks for the lockfile of these configurations.
+     * @param writeLocks Has Gradle write the lockfile, once everything that it locks has resolved.
+     */
+    private static Resolved resolve(String description, ConfigurationContainer container, DependencyLockingHandler locking, Path lock,
+                                    @org.jspecify.annotations.Nullable String lockfile, Collection<String> added, Collection<String> ignored,
+                                    Map<String, String> rejected, Map<String, GradleDependencyConfiguration> markers, Runnable writeLocks) {
+        Set<String> lockedConfigurations = lockfile == null ? new LinkedHashSet<>() : lockedConfigurations(lockfile);
+        lockedConfigurations.addAll(added);
+        if (lockfile != null) {
+            try {
+                Files.createDirectories(lock.getParent());
+                Files.write(lock, lockfile.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            // What a locked configuration resolved to without locking it is what the build says to ignore
+            locking.getIgnoredDependencies().addAll(ignored);
+            for (String locked : lockedConfigurations) {
+                Configuration c = container.findByName(locked);
+                if (c != null) {
+                    c.getResolutionStrategy().activateDependencyLocking();
+                }
+            }
+        }
+        if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
+            printFailures(container);
+        }
+        Map<String, GradleDependencyConfiguration> configurations = withPluginDeclared(withRejections(
+                GradleProjectBuilder.dependencyConfigurations(container), rejected), markers);
+        configurations.values().removeIf(c -> !c.isCanBeResolved());
+        if (lockfile == null) {
+            return new Resolved(configurations, null, null);
+        }
+        for (String locked : lockedConfigurations) {
+            GradleDependencyConfiguration c = configurations.get(locked);
+            // Gradle resolves a cycle, such as between a project and its own test fixtures
+            if (c != null && c.getExceptionType() != null && !c.getExceptionType().endsWith(".CyclicDependencyException")) {
+                return new Resolved(configurations, null, locked + " of " + description + " did not resolve: " +
+                                                          causeOfFailure(container.getByName(locked), c));
+            }
+        }
+        writeLocks.run();
+        try {
+            return new Resolved(configurations, new String(Files.readAllBytes(lock), StandardCharsets.UTF_8), null);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private Resolved resolveBuildscript(GradleBuildscript buildscript, @org.jspecify.annotations.Nullable String lockfile,
+                                        Collection<String> added, List<String> update, Collection<String> ignored, ExecutionContext ctx) {
+        return inBuild(ctx, buildscript.getMavenRepositories(), "buildscript", update, (resolution, buildDir) -> {
             ProjectInternal p = resolution.getRootProject();
             ScriptHandler script = p.getBuildscript();
             repositories(script.getRepositories(), buildscript.getMavenRepositories());
@@ -300,11 +337,12 @@ public final class DefaultGradleResolution implements GradleResolution {
                 }
             }
             markConfigured(Collections.singletonList(p));
-            if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
-                printFailures(script.getConfigurations());
-            }
-            return withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
-                    script.getConfigurations()), rejected), buildscript.getNameToConfiguration());
+            return resolve("the build script", script.getConfigurations(), script.getDependencyLocking(),
+                    p.getProjectDir().toPath().resolve("buildscript-gradle.lockfile"), lockfile, added, ignored, rejected,
+                    buildscript.getNameToConfiguration(),
+                    // Only Gradle's own code can reach the locks of a script
+                    () -> ((GradleInternal) p.getGradle()).getServices().get(ListenerManager.class)
+                            .getBroadcaster(BuildModelLifecycleListener.class).beforeModelDiscarded((GradleInternal) p.getGradle(), false));
         });
     }
 

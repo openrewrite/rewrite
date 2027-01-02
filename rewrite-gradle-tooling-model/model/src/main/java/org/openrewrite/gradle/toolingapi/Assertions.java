@@ -131,6 +131,12 @@ public class Assertions {
             StringBuilder diff = new StringBuilder();
             for (int i = 0; i < afterSources.size(); i++) {
                 SourceFile ours = afterSources.get(i);
+                Optional<GradleSettings> ourSettings = ours.getMarkers().findFirst(GradleSettings.class);
+                Optional<GradleSettings> gradleSettings = gradleSources.get(i).getMarkers().findFirst(GradleSettings.class);
+                if (ourSettings.isPresent() && gradleSettings.isPresent()) {
+                    compare(ours.getSourcePath() + " ", ourSettings.get().getBuildscript().getNameToConfiguration(),
+                            gradleSettings.get().getBuildscript().getNameToConfiguration(), diff);
+                }
                 Optional<GradleProject> ourProject = ours.getMarkers().findFirst(GradleProject.class);
                 Optional<GradleProject> gradleProject = gradleSources.get(i).getMarkers().findFirst(GradleProject.class);
                 if (!isBuildFile(ours.getSourcePath()) || !ourProject.isPresent() || !gradleProject.isPresent()) {
@@ -210,7 +216,11 @@ public class Assertions {
     private static boolean isBuildInput(Path path) {
         String p = path.toString();
         return p.endsWith(".gradle") || p.endsWith(".gradle.kts") || path.endsWith("gradle.properties") ||
-               p.endsWith(".toml") || p.endsWith("gradle.lockfile");
+               p.endsWith(".toml") || isLockfile(path);
+    }
+
+    private static boolean isLockfile(Path path) {
+        return path.endsWith("gradle.lockfile") || path.endsWith("buildscript-gradle.lockfile") || path.endsWith("settings-gradle.lockfile");
     }
 
     /**
@@ -290,7 +300,7 @@ public class Assertions {
                     }
                 } else if (sourceFile instanceof PlainText) {
                     PlainText plainText = (PlainText) sourceFile;
-                    if (plainText.getSourcePath().endsWith("gradle.lockfile") || plainText.getSourcePath().endsWith("buildscript-gradle.lockfile")) {
+                    if (isLockfile(plainText.getSourcePath())) {
                         Path lockfile = tempDirectory.resolve(plainText.getSourcePath());
                         Files.createDirectories(lockfile.getParent());
                         Files.write(lockfile, written(plainText));

@@ -18,6 +18,7 @@ package org.openrewrite.gradle.internal.plugins;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
 import org.openrewrite.gradle.attributes.ProjectAttribute;
 import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.PluginClasspath;
@@ -83,7 +84,7 @@ public final class AppliedPlugins {
         private final Map<Path, Map<GroupArtifact, Requested>> ofPluginProjects = new HashMap<>();
 
         public void scan(SourceFile buildFile, GradleProject project) {
-            Map<GroupArtifact, Requested> requested = PluginClasspath.requested(project);
+            Map<GroupArtifact, Requested> requested = PluginClasspath.requested(project.getBuildscript());
             if (!requested.isEmpty()) {
                 byBuildFile.put(buildFile.getSourcePath(), requested);
             }
@@ -137,11 +138,11 @@ public final class AppliedPlugins {
         if (was == null || is == null) {
             return after;
         }
-        Map<GroupArtifact, Requested> requested = PluginClasspath.requested(was);
+        Map<GroupArtifact, Requested> requested = PluginClasspath.requested(was.getBuildscript());
         Map<GroupArtifact, String> classpath = new LinkedHashMap<>();
         requested.forEach((artifact, version) -> classpath.put(artifact, version.getResolvedVersion()));
         Map<GroupArtifact, String> upgraded = new LinkedHashMap<>();
-        PluginClasspath.requested(is).forEach((artifact, version) -> {
+        PluginClasspath.requested(is.getBuildscript()).forEach((artifact, version) -> {
             Requested old = requested.get(artifact);
             if (old != null && !version.getVersion().equals(old.getVersion())) {
                 upgraded.put(artifact, version.getResolvedVersion());
@@ -200,6 +201,58 @@ public final class AppliedPlugins {
             }
         }
         return result;
+    }
+
+    /**
+     * Says that no lockfile of a project can follow the addition of a plugin, if the plugin may add to what it locks.
+     */
+    public static void add(Tree buildFile, String pluginId, ExecutionContext ctx) {
+        if (!buildFile.getMarkers().findFirst(GradleProject.class).isPresent() || isPartOfGradle(pluginId)) {
+            return;
+        }
+        PluginDeclarations declarations = describing(pluginId);
+        if (declarations != null && declarations.addsToOtherConfigurations()) {
+            Lockfiles.unknown(new IllegalStateException("It is not known what " + pluginId + " adds to the build."), ctx);
+        } else if (Lockfiles.isStrict(ctx)) {
+            Lockfiles.unknown(new IllegalStateException("It is not known what " + pluginId + " adds to the build. " + STRICT), ctx);
+        }
+    }
+
+    /**
+     * Says that no lockfile of a project can follow the removal of a plugin, if the plugin may have added to what it locks.
+     * Gradle leaves the configurations that only the plugin has in the lockfile.
+     */
+    public static void remove(Tree buildFile, String pluginId, ExecutionContext ctx) {
+        GradleProject project = buildFile.getMarkers().findFirst(GradleProject.class).orElse(null);
+        if (project == null || !Lockfiles.isWorkingOut(ctx) || isPartOfGradle(pluginId) || !isApplied(pluginId, project)) {
+            return;
+        }
+        PluginDeclarations declarations = describing(pluginId);
+        String unknown = null;
+        if (declarations != null) {
+            unknown = declarations.addsToOtherConfigurations() ? "" : null;
+        } else {
+            Map<GroupArtifact, String> classpath = new LinkedHashMap<>();
+            PluginClasspath.requested(project.getBuildscript()).forEach((artifact, version) -> classpath.put(artifact, version.getResolvedVersion()));
+            unknown = unknown(project, new GroupArtifact(pluginId, pluginId + ".gradle.plugin"), null, classpath,
+                    project.getBuildscript().getMavenRepositories(), ctx);
+        }
+        if (unknown != null) {
+            Lockfiles.unknown(new IllegalStateException(("It is not known what " + pluginId + " adds to the build. " + unknown).trim()), ctx);
+        }
+    }
+
+    private static boolean isPartOfGradle(String pluginId) {
+        return !pluginId.contains(".") || pluginId.startsWith("org.gradle.");
+    }
+
+    private static @Nullable PluginDeclarations describing(String pluginId) {
+        for (PluginDeclarations declarations : DECLARATIONS) {
+            if (declarations.describes(pluginId)) {
+                return declarations;
+            }
+        }
+        return null;
     }
 
     /**
@@ -274,12 +327,11 @@ public final class AppliedPlugins {
      * @param pluginId Null for a module that is on the classpath without a plugin id.
      */
     private static @Nullable PluginDeclarations describing(@Nullable String pluginId, GroupArtifactVersion module, GradleProject project) {
+        if (pluginId != null) {
+            return describing(pluginId);
+        }
         for (PluginDeclarations declarations : DECLARATIONS) {
-            if (pluginId != null) {
-                if (declarations.describes(pluginId)) {
-                    return declarations;
-                }
-            } else if (declarations.getModule().equals(new GroupArtifact(module.getGroupId(), module.getArtifactId()))) {
+            if (declarations.getModule().equals(new GroupArtifact(module.getGroupId(), module.getArtifactId()))) {
                 for (GradlePluginDescriptor plugin : project.getPlugins()) {
                     if (plugin.getId() != null && declarations.describes(plugin.getId())) {
                         return declarations;
@@ -438,9 +490,9 @@ public final class AppliedPlugins {
      * @return Why the lockfile can't be updated for a plugin whose declarations aren't known, or null if it can. What
      * nothing else accounts for may come from that plugin.
      */
-    private static @Nullable String unknown(GradleProject project, GroupArtifact plugin, GroupArtifactVersion is,
+    private static @Nullable String unknown(GradleProject project, GroupArtifact plugin, @Nullable GroupArtifactVersion is,
                                             Map<GroupArtifact, String> classpath, List<MavenRepository> repositories, ExecutionContext ctx) {
-        if (Lockfiles.isStrict(ctx)) {
+        if (is != null && Lockfiles.isStrict(ctx)) {
             return STRICT;
         }
         Set<Object> accountedFor = null;
@@ -451,7 +503,9 @@ public final class AppliedPlugins {
                 }
                 if (accountedFor == null) {
                     accountedFor = accountedFor(project, plugin, classpath, repositories, ctx);
-                    accountedFor.add(Arrays.asList(is.getGroupId(), is.getVersion()));
+                    if (is != null) {
+                        accountedFor.add(Arrays.asList(is.getGroupId(), is.getVersion()));
+                    }
                 }
                 if (!accountedFor.contains(Arrays.asList(d.getGroupId(), d.getVersion())) &&
                     !accountedFor.contains(new GroupArtifact(d.getGroupId(), d.getArtifactId()))) {

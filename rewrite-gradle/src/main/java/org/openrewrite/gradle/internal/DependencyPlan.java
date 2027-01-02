@@ -27,9 +27,12 @@ import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.config.ScannedPreconditions.Applicability;
 import org.openrewrite.gradle.IsBuildGradle;
+import org.openrewrite.gradle.marker.GradleBuildscript;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
@@ -52,6 +55,8 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singleton;
+import static java.util.Collections.singletonList;
+import static java.util.Collections.singletonMap;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
 
@@ -71,6 +76,9 @@ public class DependencyPlan {
     private static final Integer AS_SCANNED = -1;
     // Gradle updates every lock if it isn't told which
     private static final Set<String> NOTHING = singleton("none:none");
+    private static final String PROJECT_LOCKFILE = "gradle.lockfile";
+    private static final String BUILDSCRIPT_LOCKFILE = "buildscript-gradle.lockfile";
+    private static final String SETTINGS_LOCKFILE = "settings-gradle.lockfile";
     private static final Comparator<String> BY_VERSION = new LatestRelease(null)::compare;
 
     private final WeakReference<RecipeRunCycle<?>> cycle;
@@ -95,6 +103,7 @@ public class DependencyPlan {
     private final Set<Path> buildRoots = new HashSet<>();
     // The path of each project, by its build file
     private final Map<Path, String> projects = new LinkedHashMap<>();
+    private final Set<Path> settingsScripts = new LinkedHashSet<>();
     // By a build's root and a project's path
     private final Map<List<Object>, List<Path>> buildFiles = new HashMap<>();
     private final NavigableMap<Integer, Editor> editors = new TreeMap<>();
@@ -105,7 +114,7 @@ public class DependencyPlan {
     private final Map<Path, NavigableMap<Integer, DeclaredProject>> states = new HashMap<>();
     // The positions of the recipes that change what a project brings into those that depend on it
     private final Map<Path, Set<Integer>> changesForOthers = new HashMap<>();
-    // The build files that lockfiles were worked out from
+    // The build files that the lockfiles of projects were worked out from
     private final Set<Path> lockedFrom = new HashSet<>();
     // The text of each lockfile as scanned, then after each recipe
     private final Map<Path, NavigableMap<Integer, String>> lockfileTexts = new HashMap<>();
@@ -113,11 +122,13 @@ public class DependencyPlan {
     private final Map<Path, Set<String>> ignoredModules = new HashMap<>();
     // By the recipe's position and the build it edits, why it can't, by the build file to warn on
     private final Map<List<Object>, Map<Path, String>> lockingFailures = new HashMap<>();
-    // Why what a recipe does to a build file isn't known, by position
+    // Why what a recipe does to the project of a build file, or to the classpath of a script, isn't known, by position
     private final Map<Path, Map<Integer, String>> obstacles = new HashMap<>();
+    private final Map<Path, Map<Integer, String>> classpathObstacles = new HashMap<>();
     private boolean lockfilesUpdated;
     private boolean workingOut;
     private @Nullable String unknown;
+    private @Nullable String unknownClasspath;
     private @Nullable Path editing;
     private boolean settled;
 
@@ -198,6 +209,9 @@ public class DependencyPlan {
             lockfiles.add(path);
         } else if (path.endsWith("settings.gradle") || path.endsWith("settings.gradle.kts")) {
             buildRoots.add(directory(path));
+            if (file.getMarkers().findFirst(GradleSettings.class).isPresent()) {
+                settingsScripts.add(path);
+            }
         } else if (!projects.containsKey(path) && file instanceof JavaSourceFile && new IsBuildGradle<Integer>(true).visit(file, 0) != file) {
             file.getMarkers().findFirst(GradleProject.class).ifPresent(project -> {
                 projects.put(path, project.getPath());
@@ -210,7 +224,21 @@ public class DependencyPlan {
     }
 
     public static boolean isLockfile(Path path) {
-        return path.endsWith("gradle.lockfile");
+        return path.endsWith(PROJECT_LOCKFILE) || isOfClasspath(path);
+    }
+
+    /**
+     * Whether a lockfile is that of a script's own classpath, rather than of a project.
+     */
+    private static boolean isOfClasspath(Path lockfile) {
+        return lockfile.endsWith(BUILDSCRIPT_LOCKFILE) || lockfile.endsWith(SETTINGS_LOCKFILE);
+    }
+
+    /**
+     * Whether the classpath of a build or settings script has a lockfile.
+     */
+    public boolean isClasspathLocked(Path script) {
+        return lockfiles.contains(classpathLockfileBeside(script));
     }
 
     /**
@@ -245,30 +273,36 @@ public class DependencyPlan {
         }
         lockfilesUpdated = true;
         settle();
-        Map<Path, Set<Path>> byBuild = new LinkedHashMap<>();
-        for (Path buildFile : projects.keySet()) {
-            if (isLocked(buildFile)) {
-                byBuild.computeIfAbsent(outermostBuild(buildFile), k -> new LinkedHashSet<>()).add(buildFile);
+        // The script that each lockfile is for
+        Map<Path, Map<Path, Path>> byBuild = new LinkedHashMap<>();
+        for (Set<Path> scripts : Arrays.asList(settingsScripts, projects.keySet())) {
+            for (Path script : scripts) {
+                for (Path lockfile : Arrays.asList(lockfileBeside(script), classpathLockfileBeside(script))) {
+                    if (lockfiles.contains(lockfile) && (isOfClasspath(lockfile) || projects.containsKey(script))) {
+                        byBuild.computeIfAbsent(outermostBuild(script), k -> new LinkedHashMap<>()).put(lockfile, script);
+                    }
+                }
             }
         }
         byBuild.forEach((build, locked) -> {
             for (Integer position : editors.keySet()) {
                 Map<Path, String> failures = new LinkedHashMap<>();
-                for (Path buildFile : locked) {
+                locked.forEach((lockfile, script) -> {
                     try {
-                        lockfileAfter(buildFile, position, ctx);
+                        lockfileAfter(lockfile, script, position, ctx);
                     } catch (RuntimeException | LinkageError e) {
-                        failures.put(buildFile, e.getMessage() == null ? e.toString() : e.getMessage());
+                        failures.putIfAbsent(script, e.getMessage() == null ? e.toString() : e.getMessage());
                     }
-                }
+                });
                 if (!failures.isEmpty()) {
                     lockingFailures.put(Arrays.asList(position, build), failures);
                     // Later recipes edit the build files without this one's changes
                     states.keySet().removeIf(buildFile -> outermostBuild(buildFile).equals(build));
                     changesForOthers.keySet().removeIf(buildFile -> outermostBuild(buildFile).equals(build));
                     obstacles.keySet().removeIf(buildFile -> outermostBuild(buildFile).equals(build));
-                    for (Path buildFile : locked) {
-                        lockfileTexts.getOrDefault(lockfileBeside(buildFile), new TreeMap<>()).tailMap(position, true).clear();
+                    classpathObstacles.keySet().removeIf(script -> outermostBuild(script).equals(build));
+                    for (Path lockfile : locked.keySet()) {
+                        lockfileTexts.getOrDefault(lockfile, new TreeMap<>()).tailMap(position, true).clear();
                     }
                 }
             }
@@ -280,19 +314,28 @@ public class DependencyPlan {
     }
 
     private static Path lockfileBeside(Path buildFile) {
-        return directory(buildFile).resolve("gradle.lockfile");
+        return directory(buildFile).resolve(PROJECT_LOCKFILE);
+    }
+
+    private Path classpathLockfileBeside(Path script) {
+        return directory(script).resolve(settingsScripts.contains(script) ? SETTINGS_LOCKFILE : BUILDSCRIPT_LOCKFILE);
     }
 
     /**
-     * Warn on a build file that the recipe running now leaves with other dependencies than its lockfiles were updated
-     * for, as happens when a recipe that doesn't update lockfiles has changed it too.
+     * Warn on a script that the recipe running now leaves with other dependencies than its lockfiles were updated for, as
+     * happens when a recipe that doesn't update lockfiles has changed it too.
      */
     private SourceFile checkLocking(SourceFile before, SourceFile after) {
         Path path = before.getSourcePath();
-        NavigableMap<Integer, DeclaredProject> declared = lockedFrom.contains(path) ? states.get(path) : null;
-        GradleProject project = declared == null ? null : after.getMarkers().findFirst(GradleProject.class).orElse(null);
-        if (project == null || before == after && !declared.containsKey(position()) ||
-                declared.floorEntry(position()).getValue().declaresTheSame(DeclaredProject.of(project))) {
+        boolean classpathLocked = isClasspathLocked(path);
+        NavigableMap<Integer, DeclaredProject> declared = lockedFrom.contains(path) || classpathLocked ? states.get(path) : null;
+        DeclaredProject is = declared == null || before == after && !declared.containsKey(position()) ? null : DeclaredProject.of(after);
+        if (is == null) {
+            return after;
+        }
+        DeclaredProject expected = declared.floorEntry(position()).getValue();
+        if ((!lockedFrom.contains(path) || expected.declaresTheSame(is)) &&
+                (!classpathLocked || expected.getClasspath().declaresTheSame(is.getClasspath()))) {
             return after;
         }
         return warnOnce(after, "The lockfile was not updated for every change to the dependencies. Run Gradle with --write-locks.");
@@ -309,59 +352,78 @@ public class DependencyPlan {
     }
 
     /**
-     * @return The text of a project's lockfile as the recipes up to a position leave it.
+     * @param script The build or settings script that the lockfile is for.
+     * @return The text of a lockfile as the recipes up to a position leave it.
      * @throws RuntimeException If it can't be updated for what one of them changes.
      */
-    private String lockfileAfter(Path buildFile, int position, ExecutionContext ctx) {
-        Path lockfile = lockfileBeside(buildFile);
+    private String lockfileAfter(Path lockfile, Path script, int position, ExecutionContext ctx) {
         NavigableMap<Integer, String> texts = lockfileTexts.computeIfAbsent(lockfile, k -> new TreeMap<>());
         if (texts.isEmpty()) {
             texts.put(AS_SCANNED, read(lockfile).printAll());
         }
         // Working out a later edit can need the lockfile after an earlier one
-        Map<String, DeclaredProject> scanned = projectsAt(buildFile, AS_SCANNED, ctx);
-        lockedFrom.addAll(withDependencies(buildFile));
+        Map<String, DeclaredProject> scanned = lockedAt(lockfile, script, AS_SCANNED, ctx);
+        if (!isOfClasspath(lockfile)) {
+            lockedFrom.addAll(withDependencies(script));
+        }
         for (Integer next : editors.headMap(position, true).keySet()) {
             if (!texts.containsKey(next)) {
-                texts.put(next, updateLockfile(buildFile, next, texts.lowerEntry(next).getValue(), scanned, ctx));
+                texts.put(next, updateLockfile(lockfile, script, next, texts.lowerEntry(next).getValue(), scanned, ctx));
             }
         }
         return texts.floorEntry(position).getValue();
     }
 
-    private String updateLockfile(Path buildFile, int position, String lockfile, Map<String, DeclaredProject> scanned, ExecutionContext ctx) {
-        if (lockingFailures.containsKey(Arrays.<Object>asList(position, outermostBuild(buildFile)))) {
+    /**
+     * What a lockfile locks: the classpath of a script, or a project, first, and the projects it depends on.
+     */
+    private Map<String, DeclaredProject> lockedAt(Path lockfile, Path script, int position, ExecutionContext ctx) {
+        if (!isOfClasspath(lockfile)) {
+            return projectsAt(script, position, ctx);
+        }
+        DeclaredProject classpath = declaredAfterEachRecipe(script, ctx).floorEntry(position).getValue().getClasspath();
+        return singletonMap(classpath.getPath(), classpath);
+    }
+
+    private String updateLockfile(Path path, Path script, int position, String lockfile, Map<String, DeclaredProject> scanned, ExecutionContext ctx) {
+        if (lockingFailures.containsKey(Arrays.<Object>asList(position, outermostBuild(script)))) {
             return lockfile;
         }
-        Dependencies dependencies = dependenciesOf(buildFile);
-        for (Path file : withDependencies(buildFile)) {
-            String obstacle = obstacles.getOrDefault(file, emptyMap()).get(position);
+        boolean ofClasspath = isOfClasspath(path);
+        for (Path file : ofClasspath ? singletonList(script) : withDependencies(script)) {
+            String obstacle = (ofClasspath ? classpathObstacles : obstacles).getOrDefault(file, emptyMap()).get(position);
             if (obstacle != null) {
                 throw new IllegalStateException(obstacle);
             }
         }
-        if (!states.get(buildFile).containsKey(position) && !dependencyChanges(buildFile, position, ctx)) {
+        if (!states.get(script).containsKey(position) && (ofClasspath || !dependencyChanges(script, position, ctx))) {
             return lockfile;
         }
-        Map<String, DeclaredProject> after = projectsAt(buildFile, position, ctx);
-        Set<String> changed = changedModules(projectsAt(buildFile, position - 1, ctx), after);
-        Set<String> added = addedConfigurations(projectsAt(buildFile, position - 1, ctx), after, lockfile);
-        if (changed.isEmpty() && added.isEmpty()) {
+        Map<String, DeclaredProject> before = lockedAt(path, script, position - 1, ctx);
+        Map<String, DeclaredProject> after = lockedAt(path, script, position, ctx);
+        if (ofClasspath && !after.values().iterator().next().hasDependencies()) {
+            // Gradle doesn't resolve an empty classpath, and leaves its lockfile as it was
             return lockfile;
-        } else if (!dependencies.getMissing().isEmpty()) {
-            throw new IllegalStateException("The build file of " + String.join(", ", dependencies.getMissing()) + " was not parsed");
+        }
+        Set<String> changed = changedModules(before, after);
+        Set<String> added = addedConfigurations(before, after, lockfile);
+        Set<String> missing = ofClasspath ? emptySet() : dependenciesOf(script).getMissing();
+        if (changed.isEmpty() && added.isEmpty() &&
+                before.values().iterator().next().getAttributes().equals(after.values().iterator().next().getAttributes())) {
+            return lockfile;
+        } else if (!missing.isEmpty()) {
+            throw new IllegalStateException("The build file of " + String.join(", ", missing) + " was not parsed");
         }
         GradleResolution resolution = GradleResolution.bundled();
         if (resolution == null) {
             throw new IllegalStateException("rewrite-gradle was built without the bundled Gradle resolver, which updates lockfiles");
         }
-        Path path = lockfileBeside(buildFile);
         Set<String> ignored = ignoredModules.get(path);
         if (ignored == null) {
-            ignored = ignoredModules(resolution, scanned, lockfileTexts.get(path).firstEntry().getValue(), ctx);
+            ignored = ignoredModules(resolution, ofClasspath, scanned, lockfileTexts.get(path).firstEntry().getValue(), ctx);
             ignoredModules.put(path, ignored);
         }
-        return updateLocks(resolution, after, lockfile, added, changed.isEmpty() ? NOTHING : changed, ignored, ctx);
+        return updateLocks(resolution, ofClasspath, after, lockfile, added, changed.isEmpty() ? NOTHING : changed, ignored, ctx);
     }
 
     /**
@@ -478,23 +540,38 @@ public class DependencyPlan {
         if (!isLocked(buildFile)) {
             return new RestOfBuild(dependencies, () -> null);
         }
+        return new RestOfBuild(dependencies, lockfileBefore(lockfileBeside(buildFile), buildFile, ctx));
+    }
+
+    /**
+     * @return The lockfile that the classpath of the script being edited resolves with, or null if it has none.
+     */
+    public @Nullable RestOfBuild restOfBuildscript(ExecutionContext ctx) {
+        Path script = editing;
+        if (script == null || !projects.containsKey(script) && !settingsScripts.contains(script)) {
+            return null;
+        }
+        return isClasspathLocked(script) ? new RestOfBuild(emptyMap(), lockfileBefore(classpathLockfileBeside(script), script, ctx)) : null;
+    }
+
+    private Supplier<@Nullable Lockfile> lockfileBefore(Path path, Path script, ExecutionContext ctx) {
+        int position = position();
         Supplier<@Nullable Lockfile> lockfile = () -> {
             try {
-                return new Lockfile(lockfileAfter(buildFile, position - 1, ctx), projectsAt(buildFile, position - 1, ctx),
-                        ignoredModules.getOrDefault(lockfileBeside(buildFile), emptySet()));
+                return new Lockfile(lockfileAfter(path, script, position - 1, ctx), lockedAt(path, script, position - 1, ctx),
+                        ignoredModules.getOrDefault(path, emptySet()));
             } catch (RuntimeException | LinkageError e) {
                 // The earlier recipe is going to be left out because of this
                 return null;
             }
         };
         if (workingOut) {
-            return new RestOfBuild(dependencies, lockfile);
+            return lockfile;
         }
         // All of it was worked out before, and what reads this later must not keep the plan
         Lockfile known = lockfile.get();
-        return new RestOfBuild(dependencies, () -> known);
+        return () -> known;
     }
-
     /**
      * @return A lockfile, or a file of a build that can't be updated, as the recipe leaves it. Null if it can edit the file.
      */
@@ -566,9 +643,9 @@ public class DependencyPlan {
      *
      * @return The modules that the build doesn't lock.
      */
-    private static Set<String> ignoredModules(GradleResolution resolution, Map<String, DeclaredProject> scanned, String lockfile,
+    private static Set<String> ignoredModules(GradleResolution resolution, boolean ofClasspath, Map<String, DeclaredProject> scanned, String lockfile,
                                               ExecutionContext ctx) {
-        String reproduced = updateLocks(resolution, scanned, lockfile, emptySet(), NOTHING, emptySet(), ctx);
+        String reproduced = updateLocks(resolution, ofClasspath, scanned, lockfile, emptySet(), NOTHING, emptySet(), ctx);
         Set<String> ignored = lockedModules(reproduced);
         ignored.removeAll(lockedModules(lockfile));
         Set<String> different = locks(reproduced, ignored);
@@ -595,8 +672,11 @@ public class DependencyPlan {
         return locks;
     }
 
-    private static String updateLocks(GradleResolution resolution, Map<String, DeclaredProject> projects, String lockfile,
+    private static String updateLocks(GradleResolution resolution, boolean ofClasspath, Map<String, DeclaredProject> projects, String lockfile,
                                       Set<String> added, Set<String> update, Set<String> ignored, ExecutionContext ctx) {
+        if (ofClasspath) {
+            return resolution.updateBuildscriptLocks(projects.values().iterator().next().toBuildscript(), lockfile, added, update, ignored, ctx);
+        }
         Map<String, GradleProject> build = new LinkedHashMap<>();
         projects.forEach((path, project) -> build.put(path, project.toGradleProject()));
         return resolution.updateLocks(build.values().iterator().next(), build, lockfile, added, update, ignored, ctx);
@@ -691,10 +771,12 @@ public class DependencyPlan {
             return declared;
         }
         SourceFile file = read(buildFile);
-        GradleProject project = file.getMarkers().findFirst(GradleProject.class)
-                .orElseThrow(() -> new IllegalStateException(buildFile + " has no Gradle model"));
+        DeclaredProject scanned = DeclaredProject.of(file);
+        if (scanned == null) {
+            throw new IllegalStateException(buildFile + " has no Gradle model");
+        }
         declared = new TreeMap<>();
-        declared.put(AS_SCANNED, DeclaredProject.of(project));
+        declared.put(AS_SCANNED, scanned);
         states.put(buildFile, declared);
         Path outermostBuild = outermostBuild(buildFile);
 
@@ -702,6 +784,7 @@ public class DependencyPlan {
         boolean wasWorkingOut = workingOut;
         Path wasEditing = editing;
         String wasUnknown = unknown;
+        String wasUnknownClasspath = unknownClasspath;
         workingOut = true;
         editing = null;
         try {
@@ -711,22 +794,25 @@ public class DependencyPlan {
                 }
                 SourceFile after = file;
                 unknown = null;
+                unknownClasspath = null;
                 try {
                     after = next.getValue().edit(file, next.getKey(), cycle.get(), ctx);
                 } catch (RuntimeException | LinkageError e) {
                     unknown(e);
+                    unknownClasspath(e);
                 }
                 if (unknown != null) {
                     obstacles.computeIfAbsent(buildFile, k -> new HashMap<>()).put(next.getKey(), unknown);
-                    continue;
                 }
+                if (unknownClasspath != null) {
+                    classpathObstacles.computeIfAbsent(buildFile, k -> new HashMap<>()).put(next.getKey(), unknownClasspath);
+                }
+                boolean sameModel = model(file) == model(after);
                 file = after;
-                GradleProject edited = file.getMarkers().findFirst(GradleProject.class).orElse(project);
-                if (edited != project) {
-                    project = edited;
-                    DeclaredProject is = DeclaredProject.of(project);
+                if (!sameModel) {
+                    DeclaredProject is = DeclaredProject.of(file);
                     DeclaredProject was = declared.lastEntry().getValue();
-                    if (!is.declaresTheSame(was)) {
+                    if (is != null && (!is.declaresTheSame(was) || !is.getClasspath().declaresTheSame(was.getClasspath()))) {
                         declared.put(next.getKey(), is);
                         if (!is.offersTheSame(was)) {
                             changesForOthers.computeIfAbsent(buildFile, k -> new HashSet<>()).add(next.getKey());
@@ -738,8 +824,14 @@ public class DependencyPlan {
             workingOut = wasWorkingOut;
             editing = wasEditing;
             unknown = wasUnknown;
+            unknownClasspath = wasUnknownClasspath;
         }
         return declared;
+    }
+
+    private static @Nullable Marker model(SourceFile script) {
+        Marker project = script.getMarkers().findFirst(GradleProject.class).orElse(null);
+        return project == null ? script.getMarkers().findFirst(GradleSettings.class).orElse(null) : project;
     }
 
     /**
@@ -750,11 +842,21 @@ public class DependencyPlan {
     }
 
     /**
-     * Say that the recipe running now can't tell what its edit does to the dependencies, so that no lockfile can follow it.
+     * Say that the recipe running now can't tell what its edit does to the dependencies of a project, so that no lockfile
+     * can follow it.
      */
     public void unknown(Throwable why) {
         if (workingOut) {
             unknown = why.getMessage() == null ? why.toString() : why.getMessage();
+        }
+    }
+
+    /**
+     * Say the same of the classpath of a build or settings script.
+     */
+    public void unknownClasspath(Throwable why) {
+        if (workingOut) {
+            unknownClasspath = why.getMessage() == null ? why.toString() : why.getMessage();
         }
     }
 
@@ -1278,6 +1380,16 @@ public class DependencyPlan {
             Map<String, DeclaredProject> after = new LinkedHashMap<>(dependencies);
             after.put(project.getPath(), DeclaredProject.of(project));
             return resolution.resolve(project, build, before.getText(), changedModules(before.getProjects(), after), before.getIgnored(), ctx);
+        }
+
+        public Map<String, GradleDependencyConfiguration> resolve(GradleBuildscript buildscript, GradleResolution resolution, ExecutionContext ctx) {
+            Lockfile before = lockfile.get();
+            if (before == null) {
+                return resolution.resolveBuildscript(buildscript, ctx);
+            }
+            DeclaredProject after = DeclaredProject.of(buildscript);
+            Set<String> changed = changedModules(before.getProjects(), singletonMap(after.getPath(), after));
+            return resolution.resolveBuildscript(buildscript, before.getText(), changed.isEmpty() ? NOTHING : changed, before.getIgnored(), ctx);
         }
     }
 

@@ -45,6 +45,14 @@ public interface PluginDeclarations {
     List<GradleDependencyConfiguration> declaredBy(String version, PluginJar jar) throws MavenDownloadingException;
 
     /**
+     * @return Whether the plugin adds dependencies to configurations that the project also has without it, such as those of
+     * the Java plugin. A lockfile from before the plugin was added or removed then doesn't fit the project.
+     */
+    default boolean addsToOtherConfigurations() {
+        return false;
+    }
+
+    /**
      * @return Whether the configurations of the new version resolve on their own. What they resolve to can't be worked out if
      * the plugin resolves one like another, as with Gradle's {@code shouldResolveConsistentlyWith}.
      */

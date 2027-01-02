@@ -17,6 +17,7 @@ package org.openrewrite.gradle.internal;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.SourceFile;
 import org.openrewrite.gradle.attributes.ProjectAttribute;
 import org.openrewrite.gradle.marker.*;
 import org.openrewrite.internal.ListUtils;
@@ -27,11 +28,15 @@ import org.openrewrite.maven.tree.MavenRepository;
 
 import java.util.*;
 
+import static java.util.Collections.emptyList;
+
 /**
  * What a project declares, without what that resolved to, in values small enough to keep for every project of a build.
  */
 @Value
 class DeclaredProject {
+    private static final String CLASSPATH = "buildscript";
+
     String path;
 
     @Nullable
@@ -57,6 +62,32 @@ class DeclaredProject {
                 project.getMavenRepositories(), configurations(project.getConfigurations()),
                 buildscript.getMavenRepositories(), configurations(buildscript.getConfigurations()),
                 spring == null ? null : new SpringManagement(spring.getImportedBoms(), spring.getImportedProperties(), spring.getManagedVersions()));
+    }
+
+    /**
+     * @return What a build or settings script declares, or null for a file without a Gradle model.
+     */
+    static @Nullable DeclaredProject of(SourceFile script) {
+        GradleProject project = script.getMarkers().findFirst(GradleProject.class).orElse(null);
+        if (project != null) {
+            return of(project);
+        }
+        GradleSettings settings = script.getMarkers().findFirst(GradleSettings.class).orElse(null);
+        return settings == null ? null : new DeclaredProject("settings", null, "settings", null, emptyList(), emptyList(),
+                settings.getBuildscript().getMavenRepositories(), configurations(settings.getBuildscript().getConfigurations()), null);
+    }
+
+    static DeclaredProject of(GradleBuildscript buildscript) {
+        return new DeclaredProject(CLASSPATH, null, CLASSPATH, null, buildscript.getMavenRepositories(),
+                configurations(buildscript.getConfigurations()), emptyList(), emptyList(), null);
+    }
+
+    /**
+     * @return The script's own classpath, as if it were a project of its own.
+     */
+    DeclaredProject getClasspath() {
+        return new DeclaredProject(CLASSPATH, null, CLASSPATH, null, buildscriptRepositories, buildscriptConfigurations,
+                emptyList(), emptyList(), null);
     }
 
     static Set<String> projectDependencies(GradleProject project) {
@@ -99,7 +130,24 @@ class DeclaredProject {
 
     boolean declaresTheSame(DeclaredProject other) {
         return getDeclaredModules().equals(other.getDeclaredModules()) && getManagedVersions().equals(other.getManagedVersions()) &&
-                getResolvableConfigurations().equals(other.getResolvableConfigurations());
+                getResolvableConfigurations().equals(other.getResolvableConfigurations()) && getAttributes().equals(other.getAttributes());
+    }
+
+    boolean hasDependencies() {
+        return configurations.stream().anyMatch(c -> !c.getRequested().isEmpty());
+    }
+
+    /**
+     * What each configuration asks for of the modules it resolves to, such as the version of Gradle that a plugin is for.
+     */
+    Map<String, Map<String, String>> getAttributes() {
+        Map<String, Map<String, String>> attributes = new HashMap<>();
+        for (DeclaredConfiguration c : configurations) {
+            if (c.isCanBeResolved()) {
+                attributes.put(c.getName(), c.getAttributes());
+            }
+        }
+        return attributes;
     }
 
     Set<String> getResolvableConfigurations() {
@@ -147,15 +195,19 @@ class DeclaredProject {
                 .version(version)
                 .mavenRepositories(repositories)
                 .nameToConfiguration(nameToConfiguration(configurations))
-                .buildscript(GradleBuildscript.builder()
-                        .mavenRepositories(buildscriptRepositories)
-                        .nameToConfiguration(nameToConfiguration(buildscriptConfigurations))
-                        .build())
+                .buildscript(getClasspath().toBuildscript())
                 .springDependencyManagementPlugin(springManagement == null ? null : SpringDependencyManagementPlugin.builder()
                         .importedBoms(springManagement.getImportedBoms())
                         .importedProperties(springManagement.getImportedProperties())
                         .managedVersions(springManagement.getManagedVersions())
                         .build())
+                .build();
+    }
+
+    GradleBuildscript toBuildscript() {
+        return GradleBuildscript.builder()
+                .mavenRepositories(repositories)
+                .nameToConfiguration(nameToConfiguration(configurations))
                 .build();
     }
 

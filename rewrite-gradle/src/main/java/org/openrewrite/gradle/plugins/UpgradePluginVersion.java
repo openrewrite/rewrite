@@ -31,6 +31,7 @@ import org.openrewrite.gradle.internal.RecordedVersions;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.internal.VersionRead;
+import org.openrewrite.gradle.marker.GradleBuildscript;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.trait.GradlePlugin;
@@ -547,23 +548,30 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
 
     /**
      * A plugin's version can be written in {@code gradle.properties}, a catalog or the settings script. The marker of
-     * a build file requesting it follows an upgrade there even when its own text stays the same.
+     * a script requesting it follows an upgrade there even when its own text stays the same.
      */
     private Tree followVersionsWrittenElsewhere(SourceFile before, Tree after, DependencyVersionState acc, ExecutionContext ctx) {
+        GradleSettings settings = before.getMarkers().findFirst(GradleSettings.class).orElse(null);
+        if (settings != null) {
+            Map<String, @Nullable String> moved = new HashMap<>();
+            PluginClasspath.requestedVersions(settings.getBuildscript()).forEach((pluginId, version) ->
+                    moved.put(pluginId, movedElsewhere(pluginId, version, acc, ctx)));
+            return PluginClasspath.update(after, classpath -> PluginClasspath.upgrade(classpath, moved, ctx));
+        }
         GradleProject was = before.getMarkers().findFirst(GradleProject.class).orElse(null);
         GradleProject is = after.getMarkers().findFirst(GradleProject.class).orElse(null);
         if (was == null || is == null) {
             return after;
         }
         Map<String, @Nullable String> moved = new HashMap<>();
-        Map<String, String> requested = PluginClasspath.requestedVersions(was);
+        Map<String, String> requested = PluginClasspath.requestedVersions(was.getBuildscript());
         requested.forEach((pluginId, version) -> {
             String newVersion = movedElsewhere(pluginId, version, acc, ctx);
             if (newVersion != null && !newVersion.equals(version)) {
                 moved.put(pluginId, newVersion);
             }
         });
-        GradleProject updated = PluginClasspath.upgrade(is, moved, ctx);
+        GradleProject updated = upgradeClasspath(is, moved, ctx);
         String boot = moved.get("org.springframework.boot");
         if (boot != null) {
             updated = SpringManagedVersions.updateBootVersion(updated, requested.get("org.springframework.boot"), boot, ctx);
@@ -575,6 +583,11 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             }
         }
         return updated == is ? after : after.withMarkers(after.getMarkers().setByType(updated));
+    }
+
+    private static GradleProject upgradeClasspath(GradleProject project, Map<String, @Nullable String> versions, ExecutionContext ctx) {
+        GradleBuildscript upgraded = PluginClasspath.upgrade(project.getBuildscript(), versions, ctx);
+        return upgraded == project.getBuildscript() ? project : project.withBuildscript(upgraded);
     }
 
     /**
@@ -719,7 +732,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                     GradleProject gradleProject = visited.getMarkers().findFirst(GradleProject.class).orElse(null);
                     if (gradleProject != null) {
                         // The build script's classpath requests the plugins whose versions this file now names
-                        GradleProject updated = PluginClasspath.upgrade(gradleProject, selectedFor(gradleProject, ctx), ctx);
+                        GradleProject updated = upgradeClasspath(gradleProject, selectedFor(gradleProject, ctx), ctx);
                         // A new Spring Boot plugin imports a new BOM, which changes what the dependency management plugin manages
                         updated = SpringManagedVersions.update(updated, tree, visited, ctx);
                         if (updated != gradleProject) {
@@ -744,7 +757,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
 
             private Map<String, @Nullable String> selectedFor(GradleProject project, ExecutionContext ctx) {
                 Map<String, @Nullable String> selected = new LinkedHashMap<>();
-                PluginClasspath.requestedVersions(project).forEach((id, version) ->
+                PluginClasspath.requestedVersions(project.getBuildscript()).forEach((id, version) ->
                         selected.put(id, selectVersion(id, version, acc, ctx)));
                 return selected;
             }

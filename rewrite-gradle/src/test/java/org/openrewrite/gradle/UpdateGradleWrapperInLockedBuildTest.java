@@ -22,6 +22,9 @@ import org.openrewrite.test.SourceSpecs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.Assertions.settingsGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.SourceSpecs.text;
@@ -216,5 +219,177 @@ class UpdateGradleWrapperInLockedBuildTest implements RewriteTest {
                 spec.after(actual -> assertThat(actual).contains("gradle-" + after + "-bin.zip").actual());
             }
         });
+    }
+
+    @Test
+    void classpathsOfKotlinScripts() {
+        rewriteRun(
+          wrapper("9.9.4"),
+          settingsGradleKts(
+            """
+            buildscript {
+                dependencyLocking {
+                    lockAllConfigurations()
+                }
+            }
+            plugins {
+                id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
+            }
+            """
+          ),
+          text(
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.google.code.gson:gson:2.10.1=classpath
+            org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:0.8.0=classpath
+            org.gradle.toolchains:foojay-resolver:0.8.0=classpath
+            empty=
+            """,
+            spec -> spec.path("settings-gradle.lockfile").noTrim()
+          ),
+          buildGradleKts(
+            """
+            buildscript {
+                dependencyLocking {
+                    lockAllConfigurations()
+                }
+            }
+            plugins {
+                `kotlin-dsl`
+                id("com.github.spotbugs") version "6.2.1"
+            }
+            """
+          ),
+          text(
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.github.spotbugs.snom:spotbugs-gradle-plugin:6.2.1=classpath
+            com.github.spotbugs:com.github.spotbugs.gradle.plugin:6.2.1=classpath
+            com.google.code.gson:gson:2.8.9=classpath
+            org.gradle.kotlin.kotlin-dsl:org.gradle.kotlin.kotlin-dsl.gradle.plugin:5.2.0=classpath
+            org.gradle.kotlin:gradle-kotlin-dsl-plugins:5.2.0=classpath
+            org.jetbrains.intellij.deps:trove4j:1.0.20200330=classpath
+            org.jetbrains.kotlin:kotlin-assignment:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-build-statistics:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-build-tools-api:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-compiler-embeddable:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-compiler-runner:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-daemon-client:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-daemon-embeddable:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-annotations:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-api:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-idea-proto:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-idea:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-model:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugins-bom:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-klib-commonizer-api:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-native-utils:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-sam-with-receiver:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-stdlib:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-tooling-core:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-util-io:2.0.21=classpath
+            org.jetbrains.kotlin:kotlin-util-klib:2.0.21=classpath
+            org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4=classpath
+            org.jetbrains:annotations:13.0=classpath
+            empty=
+            """,
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.github.spotbugs.snom:spotbugs-gradle-plugin:6.2.1=classpath
+            com.github.spotbugs:com.github.spotbugs.gradle.plugin:6.2.1=classpath
+            com.google.code.gson:gson:2.11.0=classpath
+            com.google.errorprone:error_prone_annotations:2.27.0=classpath
+            org.gradle.kotlin.kotlin-dsl:org.gradle.kotlin.kotlin-dsl.gradle.plugin:6.7.13=classpath
+            org.gradle.kotlin:gradle-kotlin-dsl-plugins:6.7.13=classpath
+            org.jetbrains.kotlin:fus-statistics-gradle-plugin:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-assignment:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-build-statistics:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-build-tools-api:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-compiler-runner:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-daemon-client:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-annotations:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-api:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-idea-proto:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin-idea:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-gradle-plugins-bom:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-klib-commonizer-api:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-native-utils:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-sam-with-receiver:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-stdlib:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-tooling-core:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-util-io:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-util-klib-metadata:2.4.21=classpath
+            org.jetbrains.kotlin:kotlin-util-klib:2.4.21=classpath
+            org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0=classpath
+            org.jetbrains:annotations:13.0=classpath
+            empty=
+            """,
+            spec -> spec.path("buildscript-gradle.lockfile").noTrim()
+          )
+        );
+    }
+
+    @Test
+    void classpathsOfGroovyScripts() {
+        rewriteRun(
+          wrapper("9.9.4"),
+          settingsGradle(
+            """
+            buildscript {
+                dependencyLocking {
+                    lockAllConfigurations()
+                }
+            }
+            plugins {
+                id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+            }
+            """
+          ),
+          text(
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.google.code.gson:gson:2.10.1=classpath
+            org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:0.8.0=classpath
+            org.gradle.toolchains:foojay-resolver:0.8.0=classpath
+            empty=
+            """,
+            spec -> spec.path("settings-gradle.lockfile").noTrim()
+          ),
+          buildGradle(
+            """
+            buildscript {
+                dependencyLocking {
+                    lockAllConfigurations()
+                }
+            }
+            plugins {
+                id 'com.github.spotbugs' version '6.2.1'
+            }
+            """
+          ),
+          text(
+            """
+            # This is a Gradle generated file for dependency locking.
+            # Manual edits can break the build and are not advised.
+            # This file is expected to be part of source control.
+            com.github.spotbugs.snom:spotbugs-gradle-plugin:6.2.1=classpath
+            com.github.spotbugs:com.github.spotbugs.gradle.plugin:6.2.1=classpath
+            org.jetbrains.kotlin:kotlin-stdlib:2.0.21=classpath
+            org.jetbrains:annotations:13.0=classpath
+            empty=
+            """,
+            spec -> spec.path("buildscript-gradle.lockfile").noTrim()
+          )
+        );
     }
 }

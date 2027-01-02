@@ -23,8 +23,10 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.Tree;
 import org.openrewrite.gradle.GradleParser;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.gradle.search.FindPlugins;
@@ -458,10 +460,16 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
      * Has the build script's classpath request a plugin added with a version, as Gradle does.
      */
     private <T extends JavaSourceFile> T requestOnClasspath(T cu, @Nullable String version, ExecutionContext ctx) {
-        Optional<GradleProject> maybeGp = cu.getMarkers().findFirst(GradleProject.class);
-        if (version == null || !maybeGp.isPresent()) {
+        if (version == null || !Boolean.FALSE.equals(apply)) {
+            AppliedPlugins.add(cu, pluginId, ctx);
+        }
+        if (version == null) {
+            // Gradle's own plugins aren't on the classpath
+            if (pluginId.contains(".") && !pluginId.startsWith("org.gradle.")) {
+                Lockfiles.unknownClasspath(new IllegalStateException("It is not known where the version of " + pluginId + " comes from"), ctx);
+            }
             return cu;
         }
-        return cu.withMarkers(cu.getMarkers().setByType(PluginClasspath.request(maybeGp.get(), pluginId, version, ctx)));
+        return PluginClasspath.update(cu, classpath -> PluginClasspath.request(classpath, pluginId, version, ctx));
     }
 }

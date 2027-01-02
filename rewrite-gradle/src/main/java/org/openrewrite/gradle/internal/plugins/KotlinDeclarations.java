@@ -37,6 +37,11 @@ class KotlinDeclarations implements PluginDeclarations {
     }
 
     @Override
+    public boolean addsToOtherConfigurations() {
+        return true;
+    }
+
+    @Override
     public @Nullable List<GradleDependencyConfiguration> declaredBy(String version, PluginJar jar) {
         if (!VersionRange.isKnown(version, "1.9.20", "2.5.0")) {
             return null;

@@ -79,6 +79,24 @@ public interface GradleResolution {
     Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx);
 
     /**
+     * Resolves the classpath of a build or settings script with its lockfile, updated for some modules as Gradle's
+     * {@code --update-locks} does.
+     *
+     * @param ignored The modules that the script doesn't lock, as {@code group:artifact}.
+     */
+    Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, String lockfile, Collection<String> update,
+                                                                  Collection<String> ignored, ExecutionContext ctx);
+
+    /**
+     * Updates the lockfile of a build or settings script's classpath as Gradle's {@code --update-locks} does.
+     *
+     * @throws IllegalStateException If a locked configuration doesn't resolve.
+     * @see #updateLocks
+     */
+    String updateBuildscriptLocks(GradleBuildscript buildscript, String lockfile, Collection<String> added, Collection<String> update,
+                                  Collection<String> ignored, ExecutionContext ctx);
+
+    /**
      * Resolves what a project that depends on a library gets on its runtime classpath, and downloads it.
      *
      * @see LibraryClasspath#resolve(GroupArtifactVersion, List, Path, ExecutionContext)

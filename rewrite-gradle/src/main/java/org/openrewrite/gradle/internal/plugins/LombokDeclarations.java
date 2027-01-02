@@ -38,6 +38,11 @@ class LombokDeclarations implements PluginDeclarations {
     }
 
     @Override
+    public boolean addsToOtherConfigurations() {
+        return true;
+    }
+
+    @Override
     public @Nullable List<GradleDependencyConfiguration> declaredBy(String version, PluginJar jar) throws MavenDownloadingException {
         String lombok = jar.onlyVersionIn("io.freefair.gradle.plugins.lombok.LombokExtension");
         return lombok == null ? null : singletonList(Declared.resolvable("lombok", "org.projectlombok:lombok:" + lombok));

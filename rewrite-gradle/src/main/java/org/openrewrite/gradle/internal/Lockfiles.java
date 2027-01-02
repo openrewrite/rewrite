@@ -92,13 +92,31 @@ public final class Lockfiles {
     }
 
     /**
-     * Say that the recipe can't tell what its edit does to the dependencies, so that no lockfile can follow it.
+     * Say that the recipe can't tell what its edit does to the dependencies of a project, so that no lockfile can follow it.
      */
     public static void unknown(Throwable why, ExecutionContext ctx) {
         DependencyPlan plan = plan(ctx);
         if (plan != null) {
             plan.unknown(why);
         }
+    }
+
+    /**
+     * Say the same of the classpath of a build or settings script.
+     */
+    public static void unknownClasspath(Throwable why, ExecutionContext ctx) {
+        DependencyPlan plan = plan(ctx);
+        if (plan != null) {
+            plan.unknownClasspath(why);
+        }
+    }
+
+    /**
+     * @return Whether the classpath of a build or settings script has a lockfile.
+     */
+    public static boolean isClasspathLocked(SourceFile script, ExecutionContext ctx) {
+        DependencyPlan plan = plan(ctx);
+        return plan != null && plan.isClasspathLocked(script.getSourcePath());
     }
 
     /**

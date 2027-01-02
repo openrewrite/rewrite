@@ -59,8 +59,12 @@ final class ProjectResolution {
     }
 
     static ProjectResolution ofBuildscript(GradleBuildscript buildscript, ExecutionContext ctx) {
-        return new ProjectResolution("a build script", resolution -> resolution.resolveBuildscript(
-                buildscript.withNameToConfiguration(requestedSide(buildscript.getNameToConfiguration())), ctx));
+        DependencyPlan plan = DependencyPlan.current(ctx);
+        DependencyPlan.RestOfBuild restOfBuild = plan == null ? null : plan.restOfBuildscript(ctx);
+        return new ProjectResolution("a build script", resolution -> {
+            GradleBuildscript requested = buildscript.withNameToConfiguration(requestedSide(buildscript.getNameToConfiguration()));
+            return restOfBuild == null ? resolution.resolveBuildscript(requested, ctx) : restOfBuild.resolve(requested, resolution, ctx);
+        });
     }
 
     synchronized GradleDependencyConfiguration configuration(String name) {

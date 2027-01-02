@@ -26,7 +26,7 @@ import java.util.List;
  * Which tools the plugins that are part of Gradle run in each version of Gradle. From Gradle's own source code.
  */
 final class GradleDeclarations {
-    private static final String LAST = "9.9.4";
+    static final String LAST = "9.9.4";
 
     // The version of Gradle that each version of a tool came with
     private static final String[][] CHECKSTYLE = {{"6.0", "8.24"}, {"6.1", "8.27"}, {"6.7", "8.35"}, {"6.8", "8.37"},
@@ -87,7 +87,7 @@ final class GradleDeclarations {
         return declared;
     }
 
-    private static String tool(String[][] versions, String gradle) {
+    static String tool(String[][] versions, String gradle) {
         String tool = versions[0][1];
         for (String[] version : versions) {
             if (VersionRange.isAtLeast(gradle, version[0])) {
