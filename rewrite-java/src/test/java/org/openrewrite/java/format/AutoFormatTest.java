@@ -93,6 +93,32 @@ class AutoFormatTest implements RewriteTest {
         );
     }
 
+    @Test
+    void formatAnnotationsOnBrackets() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  Object o = new int @SuppressWarnings( value="x" ) [2];
+                  int a @SuppressWarnings( value="x" ) [];
+                  Object n = new int
+                  @Deprecated
+                  [2];
+              }
+              """,
+            """
+              class Test {
+                  Object o = new int @SuppressWarnings(value = "x") [2];
+                  int a @SuppressWarnings(value = "x") [];
+                  Object n = new int
+                          @Deprecated
+                          [2];
+              }
+              """
+          )
+        );
+    }
+
     private static Consumer<RecipeSpec> autoFormat(UnaryOperator<WrappingAndBracesStyle> wrapping) {
         return spec -> spec.recipe(new AutoFormat(null))
           .parser(JavaParser.fromJavaVersion()
