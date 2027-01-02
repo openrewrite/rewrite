@@ -50,6 +50,7 @@ import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static java.util.Collections.*;
@@ -145,6 +146,15 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     @Incubating(since = "8.94.0")
     public @Nullable Recipe getCurrentRecipe() {
         return allRecipeStack.getCurrentRecipe();
+    }
+
+    /**
+     * Do some of a recipe's work before its turn, such as working out an edit. Meanwhile {@link #getCurrentRecipe()} and
+     * {@link #getRecipePosition()} answer for that recipe.
+     */
+    @Incubating(since = "8.151.0")
+    public <T> T attributedTo(Recipe recipe, int position, Supplier<T> work) {
+        return allRecipeStack.attributedTo(recipe, position, work);
     }
 
     /**

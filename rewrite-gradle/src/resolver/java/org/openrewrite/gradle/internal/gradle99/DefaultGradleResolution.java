@@ -37,6 +37,7 @@ import org.gradle.api.attributes.Usage;
 import org.gradle.api.attributes.java.TargetJvmEnvironment;
 import org.gradle.api.attributes.plugin.GradlePluginApiVersion;
 import org.gradle.api.initialization.dsl.ScriptHandler;
+import org.gradle.api.internal.artifacts.dsl.dependencies.DependencyLockingProvider;
 import org.gradle.api.internal.project.ProjectInternal;
 import org.gradle.api.internal.project.ProjectStateInternal;
 import org.gradle.api.plugins.JvmEcosystemPlugin;
@@ -65,6 +66,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -136,6 +138,60 @@ public final class DefaultGradleResolution implements GradleResolution {
     @Override
     public Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build,
                                                                           ExecutionContext ctx) {
+        return resolve(project, build, null, Collections.emptyList(), Collections.emptyList(), ctx).configurations;
+    }
+
+    @Override
+    public String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile,
+                              Collection<String> update, Collection<String> ignored, ExecutionContext ctx) {
+        Resolved resolved = resolve(project, build, lockfile, new ArrayList<>(update), ignored, ctx);
+        for (String locked : lockedConfigurations(lockfile)) {
+            GradleDependencyConfiguration c = resolved.configurations.get(locked);
+            if (c != null && c.getExceptionType() != null) {
+                throw new IllegalStateException(locked + " of " + project.getPath() + " did not resolve: " + c.getExceptionMessage());
+            }
+        }
+        return header(lockfile) + withoutHeader(Objects.requireNonNull(resolved.lockfile));
+    }
+
+    private static final class Resolved {
+        final Map<String, GradleDependencyConfiguration> configurations;
+        final @org.jspecify.annotations.Nullable String lockfile;
+
+        Resolved(Map<String, GradleDependencyConfiguration> configurations, @org.jspecify.annotations.Nullable String lockfile) {
+            this.configurations = configurations;
+            this.lockfile = lockfile;
+        }
+    }
+
+    // Gradle versions write different comments
+    private static String header(String lockfile) {
+        return lockfile.substring(0, lockfile.length() - withoutHeader(lockfile).length());
+    }
+
+    private static String withoutHeader(String lockfile) {
+        int start = 0;
+        while (start < lockfile.length() && lockfile.charAt(start) == '#') {
+            int end = lockfile.indexOf('\n', start);
+            start = end < 0 ? lockfile.length() : end + 1;
+        }
+        return lockfile.substring(start);
+    }
+
+    private static Set<String> lockedConfigurations(String lockfile) {
+        Set<String> locked = new LinkedHashSet<>();
+        for (String line : lockfile.split("\\R")) {
+            int eq = line.indexOf('=');
+            if (!line.startsWith("#") && eq > 0) {
+                locked.addAll(Arrays.asList(line.substring(eq + 1).split(",")));
+            }
+        }
+        locked.remove("");
+        return locked;
+    }
+
+    private Resolved resolve(GradleProject project, Map<String, GradleProject> build, @org.jspecify.annotations.Nullable String lockfile,
+                             List<String> update, Collection<String> ignored, ExecutionContext ctx) {
         Map<String, GradleProject> markers = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
         markers.putAll(build);
         markers.put(project.getPath(), project);
@@ -153,7 +209,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         for (GradleProject marker : markers.values()) {
             repositories.addAll(marker.getMavenRepositories());
         }
-        return inBuild(ctx, repositories, root == null ? "root" : root.getName(), (resolution, buildDir) -> {
+        return inBuild(ctx, repositories, root == null ? "root" : root.getName(), update, (resolution, buildDir) -> {
             Map<String, Project> projects = new HashMap<>();
             projects.put(":", resolution.getRootProject());
             for (GradleProject marker : markers.values()) {
@@ -165,11 +221,37 @@ public final class DefaultGradleResolution implements GradleResolution {
             }
             markConfigured(projects.values());
             Project resolving = projects.get(project.getPath());
+            Path lock = resolving.getProjectDir().toPath().resolve("gradle.lockfile");
+            if (lockfile != null) {
+                try {
+                    Files.createDirectories(lock.getParent());
+                    Files.write(lock, lockfile.getBytes(StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                // What a locked configuration resolved to without locking it is what the build says to ignore
+                resolving.getDependencyLocking().getIgnoredDependencies().addAll(ignored);
+                for (String locked : lockedConfigurations(lockfile)) {
+                    Configuration c = resolving.getConfigurations().findByName(locked);
+                    if (c != null) {
+                        c.getResolutionStrategy().activateDependencyLocking();
+                    }
+                }
+            }
             if (Boolean.getBoolean("rewrite.gradle.resolution.debug")) {
                 printFailures(resolving.getConfigurations());
             }
-            return withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
+            Map<String, GradleDependencyConfiguration> configurations = withPluginDeclared(withRejections(GradleProjectBuilder.dependencyConfigurations(
                     resolving.getConfigurations()), rejected), project.getNameToConfiguration());
+            if (lockfile == null) {
+                return new Resolved(configurations, null);
+            }
+            ((ProjectInternal) resolving).getServices().get(DependencyLockingProvider.class).buildFinished();
+            try {
+                return new Resolved(configurations, new String(Files.readAllBytes(lock), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         });
     }
 
@@ -242,8 +324,13 @@ public final class DefaultGradleResolution implements GradleResolution {
      * as the run's POM cache.
      */
     private <T> T inBuild(ExecutionContext ctx, List<MavenRepository> repositories, String rootProjectName, BuildAction<T> action) {
+        return inBuild(ctx, repositories, rootProjectName, Collections.emptyList(), action);
+    }
+
+    private <T> T inBuild(ExecutionContext ctx, List<MavenRepository> repositories, String rootProjectName, List<String> updateLocks,
+                          BuildAction<T> action) {
         try {
-            return inBuild(ctx, repositories, rootProjectName, userHome(MavenExecutionContextView.view(ctx).getPomCache()), action);
+            return inBuild(ctx, repositories, rootProjectName, userHome(MavenExecutionContextView.view(ctx).getPomCache()), updateLocks, action);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -251,6 +338,11 @@ public final class DefaultGradleResolution implements GradleResolution {
 
     private <T> T inBuild(ExecutionContext ctx, List<MavenRepository> repositories, String rootProjectName, File gradleUserHome,
                           BuildAction<T> action) {
+        return inBuild(ctx, repositories, rootProjectName, gradleUserHome, Collections.emptyList(), action);
+    }
+
+    private <T> T inBuild(ExecutionContext ctx, List<MavenRepository> repositories, String rootProjectName, File gradleUserHome,
+                          List<String> updateLocks, BuildAction<T> action) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         RewriteResourceConnectorFactory.use(new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
                 mctx, mctx.getSettings()), new CachedMetadata(mctx.getPomCache(), repositories),
@@ -259,7 +351,7 @@ public final class DefaultGradleResolution implements GradleResolution {
         Path buildDir = null;
         try {
             buildDir = Files.createTempDirectory(workDir, "build");
-            try (ResolutionBuild resolution = new ResolutionBuild(rootProjectName, buildDir.toFile(), gradleUserHome)) {
+            try (ResolutionBuild resolution = new ResolutionBuild(rootProjectName, buildDir.toFile(), gradleUserHome, updateLocks)) {
                 return action.apply(resolution, buildDir);
             }
         } catch (IOException e) {
@@ -370,18 +462,22 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
-     * A project of the build whose marker the caller doesn't have. It offers a Java library's variants without
+     * A project of the build whose marker the caller doesn't have. It offers the variants of a Java library, or platform, without
      * dependencies, so that the project still appears in the graph, but without what it brings in. One that didn't
      * resolve before offers none.
      */
     private static GradleProject standIn(String path, Dependency dependency, boolean variants) {
         Map<String, GradleDependencyConfiguration> configurations = new LinkedHashMap<>();
+        String category = dependency.getAttributes().get(Category.CATEGORY_ATTRIBUTE.getName());
+        boolean platform = Category.REGULAR_PLATFORM.equals(category) || Category.ENFORCED_PLATFORM.equals(category);
         for (String usage : variants ? new String[]{Usage.JAVA_API, Usage.JAVA_RUNTIME} : new String[0]) {
             Map<String, String> attributes = new LinkedHashMap<>();
             attributes.put(Usage.USAGE_ATTRIBUTE.getName(), usage);
-            attributes.put(Category.CATEGORY_ATTRIBUTE.getName(), Category.LIBRARY);
-            attributes.put(Bundling.BUNDLING_ATTRIBUTE.getName(), Bundling.EXTERNAL);
-            attributes.put(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE.getName(), LibraryElements.JAR);
+            attributes.put(Category.CATEGORY_ATTRIBUTE.getName(), platform ? category : Category.LIBRARY);
+            if (!platform) {
+                attributes.put(Bundling.BUNDLING_ATTRIBUTE.getName(), Bundling.EXTERNAL);
+                attributes.put(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE.getName(), LibraryElements.JAR);
+            }
             String name = Usage.JAVA_API.equals(usage) ? "apiElements" : "runtimeElements";
             configurations.put(name, GradleDependencyConfiguration.builder()
                     .name(name)
@@ -483,8 +579,7 @@ public final class DefaultGradleResolution implements GradleResolution {
     }
 
     /**
-     * Gives a configuration what its marker declares: attributes, exclusions and dependencies, and, when it resolves,
-     * constraints.
+     * Gives a configuration what its marker declares: attributes, exclusions, dependencies and constraints.
      */
     private static void declare(Project p, DependencyHandler dependencies, Configuration conf, GradleDependencyConfiguration c,
                                 boolean resolvable, Map<String, Project> projects, Map<String, String> rejected) {
@@ -504,23 +599,21 @@ public final class DefaultGradleResolution implements GradleResolution {
                 rejected.putIfAbsent(c.getName(), e.getMessage());
             }
         }
-        if (resolvable) {
-            for (GradleDependencyConstraint k : c.getAllConstraints()) {
-                // Gradle reports a version a constraint lacks as empty
-                conf.getDependencyConstraints().add(dependencies.getConstraints().create(k.getGroupId() + ":" + k.getArtifactId(), dc -> dc.version(v -> {
-                    if (!StringUtils.isNullOrEmpty(k.getStrictVersion())) {
-                        v.strictly(k.getStrictVersion());
-                    } else if (!StringUtils.isNullOrEmpty(k.getRequiredVersion())) {
-                        v.require(k.getRequiredVersion());
-                    }
-                    if (!StringUtils.isNullOrEmpty(k.getPreferredVersion())) {
-                        v.prefer(k.getPreferredVersion());
-                    }
-                    if (!k.getRejectedVersions().isEmpty()) {
-                        v.reject(k.getRejectedVersions().toArray(new String[0]));
-                    }
-                })));
-            }
+        for (GradleDependencyConstraint k : c.getAllConstraints()) {
+            // Gradle reports a version a constraint lacks as empty
+            conf.getDependencyConstraints().add(dependencies.getConstraints().create(k.getGroupId() + ":" + k.getArtifactId(), dc -> dc.version(v -> {
+                if (!StringUtils.isNullOrEmpty(k.getStrictVersion())) {
+                    v.strictly(k.getStrictVersion());
+                } else if (!StringUtils.isNullOrEmpty(k.getRequiredVersion())) {
+                    v.require(k.getRequiredVersion());
+                }
+                if (!StringUtils.isNullOrEmpty(k.getPreferredVersion())) {
+                    v.prefer(k.getPreferredVersion());
+                }
+                if (!k.getRejectedVersions().isEmpty()) {
+                    v.reject(k.getRejectedVersions().toArray(new String[0]));
+                }
+            })));
         }
     }
 
@@ -591,7 +684,13 @@ public final class DefaultGradleResolution implements GradleResolution {
         String projectPath = d.getAttributes().get(PROJECT_DEPENDENCY);
         if (projectPath != null) {
             Project target = projects.get(projectPath);
-            return target == null ? null : dependencies.create(target);
+            if (target == null) {
+                return null;
+            }
+            String platform = d.getAttributes().get(Category.CATEGORY_ATTRIBUTE.getName());
+            return Category.REGULAR_PLATFORM.equals(platform) ? dependencies.platform(target) :
+                    Category.ENFORCED_PLATFORM.equals(platform) ? dependencies.enforcedPlatform(target) :
+                            dependencies.create(target);
         }
         String notation = d.getGroupId() + ":" + d.getArtifactId() + (d.getVersion() == null ? "" : ":" + d.getVersion()) +
                           (d.getClassifier() == null ? "" : (d.getVersion() == null ? "::" : ":") + d.getClassifier());

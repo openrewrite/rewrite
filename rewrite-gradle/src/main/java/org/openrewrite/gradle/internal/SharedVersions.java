@@ -164,6 +164,14 @@ public class SharedVersions {
         return false;
     }
 
+    /**
+     * Call this before the recipe edits files, as working out its edits early says which files the preconditions don't
+     * apply to, and another recipe can change that.
+     */
+    public void startEditing() {
+        notApplicable.clear();
+    }
+
     public boolean isApplicable(Path file) {
         return !notApplicable.contains(file);
     }

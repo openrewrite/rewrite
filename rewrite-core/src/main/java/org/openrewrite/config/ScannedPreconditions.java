@@ -155,6 +155,18 @@ public class ScannedPreconditions {
                 .allMatch(declarative -> isApplicable(declarative.getPreconditions(), declarative, sourceFile));
     }
 
+    /**
+     * Whether the recipe visits a file as it is now, because the preconditions apply to it or {@link #or} adds it. Only
+     * call this for the recipe that {@link RecipeRunCycle#getCurrentRecipe()} returns.
+     */
+    public boolean isVisited(Recipe recipe, SourceFile sourceFile) {
+        if (isApplicable(recipe, sourceFile)) {
+            return true;
+        }
+        TreeVisitor<?, ExecutionContext> alternative = getAlternative(recipe);
+        return alternative != null && alternative.isAcceptable(sourceFile, ctx) && alternative.visit(sourceFile, ctx) != sourceFile;
+    }
+
     private boolean isApplicable(List<Recipe> preconditions, DeclarativeRecipe declarative, SourceFile sourceFile) {
         // Singleton remembers the recipe position that first evaluates it, so evaluating it here would disable the
         // recipe it guards. Its repeats are already removed from the recipe list.

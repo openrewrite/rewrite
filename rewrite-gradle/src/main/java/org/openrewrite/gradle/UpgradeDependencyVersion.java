@@ -70,6 +70,7 @@ import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -1109,16 +1110,26 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         TreeVisitor<?, ExecutionContext> sharedVersions = certain ? new DeclaresVersionsOfApplicableModules(acc) : null;
 
+        // Made here so that it doesn't hold on to the scanner
+        Supplier<TreeVisitor<?, ExecutionContext>> editor = () -> getVisitor(acc);
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx) ||
+                        DependencyPlan.isLockfile(sourceFile.getSourcePath()) ||
                         sourceFile instanceof Toml.Document ||
                         (sourceFile instanceof Properties.File && sourceFile.getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME));
             }
 
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (certain && plan != null && tree instanceof SourceFile) {
+                    plan.scanLocking((SourceFile) tree, editor);
+                }
+                if (tree instanceof SourceFile && DependencyPlan.isLockfile(((SourceFile) tree).getSourcePath())) {
+                    return tree;
+                }
                 VersionCatalog possible = RecordedVersions.possibleCatalog(tree);
                 if (possible != null) {
                     acc.possibleCatalogs.add(scanCatalog(possible, ctx));
@@ -1127,7 +1138,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (tree instanceof SourceFile) {
                     ApplicableFiles.scan((SourceFile) tree, sharedVersions, ctx);
                 }
-                DependencyPlan plan = DependencyPlan.current(ctx);
                 //noinspection ConstantValue
                 if (certain && plan != null && groupId != null && artifactId != null &&
                         tree instanceof SourceFile && isAcceptable((SourceFile) tree, ctx)) {
@@ -1315,6 +1325,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
     @Override
+    public Collection<? extends SourceFile> generate(DependencyVersionState acc, ExecutionContext ctx) {
+        DependencyPlan plan = DependencyPlan.current(ctx);
+        if (plan != null) {
+            plan.updateLockfiles(ctx);
+            acc.shared.startEditing();
+        }
+        return emptyList();
+    }
+
+    @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
         return getVisitor(acc, UpgradeScope.ALL);
     }
@@ -1338,7 +1358,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Override
             public boolean isAcceptable(SourceFile sf, ExecutionContext ctx) {
                 return updateProperties.isAcceptable(sf, ctx) || updateGradle.isAcceptable(sf, ctx) ||
-                        updateVersionCatalog.isAcceptable(sf, ctx);
+                        updateVersionCatalog.isAcceptable(sf, ctx) || DependencyPlan.isLockfile(sf.getSourcePath());
+            }
+
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                Tree t = super.visit(tree, ctx);
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                return plan != null && tree instanceof SourceFile && t instanceof SourceFile ?
+                        plan.checkLocking((SourceFile) tree, (SourceFile) t) : t;
             }
 
             @Override
@@ -1354,6 +1382,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     scope.visiting((SourceFile) t, ctx);
                     resolveBomCandidates(acc, ctx);
                     SourceFile sf = (SourceFile) t;
+                    SourceFile left = plan == null ? null : plan.leftByLocking(sf, ctx);
+                    if (left != null) {
+                        return left;
+                    }
                     if (updateProperties.isAcceptable(sf, ctx)) {
                         t = updateProperties.visitNonNull(t, ctx);
                     } else if (updateGradle.isAcceptable(sf, ctx)) {

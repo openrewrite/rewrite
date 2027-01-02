@@ -1,0 +1,183 @@
+/*
+ * Copyright 2027 the original author or authors.
+ * <p>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.gradle.internal;
+
+import lombok.Value;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.gradle.attributes.ProjectAttribute;
+import org.openrewrite.gradle.marker.*;
+import org.openrewrite.maven.tree.Dependency;
+import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
+
+import java.util.*;
+
+/**
+ * What a project declares, without what that resolved to, in values small enough to keep for every project of a build.
+ */
+@Value
+class DeclaredProject {
+    String path;
+
+    @Nullable
+    String group;
+
+    String name;
+
+    @Nullable
+    String version;
+
+    List<MavenRepository> repositories;
+    List<DeclaredConfiguration> configurations;
+    List<MavenRepository> buildscriptRepositories;
+    List<DeclaredConfiguration> buildscriptConfigurations;
+
+    @Nullable
+    SpringManagement springManagement;
+
+    static DeclaredProject of(GradleProject project) {
+        GradleBuildscript buildscript = project.getBuildscript();
+        SpringDependencyManagementPlugin spring = project.getSpringDependencyManagementPlugin();
+        return new DeclaredProject(project.getPath(), project.getGroup(), project.getName(), project.getVersion(),
+                project.getMavenRepositories(), configurations(project.getConfigurations()),
+                buildscript.getMavenRepositories(), configurations(buildscript.getConfigurations()),
+                spring == null ? null : new SpringManagement(spring.getImportedBoms(), spring.getImportedProperties(), spring.getManagedVersions()));
+    }
+
+    Set<String> getProjectDependencies() {
+        Set<String> paths = new LinkedHashSet<>();
+        for (DeclaredConfiguration c : configurations) {
+            for (Dependency requested : c.getRequested()) {
+                String path = requested.getAttributes().get(ProjectAttribute.key());
+                if (path != null) {
+                    paths.add(path);
+                }
+            }
+        }
+        return paths;
+    }
+
+    /**
+     * How each module is declared, by configuration.
+     */
+    Map<String, Set<List<Object>>> getDeclaredModules() {
+        Map<String, Set<List<Object>>> declared = new HashMap<>();
+        for (DeclaredConfiguration c : configurations) {
+            for (List<Dependency> dependencies : Arrays.asList(c.getRequested(), c.getPluginDeclared())) {
+                for (Dependency d : dependencies) {
+                    declared.computeIfAbsent(d.getGroupId() + ":" + d.getArtifactId(), k -> new HashSet<>()).add(Arrays.asList(c.getName(), d));
+                }
+            }
+            for (GradleDependencyConstraint k : c.getConstraints()) {
+                declared.computeIfAbsent(k.getGroupId() + ":" + k.getArtifactId(), m -> new HashSet<>()).add(Arrays.asList(c.getName(), k));
+            }
+        }
+        return declared;
+    }
+
+    Map<String, String> getManagedVersions() {
+        return springManagement == null ? Collections.emptyMap() : springManagement.getManagedVersions();
+    }
+
+    GradleProject toGradleProject() {
+        return GradleProject.builder()
+                .path(path)
+                .group(group)
+                .name(name)
+                .version(version)
+                .mavenRepositories(repositories)
+                .nameToConfiguration(nameToConfiguration(configurations))
+                .buildscript(GradleBuildscript.builder()
+                        .mavenRepositories(buildscriptRepositories)
+                        .nameToConfiguration(nameToConfiguration(buildscriptConfigurations))
+                        .build())
+                .springDependencyManagementPlugin(springManagement == null ? null : SpringDependencyManagementPlugin.builder()
+                        .importedBoms(springManagement.getImportedBoms())
+                        .importedProperties(springManagement.getImportedProperties())
+                        .managedVersions(springManagement.getManagedVersions())
+                        .build())
+                .build();
+    }
+
+    private static List<DeclaredConfiguration> configurations(Collection<GradleDependencyConfiguration> configurations) {
+        List<DeclaredConfiguration> declared = new ArrayList<>(configurations.size());
+        for (GradleDependencyConfiguration c : configurations) {
+            List<String> extendsFrom = new ArrayList<>(c.getExtendsFrom().size());
+            for (GradleDependencyConfiguration extended : c.getExtendsFrom()) {
+                extendsFrom.add(extended.getName());
+            }
+            // A copy, as reading the constraints of one that an edit has changed would resolve it
+            GradleDependencyConfiguration copy = c.withDirectResolved(new ArrayList<>(0));
+            declared.add(new DeclaredConfiguration(c.getName(), c.isTransitive(), c.isCanBeResolved(), c.isCanBeConsumed(),
+                    c.isCanBeDeclared(), extendsFrom, c.getRequested(), copy.getConstraints(), copy.getAttributes(),
+                    c.getExclusions(), c.getPluginDeclared()));
+        }
+        return declared;
+    }
+
+    private static Map<String, GradleDependencyConfiguration> nameToConfiguration(List<DeclaredConfiguration> configurations) {
+        Map<String, GradleDependencyConfiguration> named = new LinkedHashMap<>();
+        for (DeclaredConfiguration c : configurations) {
+            named.put(c.getName(), GradleDependencyConfiguration.builder()
+                    .name(c.getName())
+                    .isTransitive(c.isTransitive())
+                    .isCanBeResolved(c.isCanBeResolved())
+                    .isCanBeConsumed(c.isCanBeConsumed())
+                    .isCanBeDeclared(c.isCanBeDeclared())
+                    .extendsFrom(new ArrayList<>())
+                    .requested(c.getRequested())
+                    .directResolved(new ArrayList<>())
+                    .constraints(c.getConstraints())
+                    .attributes(c.getAttributes())
+                    .exclusions(c.getExclusions())
+                    .pluginDeclared(c.getPluginDeclared())
+                    .build());
+        }
+        for (DeclaredConfiguration c : configurations) {
+            List<GradleDependencyConfiguration> extendsFrom = new ArrayList<>(c.getExtendsFrom().size());
+            for (String extended : c.getExtendsFrom()) {
+                if (named.containsKey(extended)) {
+                    extendsFrom.add(named.get(extended));
+                }
+            }
+            named.get(c.getName()).unsafeSetExtendsFrom(extendsFrom);
+        }
+        return named;
+    }
+
+    @Value
+    static class DeclaredConfiguration {
+        String name;
+        boolean isTransitive;
+        boolean isCanBeResolved;
+        boolean isCanBeConsumed;
+        boolean isCanBeDeclared;
+        List<String> extendsFrom;
+        List<Dependency> requested;
+        List<GradleDependencyConstraint> constraints;
+        Map<String, String> attributes;
+        List<GroupArtifact> exclusions;
+        List<Dependency> pluginDeclared;
+    }
+
+    @Value
+    static class SpringManagement {
+        List<GroupArtifactVersion> importedBoms;
+        Map<String, String> importedProperties;
+        Map<String, String> managedVersions;
+    }
+}

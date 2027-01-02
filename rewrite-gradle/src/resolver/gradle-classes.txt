@@ -1700,6 +1700,7 @@ org/gradle/api/internal/artifacts/DefaultDependencyFactory
 org/gradle/api/internal/artifacts/DefaultDependencyManagementServices
 org/gradle/api/internal/artifacts/DefaultDependencyManagementServices$DefaultDependencyResolutionServices
 org/gradle/api/internal/artifacts/DefaultDependencyManagementServices$DependencyResolutionScopeServices
+org/gradle/api/internal/artifacts/DefaultDependencyManagementServices$DependencyResolutionScopeServices$2
 org/gradle/api/internal/artifacts/DefaultDependencyManagementServices$TransformGradleUserHomeServices
 org/gradle/api/internal/artifacts/DefaultDependencyManagementServices$TransformGradleUserHomeServices$1
 org/gradle/api/internal/artifacts/DefaultDependencySet
@@ -2978,7 +2979,9 @@ org/gradle/api/internal/properties/GradlePropertyScope
 org/gradle/api/internal/properties/GradlePropertyScope$Build
 org/gradle/api/internal/provider/AbstractCollectingSupplier
 org/gradle/api/internal/provider/AbstractCollectionProperty
+org/gradle/api/internal/provider/AbstractCollectionProperty$CollectingSupplier
 org/gradle/api/internal/provider/AbstractCollectionProperty$EmptySupplier
+org/gradle/api/internal/provider/AbstractCollectionProperty$FixedSupplier
 org/gradle/api/internal/provider/AbstractCollectionProperty$NoValueSupplier
 org/gradle/api/internal/provider/AbstractMinimalProvider
 org/gradle/api/internal/provider/AbstractProperty
@@ -2989,6 +2992,7 @@ org/gradle/api/internal/provider/CollectionPropertyInternal
 org/gradle/api/internal/provider/CollectionProviderInternal
 org/gradle/api/internal/provider/CollectionSupplier
 org/gradle/api/internal/provider/Collector
+org/gradle/api/internal/provider/Collectors$ElementsFromCollection
 org/gradle/api/internal/provider/Collectors$ProvidedCollector
 org/gradle/api/internal/provider/Collectors$SingleElement
 org/gradle/api/internal/provider/Collectors$TypedCollector
@@ -5045,11 +5049,17 @@ org/gradle/internal/lazy/AtomicLazy
 org/gradle/internal/lazy/Lazy
 org/gradle/internal/lazy/Lazy$Factory
 org/gradle/internal/lazy/LockingLazy
+org/gradle/internal/locking/DefaultDependencyLockingHandler
 org/gradle/internal/locking/DefaultDependencyLockingProvider
+org/gradle/internal/locking/DefaultDependencyLockingState
+org/gradle/internal/locking/DependencyLockingGraphVisitor
 org/gradle/internal/locking/DependencyLockingNotationConverter
 org/gradle/internal/locking/InvalidLockFileException
 org/gradle/internal/locking/LockEntryFilterFactory
+org/gradle/internal/locking/LockEntryFilterFactory$AggregateLockEntryFilter
+org/gradle/internal/locking/LockEntryFilterFactory$GroupModuleLockEntryFilter
 org/gradle/internal/locking/LockFileReaderWriter
+org/gradle/internal/locking/LockOutOfDateException
 org/gradle/internal/locking/MissingLockStateException
 org/gradle/internal/logging/DefaultLoggingConfiguration
 org/gradle/internal/logging/LoggingManagerFactory
@@ -6761,9 +6771,12 @@ org/slf4j/helpers/BasicMDCAdapter
 org/slf4j/helpers/BasicMDCAdapter$1
 org/slf4j/helpers/BasicMarker
 org/slf4j/helpers/BasicMarkerFactory
+org/slf4j/helpers/FormattingTuple
+org/slf4j/helpers/MessageFormatter
 org/slf4j/helpers/NOPLoggerFactory
 org/slf4j/helpers/NOPMDCAdapter
 org/slf4j/helpers/NOP_FallbackServiceProvider
+org/slf4j/helpers/NormalizedParameters
 org/slf4j/helpers/Reporter
 org/slf4j/helpers/Reporter$Level
 org/slf4j/helpers/Reporter$TargetChoice

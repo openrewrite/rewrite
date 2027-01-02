@@ -710,4 +710,52 @@ class UpgradeDependencyVersionConstraintTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void projectUsingAPlatformProject() {
+        rewriteRun(
+          settingsGradle(
+            """
+              rootProject.name = 'r'
+              include 'platform', 'app'
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-platform'
+              }
+              """,
+            spec -> spec.path("platform/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform(project(':platform'))
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform(project(':platform'))
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              """,
+            spec -> spec.path("app/build.gradle").afterRecipe(after -> assertThat(after.getMarkers().findFirst(GradleProject.class))
+              .hasValueSatisfying(project -> assertThat(project.getConfiguration("compileClasspath").getExceptionType()).isNull()))
+          )
+        );
+    }
 }

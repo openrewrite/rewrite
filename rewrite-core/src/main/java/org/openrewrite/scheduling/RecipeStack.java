@@ -100,6 +100,16 @@ class RecipeStack {
         }
     }
 
+    <T> T attributedTo(Recipe recipe, int position, Supplier<T> work) {
+        int previous = recipePosition;
+        recipePosition = position;
+        try {
+            return attributedTo(recipe, work);
+        } finally {
+            recipePosition = previous;
+        }
+    }
+
     private void init(Recipe recipe) {
         allRecipesStack = new ArrayDeque<>();
         allRecipesStack.push(new RecipePath(recipe));

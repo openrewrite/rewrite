@@ -21,7 +21,13 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
+import org.openrewrite.TreeVisitor;
 import org.openrewrite.config.ScannedPreconditions.Applicability;
+import org.openrewrite.gradle.IsBuildGradle;
+import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.DependencyExplain;
@@ -31,13 +37,16 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.scheduling.RecipeRunCycle;
 import org.openrewrite.semver.LatestRelease;
+import org.openrewrite.text.PlainText;
 
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.*;
 import java.util.function.Supplier;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
@@ -55,6 +64,7 @@ public class DependencyPlan {
     public static final String WRAPPER = "Gradle wrapper";
 
     private static final String CURRENT = DependencyPlan.class.getName();
+    private static final Integer AS_SCANNED = -1;
     private static final Comparator<String> BY_VERSION = new LatestRelease(null)::compare;
 
     private final WeakReference<RecipeRunCycle<?>> cycle;
@@ -67,11 +77,28 @@ public class DependencyPlan {
     private final NavigableMap<Integer, Set<Change>> renames = new TreeMap<>();
     private final Map<Change, Set<Path>> appliesTo = new IdentityHashMap<>();
     private final Map<Coordinate, NavigableSet<String>> passedOver = new HashMap<>();
-    // What an earlier recipe wrote in place of each version the scan found
-    private final Map<Coordinate, Map<@Nullable String, Write>> written = new HashMap<>();
+    // What the recipe at each position wrote in place of each version the scan found
+    private final Map<Coordinate, Map<@Nullable String, NavigableMap<Integer, Write>>> written = new HashMap<>();
     private final Set<DependencyExplain.Row> explained = new HashSet<>();
     private final Map<GroupArtifactVersion, Map<GroupArtifact, String>> managedByPlatform = new HashMap<>();
     private final Map<List<@Nullable Object>, Object> answers = new HashMap<>();
+
+    private final Set<Path> lockfiles = new LinkedHashSet<>();
+    // The directories of settings scripts, each the root of a build
+    private final Set<Path> buildRoots = new HashSet<>();
+    // The path of each project, by its build file
+    private final Map<Path, String> projects = new LinkedHashMap<>();
+    // By a build's root and a project's path
+    private final Map<List<Object>, List<Path>> buildFiles = new HashMap<>();
+    private final NavigableMap<Integer, Editor> editors = new TreeMap<>();
+    // The text of each lockfile, by the position of each recipe that changes it
+    private final Map<Path, NavigableMap<Integer, String>> updatedLockfiles = new HashMap<>();
+    // By the recipe's position and the build it edits, why it can't, by the build file to warn on
+    private final Map<List<Object>, Map<Path, String>> lockingFailures = new HashMap<>();
+    // What each recipe was expected to leave declared in a build file that lockfiles were worked out from, as a hash
+    private final Map<Path, NavigableMap<Integer, Integer>> expected = new HashMap<>();
+    private boolean lockfilesUpdated;
+    private boolean workingOut;
     private boolean settled;
 
     private DependencyPlan(RecipeRunCycle<?> cycle) {
@@ -128,6 +155,354 @@ public class DependencyPlan {
     }
 
     /**
+     * Take note of a lockfile, or a script of a build that may have one. Call this for every file scanned by a recipe
+     * that changes dependencies.
+     *
+     * @param editor What the recipe edits files with.
+     */
+    public void scanLocking(SourceFile file, Supplier<TreeVisitor<?, ExecutionContext>> editor) {
+        RecipeRunCycle<?> c = cycle.get();
+        if (c == null || settled) {
+            return;
+        }
+        Recipe recipe = c.getCurrentRecipe();
+        if (!editors.containsKey(c.getRecipePosition())) {
+            editors.put(c.getRecipePosition(), new Editor(recipe, editor));
+            if (recipe != null) {
+                c.getPreconditions().or(recipe, new ChangedByLocking());
+            }
+        }
+        Path path = file.getSourcePath();
+        if (file instanceof PlainText && isLockfile(path)) {
+            lockfiles.add(path);
+        } else if (path.endsWith("settings.gradle") || path.endsWith("settings.gradle.kts")) {
+            buildRoots.add(directory(path));
+        } else if (!projects.containsKey(path) && file instanceof JavaSourceFile && new IsBuildGradle<Integer>(true).visit(file, 0) != file) {
+            file.getMarkers().findFirst(GradleProject.class).ifPresent(project -> projects.put(path, project.getPath()));
+        }
+    }
+
+    public static boolean isLockfile(Path path) {
+        return path.endsWith("gradle.lockfile");
+    }
+
+    /**
+     * Work out how each recipe leaves the lockfiles, so that one can be visited before or after the build files. Call
+     * this from {@code generate}. The first call does it for every recipe.
+     */
+    public void updateLockfiles(ExecutionContext ctx) {
+        if (lockfilesUpdated || lockfiles.isEmpty()) {
+            return;
+        }
+        lockfilesUpdated = true;
+        settle();
+        Map<Path, Set<Path>> byBuild = new LinkedHashMap<>();
+        for (Path lockfile : lockfiles) {
+            byBuild.computeIfAbsent(outermostBuild(lockfile), k -> new LinkedHashSet<>()).add(lockfile);
+        }
+        byBuild.forEach((build, locked) -> {
+            Map<Path, NavigableMap<Integer, DeclaredProject>> states = new HashMap<>();
+            for (Integer position : editors.keySet()) {
+                Map<Path, String> failures = updateLockfiles(locked, position, states, build, ctx);
+                if (!failures.isEmpty()) {
+                    lockingFailures.put(Arrays.asList(position, build), failures);
+                    // Later recipes edit the build files without this one's changes
+                    states.clear();
+                }
+            }
+            states.forEach((buildFile, declared) -> {
+                NavigableMap<Integer, Integer> hashes = new TreeMap<>();
+                declared.forEach((position, project) -> hashes.put(position, declarationsHash(project)));
+                expected.put(buildFile, hashes);
+            });
+        });
+    }
+
+    private static int declarationsHash(DeclaredProject project) {
+        return Objects.hash(project.getDeclaredModules(), project.getManagedVersions());
+    }
+
+    /**
+     * Warn on a build file that the recipe running now leaves with other dependencies than its lockfiles were updated
+     * for, as happens when a recipe that doesn't update lockfiles has changed it too.
+     */
+    public SourceFile checkLocking(SourceFile before, SourceFile after) {
+        NavigableMap<Integer, Integer> hashes = !workingOut ? expected.get(before.getSourcePath()) : null;
+        GradleProject project = hashes == null ? null : after.getMarkers().findFirst(GradleProject.class).orElse(null);
+        if (project == null || before == after && !hashes.containsKey(position()) ||
+                hashes.floorEntry(position()).getValue() == declarationsHash(DeclaredProject.of(project))) {
+            return after;
+        }
+        return Markup.warn(after, new IllegalStateException(
+                "The lockfile was not updated for every change to the dependencies. Run Gradle with --write-locks."));
+    }
+
+    /**
+     * Update lockfiles of a build for what a recipe changes, or none if one of them can't be.
+     *
+     * @return Why it can't, by the build file to warn on.
+     */
+    private Map<Path, String> updateLockfiles(Set<Path> locked, int position, Map<Path, NavigableMap<Integer, DeclaredProject>> states,
+                                              Path build, ExecutionContext ctx) {
+        Map<Path, String> failures = new LinkedHashMap<>();
+        Map<Path, String> updated = new LinkedHashMap<>();
+        for (Path lockfile : locked) {
+            Path buildFile = buildFileBeside(lockfile);
+            if (buildFile == null) {
+                continue;
+            }
+            try {
+                Reached before = reachedFrom(buildFile, position - 1, states, build, ctx);
+                Reached after = reachedFrom(buildFile, position, states, build, ctx);
+                Set<String> changed = changedModules(before.getProjects(), after.getProjects());
+                if (!changed.isEmpty()) {
+                    if (!after.getMissing().isEmpty()) {
+                        throw new IllegalStateException("The build file of " + String.join(", ", after.getMissing()) + " was not parsed");
+                    }
+                    updated.put(lockfile, updateLocks(before, after, lockfileAt(lockfile, position), changed, ctx));
+                }
+            } catch (RuntimeException | LinkageError e) {
+                failures.put(buildFile, e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        }
+        if (failures.isEmpty()) {
+            updated.forEach((lockfile, text) -> updatedLockfiles.computeIfAbsent(lockfile, k -> new TreeMap<>()).put(position, text));
+        }
+        return failures;
+    }
+
+    /**
+     * The text of a lockfile as the recipes before a position leave it.
+     */
+    private String lockfileAt(Path lockfile, int position) {
+        NavigableMap<Integer, String> updated = updatedLockfiles.get(lockfile);
+        Map.Entry<Integer, String> last = updated == null ? null : updated.lowerEntry(position);
+        return last == null ? read(lockfile).printAll() : last.getValue();
+    }
+
+    private SourceFile read(Path path) {
+        RecipeRunCycle<?> c = cycle.get();
+        SourceFile file = c == null ? null : c.getSourceFile(path);
+        if (file == null) {
+            throw new IllegalStateException(path + " could not be read");
+        }
+        return file;
+    }
+
+    /**
+     * What the recipe running now leaves of a file without editing it: a lockfile, updated as Gradle's
+     * {@code --update-locks} does for what the recipe changes, or any file of a build with a lockfile that can't be
+     * updated, as its edits would break that build.
+     *
+     * @return Null if the recipe can edit the file.
+     */
+    public @Nullable SourceFile leftByLocking(SourceFile file, ExecutionContext ctx) {
+        if (workingOut) {
+            return null;
+        }
+        updateLockfiles(ctx);
+        Path path = file.getSourcePath();
+        Map<Path, String> failures = lockingFailures.getOrDefault(Arrays.<Object>asList(position(), outermostBuild(path)), emptyMap());
+        if (failures.containsKey(path)) {
+            return Markup.warn(file, new IllegalStateException(
+                    "The lockfile can't be updated, so the dependencies were not changed: " + failures.get(path)));
+        } else if (!isLockfile(path)) {
+            return failures.isEmpty() ? null : file;
+        }
+        NavigableMap<Integer, String> updated = updatedLockfiles.get(path);
+        String text = updated == null ? null : updated.get(position());
+        return text == null || !(file instanceof PlainText) ? file : ((PlainText) file).withText(text);
+    }
+
+    /**
+     * Finds lockfiles to update, and build files to warn on, that the recipe's preconditions don't apply to. A lockfile
+     * doesn't say which project it is part of.
+     */
+    private class ChangedByLocking extends TreeVisitor<Tree, ExecutionContext> {
+        @Override
+        public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+            SourceFile left = tree instanceof SourceFile ? leftByLocking((SourceFile) tree, ctx) : null;
+            return left == null ? tree : left;
+        }
+    }
+
+    private static Path directory(Path file) {
+        return file.getParent() == null ? Paths.get("") : file.getParent();
+    }
+
+    /**
+     * The root of the build that a file is part of. Gradle builds {@code buildSrc} on its own, with or without settings.
+     */
+    private Path build(Path file) {
+        for (Path directory = file.getParent(); directory != null; directory = directory.getParent()) {
+            if (buildRoots.contains(directory) || directory.endsWith("buildSrc")) {
+                return directory;
+            }
+        }
+        return Paths.get("");
+    }
+
+    /**
+     * Builds inside another count as one with it, as they can share its catalog and properties.
+     */
+    private Path outermostBuild(Path file) {
+        Path outermost = Paths.get("");
+        if (!buildRoots.contains(outermost)) {
+            for (Path directory = file.getParent(); directory != null; directory = directory.getParent()) {
+                if (buildRoots.contains(directory)) {
+                    outermost = directory;
+                }
+            }
+        }
+        return outermost;
+    }
+
+    private static String updateLocks(Reached before, Reached after, String lockfile, Set<String> changed, ExecutionContext ctx) {
+        GradleResolution resolution = GradleResolution.bundled();
+        if (resolution == null) {
+            throw new IllegalStateException("rewrite-gradle was built without the bundled Gradle resolver, which updates lockfiles");
+        }
+        String updated = updateLocks(resolution, after, lockfile, changed, emptySet(), ctx);
+        Set<String> added = lockedModules(updated);
+        added.removeAll(lockedModules(lockfile));
+        if (!added.isEmpty()) {
+            // What Gradle adds without any change is what the build tells it not to lock
+            Set<String> ignored = lockedModules(updateLocks(resolution, before, lockfile, added, emptySet(), ctx));
+            ignored.removeAll(lockedModules(lockfile));
+            if (!ignored.isEmpty()) {
+                updated = updateLocks(resolution, after, lockfile, changed, ignored, ctx);
+            }
+        }
+        return updated;
+    }
+
+    private static String updateLocks(GradleResolution resolution, Reached reached, String lockfile, Set<String> update,
+                                      Set<String> ignored, ExecutionContext ctx) {
+        Map<String, GradleProject> build = new LinkedHashMap<>();
+        reached.getProjects().forEach((path, project) -> build.put(path, project.toGradleProject()));
+        return resolution.updateLocks(build.values().iterator().next(), build, lockfile, update, ignored, ctx);
+    }
+
+    private static Set<String> lockedModules(String lockfile) {
+        Set<String> modules = new TreeSet<>();
+        for (String line : lockfile.split("\\R")) {
+            int version = line.indexOf('=') < 0 ? -1 : line.lastIndexOf(':', line.indexOf('='));
+            if (version > 0 && !line.startsWith("#")) {
+                modules.add(line.substring(0, version));
+            }
+        }
+        return modules;
+    }
+
+    private @Nullable Path buildFileBeside(Path lockfile) {
+        for (Path buildFile : projects.keySet()) {
+            if (Objects.equals(buildFile.getParent(), lockfile.getParent())) {
+                return buildFile;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The project of a build file, first, and the projects it depends on, as the recipes up to a position leave them.
+     */
+    private Reached reachedFrom(Path buildFile, int position, Map<Path, NavigableMap<Integer, DeclaredProject>> states,
+                                Path outermostBuild, ExecutionContext ctx) {
+        Map<String, DeclaredProject> reached = new LinkedHashMap<>();
+        Set<String> missing = new TreeSet<>();
+        Deque<Path> queue = new ArrayDeque<>();
+        queue.add(buildFile);
+        while (!queue.isEmpty()) {
+            Path next = queue.remove();
+            NavigableMap<Integer, DeclaredProject> declared = states.get(next);
+            if (declared == null) {
+                declared = declaredAfterEachRecipe(next, outermostBuild, ctx);
+                states.put(next, declared);
+            }
+            DeclaredProject project = declared.floorEntry(position).getValue();
+            if (reached.putIfAbsent(project.getPath(), project) != null) {
+                continue;
+            }
+            for (String path : project.getProjectDependencies()) {
+                if (!reached.containsKey(path)) {
+                    Path dependency = buildFileOf(path, build(next));
+                    if (dependency == null) {
+                        missing.add(path);
+                    } else {
+                        queue.add(dependency);
+                    }
+                }
+            }
+        }
+        return new Reached(reached, missing);
+    }
+
+    private @Nullable Path buildFileOf(String projectPath, Path build) {
+        if (buildFiles.isEmpty()) {
+            projects.forEach((buildFile, path) -> buildFiles
+                    .computeIfAbsent(Arrays.asList(build(buildFile), path), k -> new ArrayList<>(1))
+                    .add(buildFile));
+        }
+        List<Path> found = buildFiles.getOrDefault(Arrays.<Object>asList(build, projectPath), emptyList());
+        return found.size() == 1 ? found.get(0) : null;
+    }
+
+    /**
+     * What a project declares as scanned, then after each recipe that changes it.
+     */
+    private NavigableMap<Integer, DeclaredProject> declaredAfterEachRecipe(Path buildFile, Path outermostBuild, ExecutionContext ctx) {
+        NavigableMap<Integer, DeclaredProject> declared = new TreeMap<>();
+        SourceFile file = read(buildFile);
+        GradleProject project = file.getMarkers().findFirst(GradleProject.class)
+                .orElseThrow(() -> new IllegalStateException(buildFile + " has no Gradle model"));
+        declared.put(AS_SCANNED, DeclaredProject.of(project));
+        for (Map.Entry<Integer, Editor> next : editors.entrySet()) {
+            if (lockingFailures.containsKey(Arrays.<Object>asList(next.getKey(), outermostBuild))) {
+                continue;
+            }
+            workingOut = true;
+            try {
+                file = next.getValue().edit(file, next.getKey(), cycle.get(), ctx);
+            } finally {
+                workingOut = false;
+            }
+            GradleProject edited = file.getMarkers().findFirst(GradleProject.class).orElse(project);
+            if (edited != project) {
+                project = edited;
+                declared.put(next.getKey(), DeclaredProject.of(project));
+            }
+        }
+        return declared;
+    }
+
+    private static Set<String> changedModules(Map<String, DeclaredProject> before, Map<String, DeclaredProject> after) {
+        Set<String> changed = new TreeSet<>();
+        Set<String> paths = new LinkedHashSet<>(before.keySet());
+        paths.addAll(after.keySet());
+        for (String path : paths) {
+            DeclaredProject was = before.get(path);
+            DeclaredProject is = after.get(path);
+            if (was != is) {
+                addChanged(was == null ? emptyMap() : was.getDeclaredModules(), is == null ? emptyMap() : is.getDeclaredModules(), changed);
+                addChanged(was == null ? emptyMap() : was.getManagedVersions(), is == null ? emptyMap() : is.getManagedVersions(), changed);
+            }
+        }
+        return changed;
+    }
+
+    private static void addChanged(Map<String, ?> was, Map<String, ?> is, Set<String> changed) {
+        if (was != is) {
+            for (Map<String, ?> side : Arrays.asList(was, is)) {
+                for (String module : side.keySet()) {
+                    if (!Objects.equals(was.get(module), is.get(module))) {
+                        changed.add(module);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Say what the recipe running now upgrades. Call this for every file it could write to, once the file's
      * declarations are known.
      */
@@ -169,6 +544,11 @@ public class DependencyPlan {
         return c == null ? null : c.getCurrentRecipe();
     }
 
+    private int position() {
+        RecipeRunCycle<?> c = cycle.get();
+        return c == null ? 0 : c.getRecipePosition();
+    }
+
     /**
      * Work out which files each recipe applies to. Only call this from an edit, once every file has been scanned.
      */
@@ -191,9 +571,9 @@ public class DependencyPlan {
                     }
                     if (changes == renames) {
                         // One that may happen counts too, so that no upgrade is left to a recipe after it
-                        candidates.removeIf(path -> applicability(change, path) == Applicability.NOT_APPLICABLE);
+                        candidates.removeIf(path -> applicability(change.getRecipe(), path) == Applicability.NOT_APPLICABLE);
                     } else {
-                        candidates.removeIf(path -> applicability(change, path) != Applicability.APPLICABLE ||
+                        candidates.removeIf(path -> applicability(change.getRecipe(), path) != Applicability.APPLICABLE ||
                                                     !editsWhatItScanned(change.getRecipe()));
                     }
                     appliesTo.put(change, candidates);
@@ -202,10 +582,9 @@ public class DependencyPlan {
         }
     }
 
-    private Applicability applicability(Change change, Path path) {
+    private Applicability applicability(@Nullable Recipe recipe, Path path) {
         RecipeRunCycle<?> c = cycle.get();
-        return c == null || change.getRecipe() == null ? Applicability.NOT_APPLICABLE :
-                c.getPreconditions().getApplicability(change.getRecipe(), path);
+        return c == null || recipe == null ? Applicability.NOT_APPLICABLE : c.getPreconditions().getApplicability(recipe, path);
     }
 
     private boolean applies(Change change, SourceFile addedTo) {
@@ -287,7 +666,7 @@ public class DependencyPlan {
         String reason = null;
         if (!ownVersions.isEmpty()) {
             Map.Entry<Integer, Change> rename = nextRename(coordinate, paths, addedTo);
-            for (Map.Entry<Integer, Set<Change>> changes : upgrades.tailMap(c.getRecipePosition(), false).entrySet()) {
+            for (Map.Entry<Integer, Set<Change>> changes : upgrades.tailMap(position(), false).entrySet()) {
                 for (Change later : changes.getValue()) {
                     if (!later.matches(coordinate) || !appliesToAny(later, paths, addedTo) || !editsWhatItScanned(later.getRecipe())) {
                         continue;
@@ -322,7 +701,7 @@ public class DependencyPlan {
         if (superseded) {
             passedOver.computeIfAbsent(coordinate, k -> new TreeSet<>(BY_VERSION)).addAll(ownVersions.values());
         }
-        explain(coordinate, versions, requested, ownVersions, failed, planned, reason, paths, c.getCurrentRecipe(), ctx);
+        explain(coordinate, versions, requested, ownVersions, failed, planned, reason, paths, currentRecipe(), ctx);
         return superseded;
     }
 
@@ -332,7 +711,7 @@ public class DependencyPlan {
 
     private Map.@Nullable Entry<Integer, Change> nextRename(Coordinate coordinate, Set<Path> paths, @Nullable SourceFile addedTo) {
         RecipeRunCycle<?> c = cycle.get();
-        for (Map.Entry<Integer, Set<Change>> later : renames.tailMap(c == null ? 0 : c.getRecipePosition(), false).entrySet()) {
+        for (Map.Entry<Integer, Set<Change>> later : renames.tailMap(position(), false).entrySet()) {
             for (Change rename : later.getValue()) {
                 if (rename.matches(coordinate) && (addedTo != null ? applies(rename, addedTo) :
                         !Collections.disjoint(appliesTo.getOrDefault(rename, emptySet()), paths))) {
@@ -411,16 +790,18 @@ public class DependencyPlan {
     private void explain(Coordinate coordinate, Collection<@Nullable String> versions, String requested,
                          Map<@Nullable String, String> own, Set<@Nullable String> failed, Map<@Nullable String, String> planned, @Nullable String reason, Set<Path> paths,
                          @Nullable Recipe recipe, ExecutionContext ctx) {
-        Map<@Nullable String, Write> earlier = written.computeIfAbsent(coordinate, k -> new HashMap<>());
+        Map<@Nullable String, NavigableMap<Integer, Write>> writes = written.computeIfAbsent(coordinate, k -> new HashMap<>());
         for (String version : versions) {
             boolean moves = own.containsKey(version);
-            Write before = earlier.get(version);
+            NavigableMap<Integer, Write> byPosition = writes.computeIfAbsent(version, k -> new TreeMap<>());
+            Map.Entry<Integer, Write> earlier = byPosition.lowerEntry(position());
+            Write before = earlier == null ? null : earlier.getValue();
             boolean lost = moves && (planned != own || before != null && BY_VERSION.compare(own.get(version), before.getVersion()) < 0);
             boolean lostToEarlier = lost && planned == own;
             String plannedVersion = lostToEarlier ? before.getVersion() : planned.get(version);
             String recipeName = recipe == null ? "" : recipe.getInstanceName();
             if (moves && !lost) {
-                earlier.put(version, new Write(own.get(version), recipeName));
+                byPosition.put(position(), new Write(own.get(version), recipeName));
             }
             for (Path path : paths) {
                 DependencyExplain.Row row = new DependencyExplain.Row(path.toString(), coordinate.getGa().getGroupId(),
@@ -514,7 +895,7 @@ public class DependencyPlan {
         Write highest = null;
         Map.Entry<Integer, Change> rename = nextRename(coordinate, paths, null);
         int end = rename == null ? Integer.MAX_VALUE : rename.getKey();
-        for (Set<Change> changes : upgrades.subMap(c.getRecipePosition(), false, end, false).values()) {
+        for (Set<Change> changes : upgrades.subMap(position(), false, end, false).values()) {
             for (Change later : changes) {
                 String version = null;
                 try {
@@ -573,6 +954,33 @@ public class DependencyPlan {
             }
         }
         return null;
+    }
+
+    @Value
+    private static class Reached {
+        Map<String, DeclaredProject> projects;
+
+        /**
+         * The paths of projects they depend on whose build files weren't parsed.
+         */
+        Set<String> missing;
+    }
+
+    @Value
+    private static class Editor {
+        @Nullable
+        Recipe recipe;
+        Supplier<TreeVisitor<?, ExecutionContext>> visitor;
+
+        SourceFile edit(SourceFile file, int position, @Nullable RecipeRunCycle<?> cycle, ExecutionContext ctx) {
+            if (cycle == null || recipe == null || !editsWhatItScanned(recipe)) {
+                return file;
+            }
+            return cycle.attributedTo(recipe, position, () -> {
+                Tree edited = cycle.getPreconditions().isVisited(recipe, file) ? visitor.get().visit(file, ctx) : file;
+                return edited instanceof SourceFile ? (SourceFile) edited : file;
+            });
+        }
     }
 
     public interface Select {

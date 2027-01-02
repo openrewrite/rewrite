@@ -25,6 +25,7 @@ import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -49,6 +50,17 @@ public interface GradleResolution {
      * @return the resolved configurations by name.
      */
     Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, ExecutionContext ctx);
+
+    /**
+     * Updates a project's lockfile as Gradle's {@code --update-locks} does.
+     *
+     * @param build   The project and every project it depends on, by path.
+     * @param update  The modules to update, as {@code group:artifact}.
+     * @param ignored The modules that the build doesn't lock, as {@code group:artifact}.
+     * @throws IllegalStateException If a locked configuration doesn't resolve.
+     */
+    String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile, Collection<String> update,
+                       Collection<String> ignored, ExecutionContext ctx);
 
     /**
      * Resolves the configurations of a build script's classpath, which resolve against the script's repositories.

@@ -74,6 +74,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -93,11 +94,14 @@ final class ResolutionBuild implements AutoCloseable {
      * @param gradleUserHome Gradle's caches of downloaded metadata. Gradle stops an idle user home's services when a build
      *                       uses another.
      */
-    ResolutionBuild(String rootProjectName, File projectDir, File gradleUserHome) {
+    ResolutionBuild(String rootProjectName, File projectDir, File gradleUserHome, List<String> updateLocks) {
         StartParameterInternal startParameter = new StartParameterInternal();
         startParameter.setGradleUserHomeDir(gradleUserHome);
         startParameter.setCurrentDir(projectDir);
         startParameter.doNotSearchUpwards();
+        if (!updateLocks.isEmpty()) {
+            startParameter.setLockedDependenciesToUpdate(updateLocks);
+        }
         ServiceRegistry global = globalServices(gradleUserHome);
 
         BuildRequestMetaData requestMetaData = new DefaultBuildRequestMetaData(Time.currentTimeMillis());
