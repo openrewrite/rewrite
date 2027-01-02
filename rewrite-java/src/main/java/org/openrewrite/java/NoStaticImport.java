@@ -105,7 +105,6 @@ public class NoStaticImport extends Recipe {
 
                     // Change method invocation to use the name that the import of the type brings in
                     String className = receiverType.getClassName();
-                    JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
                     if (receiverType.getOwningClass() != null && receiverType.getPackageName().equals(
                             cu.getPackageDeclaration() == null ? "" : cu.getPackageDeclaration().getPackageName())) {
                         // `AddImport` adds no import of a type in the file's own package, where the outer type needs none
