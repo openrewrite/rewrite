@@ -3985,6 +3985,9 @@ class ScalaTreeVisitor(
     )
   }
 
+  /** Whether the `:` of an indented body comes next. Such a body can be empty when an end marker closes it. */
+  private def atIndentedBodyColon: Boolean = source.startsWith(":", indexOfNextNonWhitespace())
+
   /** `J.ClassDeclaration.body` is non-null, so `case class Point(x: Int)` gets an empty block that prints nothing. */
   private def emptyBody(): J.Block =
     new J.Block(
@@ -4251,7 +4254,7 @@ class ScalaTreeVisitor(
 
     // Extract body
     val body = md.impl match {
-      case tmpl: Trees.Template[?] if tmpl.body.nonEmpty =>
+      case tmpl: Trees.Template[?] if tmpl.body.nonEmpty || atIndentedBodyColon =>
         // Find the body delimiter: `{` (braced) or `:` (Scala 3 braceless)
         var bodyPrefix = Space.EMPTY
         var isBraceless = false
@@ -5394,7 +5397,7 @@ class ScalaTreeVisitor(
       case tmpl: Trees.Template[?] =>
         // A class has an explicit body if:
         // 1. The template has any body statements, OR
-        // 2. There's a "{" in the source (even for empty bodies)
+        // 2. There's a "{" or the ":" of an indented body in the source (even for empty bodies)
         if (tmpl.body.nonEmpty) {
           // If there are body statements, we definitely have a body
           true
@@ -5405,7 +5408,7 @@ class ScalaTreeVisitor(
           // could appear earlier inside a string interpolation like `s"${x}"`.
           val classEnd = fencedEnd(td.span)
           if (cursor < classEnd && classEnd <= source.length) {
-            source.substring(cursor, classEnd).contains("{")
+            positionOfNextIn(source.substring(cursor, classEnd), "{", 0) >= 0 || atIndentedBodyColon
           } else {
             false
           }

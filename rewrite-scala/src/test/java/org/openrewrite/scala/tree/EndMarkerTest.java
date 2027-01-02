@@ -275,6 +275,31 @@ class EndMarkerTest implements RewriteTest {
     }
 
     @Test
+    void emptyBodies() {
+        rewriteRun(
+          scala(
+            """
+              trait A:
+              end A
+
+              class B(x: Int) extends AnyRef: // {
+                // nothing
+              end B
+
+              object C:
+              end C
+
+              trait D // {
+              end D
+
+              object E
+              end E
+              """
+          )
+        );
+    }
+
+    @Test
     void objectNamedLikeItsPackage() {
         rewriteRun(
           scala(
