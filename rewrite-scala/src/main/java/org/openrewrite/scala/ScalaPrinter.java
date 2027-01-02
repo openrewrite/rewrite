@@ -89,7 +89,9 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 visitRightPadded(container.getPadding().getElements(), location.getElementLocation(), suffixBetween, p);
                 p.append(closeBracket);
             }
-        } else if (container != null && container.getMarkers().findFirst(UsingArguments.class).isPresent()) {
+        } else if (container != null && container.getMarkers().findFirst(UsingArguments.class).isPresent() &&
+                   !container.getElements().stream().allMatch(J.Empty.class::isInstance)) {
+            // `using` needs an argument after it, so a list whose arguments were all removed prints as `()`
             UsingArguments using = container.getMarkers().findFirst(UsingArguments.class).get();
             visitSpace(container.getBefore(), location.getBeforeLocation(), p);
             p.append(before);

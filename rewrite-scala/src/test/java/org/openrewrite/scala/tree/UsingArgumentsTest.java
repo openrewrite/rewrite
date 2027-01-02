@@ -18,6 +18,7 @@ package org.openrewrite.scala.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.DeleteMethodArgument;
 import org.openrewrite.java.ReorderMethodArguments;
 import org.openrewrite.scala.format.AutoFormat;
 import org.openrewrite.test.RewriteTest;
@@ -29,6 +30,7 @@ class UsingArgumentsTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "f( using  a)",
+      "f(/* a /* b */ using */ using a)",
       "f(1)(using a, b)",
       "f[Int](using a)",
       "o.f(using /* why */ a).g",
@@ -42,6 +44,58 @@ class UsingArgumentsTest implements RewriteTest {
         rewriteRun(
           scala(
             "object A {\n  val x = " + call + "\n}\n"
+          )
+        );
+    }
+
+    @Test
+    void removingOnlyArgumentRemovesUsing() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteMethodArgument("B f(..)", 0)),
+          scala(
+            """
+            class B {
+              def f(using a: Int): Int = a
+              val x = f(using 1)
+            }
+            """,
+            """
+            class B {
+              def f(using a: Int): Int = a
+              val x = f()
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void formatsAroundUsing() {
+        rewriteRun(
+          spec -> spec.recipe(new AutoFormat()),
+          scala(
+            """
+            class B {
+              val x = f( using  a)
+              val y = f(
+                      using g(
+                              1
+                      ),
+                      2
+              )
+            }
+            """,
+            """
+            class B {
+              val x = f(using a)
+              val y = f(
+                using g(
+                  1
+                ),
+                2
+              )
+            }
+            """
           )
         );
     }

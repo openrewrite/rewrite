@@ -9586,7 +9586,10 @@ class ScalaTreeVisitor(
   private def consumeUsing(app: Trees.Apply[?]): Markers =
     if (app.applyKind != Trees.ApplyKind.Using) Markers.EMPTY
     else {
-      val prefix = sourceBefore("using")
+      // Unlike sourceBefore, this skips nested block comments, which may hold the word `using`
+      val keyword = indexOfNextNonWhitespace(cursor)
+      val prefix = ScalaSpace.format(source, cursor, keyword)
+      cursor = keyword + "using".length
       val argument = indexOfNextNonWhitespace(cursor)
       val suffix = ScalaSpace.format(source, cursor, argument)
       cursor = argument
