@@ -21,6 +21,7 @@ import org.openrewrite.FormattingListener;
 import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.json.format.AutoFormatVisitor;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.json.tree.JsonRightPadded;
@@ -44,6 +45,7 @@ public class JsonVisitor<P> extends TreeVisitor<Json, P> {
     /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
     /// Use [#maybeAutoFormat(Json, Json, Json, Object, Cursor)] with the cursor of its parent.
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Passes the wrong parent cursor")
     @CheckReturnValue
     public <Y2 extends Json> Y2 maybeAutoFormat(Y2 before, Y2 after, P p) {
         return maybeAutoFormat(before, after, p, getCursor());
@@ -51,6 +53,7 @@ public class JsonVisitor<P> extends TreeVisitor<Json, P> {
 
     /// @deprecated Use [#maybeAutoFormat(Json, Json, Json, Object, Cursor)].
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Only called by the overload without a cursor")
     @CheckReturnValue
     public <Y2 extends Json> Y2 maybeAutoFormat(Y2 before, Y2 after, P p, Cursor cursor) {
         return maybeAutoFormat(before, after, null, p, cursor);
@@ -69,6 +72,7 @@ public class JsonVisitor<P> extends TreeVisitor<Json, P> {
     /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
     /// Use [#autoFormat(Json, Object, Cursor)] with the cursor of its parent.
     @Deprecated
+    @ToBeRemoved(after = "2027-04-02", reason = "Passes the wrong parent cursor")
     @CheckReturnValue
     public <Y2 extends Json> Y2 autoFormat(Y2 y, P p) {
         return autoFormat(y, p, getCursor());
