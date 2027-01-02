@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.Tree;
+import org.openrewrite.java.internal.UnicodeEscapeTranslator;
 import org.openrewrite.java.marker.*;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.java.tree.J.*;
@@ -101,6 +102,17 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         }
         //noinspection unchecked
         return (M) marker;
+    }
+
+    @Override
+    public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
+        int start = p.out.length();
+        J j = super.visit(tree, p);
+        if (tree instanceof J && !((J) tree).getMarkers().getMarkers().isEmpty()) {
+            ((J) tree).getMarkers().findFirst(UnicodeEscapes.class)
+                    .ifPresent(escapes -> UnicodeEscapeTranslator.restore(p.out, start, escapes.getText()));
+        }
+        return j;
     }
 
     @Override
