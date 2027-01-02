@@ -35,6 +35,7 @@ import static java.lang.Boolean.TRUE;
 import static java.util.Collections.*;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.java.tree.Space.SINGLE_SPACE;
 import static org.openrewrite.marker.Markers.EMPTY;
@@ -112,6 +113,10 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
                 } else if (isFullyQualifiedEnumValue(a)) {
                     maybeAddImport(getEnumClassName(attributeValue), false);
                     newAttributeValue = getShortenedEnumValue(attributeValue);
+                } else if (attributeValue != null && attributeValue.contains(",") && attributeIsArray(a)) {
+                    newAttributeValue = getAttributeValues(a).stream()
+                            .map(value -> maybeQuoteStringArgument(original, value))
+                            .collect(joining(", ", "{", "}"));
                 } else {
                     newAttributeValue = maybeQuoteStringArgument(a, attributeValue);
                 }
@@ -123,11 +128,9 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
                         return a;
                     }
                     if ("value".equals(attributeName())) {
-                        String attrVal = newAttributeValue.contains(",") && attributeIsArray(a) ? getAttributeValuesAsArray(a) : newAttributeValue;
-                        return getJavaTemplate("#{}").apply(getCursor(), a.getCoordinates().replaceArguments(), attrVal);
+                        return getJavaTemplate("#{}").apply(getCursor(), a.getCoordinates().replaceArguments(), newAttributeValue);
                     }
-                    String attrVal = newAttributeValue.contains(",") && attributeIsArray(a) ? getAttributeValuesAsString(a) : newAttributeValue;
-                    return getJavaTemplate("#{} = #{}").apply(getCursor(), a.getCoordinates().replaceArguments(), attributeName, attrVal);
+                    return getJavaTemplate("#{} = #{}").apply(getCursor(), a.getCoordinates().replaceArguments(), attributeName, newAttributeValue);
                 }
 
                 // UPDATE the value when the annotation has arguments, e.g. @Foo(name="old") to `@Foo(name="new")
@@ -211,6 +214,9 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
                     if (TRUE.equals(appendArray) && attributeIsArray(annotation)) {
                         return as.withAssignment(createNewArrayWithExistingAndNew(annotation, (J.FieldAccess) exp, getAttributeValues(annotation)));
                     }
+                    if (newAttributeValue.startsWith("{")) {
+                        return as.withAssignment(createAnnotationLiteral(annotation, newAttributeValue));
+                    }
                     //noinspection ConstantConditions
                     return getJavaTemplate("#{} = #{}").<J.Annotation>apply(getCursor(), as.getCoordinates().replace(), var_.getSimpleName(), newAttributeValue)
                             .getArguments().get(annotation.getArguments().indexOf(as));
@@ -257,11 +263,8 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
                     if (TRUE.equals(appendArray) && attributeIsArray(annotation)) {
                         return createNewArrayWithExistingAndNew(annotation, fieldAccess, getAttributeValues(annotation));
                     }
-                    String attrVal = newAttributeValue.contains(",") && attributeIsArray(annotation) ?
-                            getAttributeValues(annotation).stream().map(String::valueOf).collect(joining(",", "{", "}")) :
-                            newAttributeValue;
                     //noinspection ConstantConditions
-                    return getJavaTemplate("#{}").<J.Annotation>apply(getCursor(), annotation.getCoordinates().replaceArguments(), attrVal)
+                    return getJavaTemplate("#{}").<J.Annotation>apply(getCursor(), annotation.getCoordinates().replaceArguments(), newAttributeValue)
                             .getArguments().get(0);
                 }
                 // Make the attribute name explicit, before we add the new value below
@@ -307,9 +310,8 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
             }
 
             private Expression createAnnotationLiteral(J.Annotation annotation, String newAttributeValue) {
-                String attrVal = newAttributeValue.contains(",") && attributeIsArray(annotation) ? getAttributeValuesAsString(annotation) : newAttributeValue;
                 //noinspection ConstantConditions
-                return getJavaTemplate("#{}").<J.Annotation>apply(getCursor(), annotation.getCoordinates().replaceArguments(), attrVal)
+                return getJavaTemplate("#{}").<J.Annotation>apply(getCursor(), annotation.getCoordinates().replaceArguments(), newAttributeValue)
                         .getArguments().get(0);
             }
 
@@ -495,16 +497,15 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
         if (isFullyQualifiedEnumValue(annotation)) {
             return singletonList(getShortenedEnumValue(attributeValue));
         }
-        String attributeValueCleanedUp = attributeValue.replaceAll("\\s+", "").replaceAll("[\\s+{}\"]", "");
-        return Arrays.asList(attributeValueCleanedUp.contains(",") ? attributeValueCleanedUp.split(",") : new String[]{attributeValueCleanedUp});
-    }
-
-    private String getAttributeValuesAsString(J.Annotation annotation) {
-        return getAttributeValues(annotation).stream().map(String::valueOf).collect(joining("\", \"", "{\"", "\"}"));
-    }
-
-    private String getAttributeValuesAsArray(J.Annotation annotation) {
-        return getAttributeValues(annotation).stream().map(String::valueOf).collect(joining(", ", "{", "}"));
+        String values = attributeValue.trim();
+        if (values.startsWith("{") && values.endsWith("}")) {
+            values = values.substring(1, values.length() - 1);
+        }
+        return Arrays.stream(values.split(","))
+                .map(String::trim)
+                .map(value -> value.length() > 1 && value.startsWith("\"") && value.endsWith("\"") ?
+                        value.substring(1, value.length() - 1) : value)
+                .collect(toList());
     }
 
     private static boolean isAnnotationWithOnlyValueMethod(J.Annotation annotation) {

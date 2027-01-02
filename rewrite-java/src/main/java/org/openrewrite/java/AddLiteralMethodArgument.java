@@ -121,12 +121,12 @@ public class AddLiteralMethodArgument extends Recipe {
                 if (StringUtils.isBlank(primitiveType) || "string".equalsIgnoreCase(primitiveType)) {
                     // a String literal has the type Primitive.String, but a String parameter has the class type
                     parameterType = JavaType.ShallowClass.build("java.lang.String");
-                    valueSource = String.format("\"%s\"", getLiteral());
+                    valueSource = "\"" + escape(String.valueOf(getLiteral()), '"') + "\"";
                     value = String.valueOf(getLiteral());
                     literalType = Primitive.String;
                 } else if("char".equalsIgnoreCase(primitiveType)){
                     parameterType = Primitive.Char;
-                    valueSource = String.format("'%s'", getLiteral());
+                    valueSource = "'" + escape(String.valueOf(getLiteral()), '\'') + "'";
                     String c = String.valueOf(getLiteral());
                     value = c.length() == 1 ? (Object) c.charAt(0) : getLiteral();
                     literalType = Primitive.Char;
@@ -168,6 +168,33 @@ public class AddLiteralMethodArgument extends Recipe {
             int parameters = Math.min(methodType.getParameterNames().size(), methodType.getParameterTypes().size());
             int lastOwn = methodType.hasFlags(Flag.Varargs) ? parameters - 1 : parameters;
             return argumentIndex <= lastOwn;
+        }
+
+        /**
+         * Escapes what would end the literal or, in Kotlin and Groovy, start a template. A backslash stays as it
+         * is, since a literal can be given with its escapes.
+         */
+        private String escape(String text, char quote) {
+            JavaSourceFile sourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
+            String language = sourceFile == null ? "" : sourceFile.getClass().getName();
+            boolean templates = language.startsWith("org.openrewrite.kotlin.") || language.startsWith("org.openrewrite.groovy.");
+            StringBuilder escaped = new StringBuilder();
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '\\' && i + 1 < text.length()) {
+                    escaped.append(c).append(text.charAt(++i));
+                } else if (c == '\n') {
+                    escaped.append("\\n");
+                } else if (c == '\r') {
+                    escaped.append("\\r");
+                } else {
+                    if (c == quote || c == '$' && templates) {
+                        escaped.append('\\');
+                    }
+                    escaped.append(c);
+                }
+            }
+            return escaped.toString();
         }
 
         /**

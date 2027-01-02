@@ -26,8 +26,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.SearchResult;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -100,6 +99,17 @@ public class AddMethodParameter extends Recipe {
                     if (parameter instanceof J.VariableDeclarations && ((J.VariableDeclarations) parameter).getVariables().get(0).getSimpleName().equals(parameterName)) {
                         return method;
                     }
+                }
+                if (method.getBody() != null) {
+                    KeepReadingField keepReadingField = new KeepReadingField(getCursor());
+                    J.Block body = (J.Block) keepReadingField.visitNonNull(method.getBody(), ctx, getCursor());
+                    if (keepReadingField.isNameTaken()) {
+                        return method;
+                    }
+                    for (JavaType.FullyQualified owner : keepReadingField.staticOwners) {
+                        maybeAddImport(owner);
+                    }
+                    method = method.withBody(body);
                 }
                 J.VariableDeclarations parameter = createParameter(method);
                 method = autoFormat(addParameter(method, parameter), parameter, ctx, getCursor().getParentTreeCursor());
@@ -188,9 +198,8 @@ public class AddMethodParameter extends Recipe {
         }
 
         private TypeTree createTypeTree(String typeName) {
-            int arrayIndex = typeName.lastIndexOf('[');
-            if (arrayIndex != -1) {
-                TypeTree elementType = createTypeTree(typeName.substring(0, arrayIndex));
+            if (typeName.endsWith("]") && !typeName.startsWith("?")) {
+                TypeTree elementType = createTypeTree(typeName.substring(0, typeName.lastIndexOf('[')));
                 return new J.ArrayType(
                         randomId(),
                         Space.EMPTY,
@@ -202,11 +211,11 @@ public class AddMethodParameter extends Recipe {
                 );
             }
             int genericsIndex = typeName.indexOf('<');
-            if (genericsIndex != -1) {
+            if (genericsIndex != -1 && !typeName.startsWith("?")) {
                 TypeTree rawType = createTypeTree(typeName.substring(0, genericsIndex));
                 List<JRightPadded<Expression>> typeParameters = new ArrayList<>();
                 List<JavaType> typeArguments = new ArrayList<>();
-                for (String typeParam : typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')).split(",")) {
+                for (String typeParam : splitTypeArguments(typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')))) {
                     TypeTree typeArgument = createTypeTree(typeParam.trim());
                     typeParameters.add(JRightPadded.build((Expression) typeArgument));
                     typeArguments.add(typeArgumentType(typeArgument));
@@ -237,6 +246,15 @@ public class AddMethodParameter extends Recipe {
                         Markers.EMPTY,
                         null,
                         null
+                );
+            }
+            if (typeName.startsWith("?") && typeName.substring(1).trim().startsWith("super ")) {
+                return new J.Wildcard(
+                        randomId(),
+                        Space.EMPTY,
+                        Markers.EMPTY,
+                        new JLeftPadded<>(Space.SINGLE_SPACE, J.Wildcard.Bound.Super, Markers.EMPTY),
+                        createTypeTree(typeName.substring(typeName.indexOf("super") + "super".length() + 1).trim()).withPrefix(Space.SINGLE_SPACE)
                 );
             }
             if (typeName.startsWith("?") && typeName.contains("extends")) {
@@ -274,6 +292,28 @@ public class AddMethodParameter extends Recipe {
     }
 
     /**
+     * Splits {@code String, Map<String, Integer>} at the first comma, but not at the second.
+     */
+    private static List<String> splitTypeArguments(String typeArguments) {
+        List<String> split = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < typeArguments.length(); i++) {
+            char c = typeArguments.charAt(i);
+            if (c == '<') {
+                depth++;
+            } else if (c == '>') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                split.add(typeArguments.substring(start, i));
+                start = i + 1;
+            }
+        }
+        split.add(typeArguments.substring(start));
+        return split;
+    }
+
+    /**
      * A wildcard has no type of its own, so its type as an argument is the generic type variable the parser makes of
      * it, without the bound {@code Object}, which the parser leaves out.
      */
@@ -305,6 +345,98 @@ public class AddMethodParameter extends Recipe {
                 return SearchResult.found(classDecl);
             }
             return super.visitClassDeclaration(classDecl, ctx);
+        }
+    }
+
+    /**
+     * Selects a field from {@code this} or its class where the new parameter would hide it from the method's body.
+     */
+    private class KeepReadingField extends JavaVisitor<ExecutionContext> {
+        private final Cursor method;
+        private final Set<JavaType.FullyQualified> staticOwners = new LinkedHashSet<>();
+        private boolean hasConflict;
+        private boolean nestedClassReadsLocal;
+        private boolean nestedClassDeclaresLocal;
+
+        KeepReadingField(Cursor method) {
+            this.method = method;
+        }
+
+        /**
+         * Whether the name already belongs to a variable in or around the method, which the parameter would clash
+         * with or hide.
+         */
+        boolean isNameTaken() {
+            return hasConflict || nestedClassReadsLocal && !nestedClassDeclaresLocal;
+        }
+
+        @Override
+        public J visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
+            if (parameterName.equals(variable.getSimpleName())) {
+                if (nestedClasses().isEmpty()) {
+                    hasConflict = true;
+                } else {
+                    nestedClassDeclaresLocal = true;
+                }
+            }
+            return super.visitVariable(variable, ctx);
+        }
+
+        @Override
+        public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+            JavaType.Variable variable = identifier.getFieldType();
+            if (variable == null || !parameterName.equals(identifier.getSimpleName()) || !isReadByName(identifier)) {
+                return identifier;
+            }
+            List<JavaType> nestedClasses = nestedClasses();
+            if (!(variable.getOwner() instanceof JavaType.FullyQualified)) {
+                if (nestedClasses.isEmpty()) {
+                    hasConflict = true;
+                } else {
+                    nestedClassReadsLocal = true;
+                }
+                return identifier;
+            }
+            for (JavaType nestedClass : nestedClasses) {
+                if (TypeUtils.isAssignableTo(variable.getOwner(), nestedClass)) {
+                    return identifier;
+                }
+            }
+            Expression qualifier = ChangeFieldName.qualifier(variable, getCursor());
+            if (qualifier == null) {
+                hasConflict = true;
+                return identifier;
+            }
+            if (variable.hasFlags(Flag.Static)) {
+                staticOwners.add((JavaType.FullyQualified) variable.getOwner());
+            }
+            return new J.FieldAccess(randomId(), identifier.getPrefix(), Markers.EMPTY, qualifier,
+                    JLeftPadded.build(identifier.withPrefix(Space.EMPTY)), identifier.getType());
+        }
+
+        private boolean isReadByName(J.Identifier identifier) {
+            Object parent = getCursor().getParentTreeCursor().getValue();
+            return !(parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getName() == identifier ||
+                     parent instanceof J.VariableDeclarations.NamedVariable &&
+                     ((J.VariableDeclarations.NamedVariable) parent).getName() == identifier ||
+                     // A case label names an enum constant without its class
+                     parent instanceof J.Case && identifier.getFieldType() != null &&
+                     identifier.getFieldType().hasFlags(Flag.Enum));
+        }
+
+        /**
+         * The types of the classes between the cursor and the method.
+         */
+        private List<JavaType> nestedClasses() {
+            List<JavaType> types = new ArrayList<>();
+            for (Cursor c = getCursor(); c != null && c != method; c = c.getParent()) {
+                if (c.getValue() instanceof J.ClassDeclaration) {
+                    types.add(c.<J.ClassDeclaration>getValue().getType());
+                } else if (c.getValue() instanceof J.NewClass && c.<J.NewClass>getValue().getBody() != null) {
+                    types.add(c.<J.NewClass>getValue().getType());
+                }
+            }
+            return types;
         }
     }
 }

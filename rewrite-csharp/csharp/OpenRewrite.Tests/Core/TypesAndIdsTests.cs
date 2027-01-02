@@ -74,6 +74,39 @@ public class TypesAndIdsTests : RewriteTest
     }
 
     [Fact]
+    public void AnUntypedCallThatTheTestHasNoReferenceForFails()
+    {
+        const string source = "class C { void M() { Foo(); } void Foo() { } }";
+
+        var failure = Assert.Throws<FailException>(() => RewriteRun(
+            spec => spec.SetRecipe(new ChangeCall(call => call.WithMethodType(null))),
+            CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
+        ));
+
+        Assert.Contains("MethodInvocation `Bar()` has nothing as MethodType, and the compiler can't resolve it", failure.Message);
+    }
+
+    [Fact]
+    public void AnUntypedCallThatTheInputHasPasses()
+    {
+        const string source = "class C { void M() { Foo(); Missing(); } void Foo() { } }";
+        RewriteRun(
+            spec => spec.SetRecipe(new ChangeCall(call => call)).ExpectInputCompiles(expectedErrors: ["CS0103"]),
+            CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
+        );
+    }
+
+    [Fact]
+    public void UntypedCodeThatCompilesPasses()
+    {
+        const string source = "class C { void M<T>() where T : notnull { Foo(); } void Foo() { } void Bar() { } }";
+        RewriteRun(
+            spec => spec.SetRecipe(new ChangeCall(call => call)),
+            CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
+        );
+    }
+
+    [Fact]
     public void AnOutdatedOwnerOfAVariablePasses()
     {
         const string source = "class C { int Foo(int x) { return x; } }";

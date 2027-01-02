@@ -19,10 +19,13 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.groovy.format.AutoFormatVisitor;
+import org.openrewrite.groovy.format.NormalizeFormatVisitor;
 import org.openrewrite.groovy.format.SpacesVisitor;
+import org.openrewrite.groovy.format.WrappingAndBracesVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.java.style.SpacesStyle;
+import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.StyleHelper;
 
 import static java.util.Collections.singletonList;
@@ -31,6 +34,16 @@ public class GroovyAutoFormatService extends AutoFormatService {
     @Override
     public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
         return new AutoFormatVisitor<>(stopAfter);
+    }
+
+    @Override
+    public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
+        return new NormalizeFormatVisitor<>(stopAfter);
+    }
+
+    @Override
+    public <P> JavaVisitor<P> wrappingAndBracesVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
+        return new WrappingAndBracesVisitor<>(sourceFile.getMarkers().findAll(NamedStyles.class), stopAfter);
     }
 
     @Override

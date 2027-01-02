@@ -294,4 +294,15 @@ class FromTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void fromWithPlatformDefault() {
+        rewriteRun(
+          docker(
+            """
+              FROM --platform=${BUILDPLATFORM:-linux/amd64} alpine:latest
+              """
+          )
+        );
+    }
 }

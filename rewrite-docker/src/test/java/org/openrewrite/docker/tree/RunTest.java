@@ -585,4 +585,20 @@ class RunTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void nestedParenthesesInCommandSubstitution() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              COPY a$(( (1 + (2 * 3)) )) /b
+              USER y
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getStages().getFirst().getInstructions()).hasSize(2)
+            )
+          )
+        );
+    }
 }

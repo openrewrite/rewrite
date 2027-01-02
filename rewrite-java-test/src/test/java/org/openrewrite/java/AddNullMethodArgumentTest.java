@@ -88,4 +88,13 @@ class AddNullMethodArgumentTest implements RewriteTest {
         );
     }
 
+    @Test
+    void ignoreCallWithTooFewArguments() {
+        rewriteRun(
+          spec -> spec.recipe(new AddNullMethodArgument("B foo(..)", 1, "java.lang.Integer", "n2", false)),
+          java(
+            "class A {{ B.foo(); }}"
+          )
+        );
+    }
 }
