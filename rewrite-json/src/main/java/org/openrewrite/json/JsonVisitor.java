@@ -41,16 +41,11 @@ public class JsonVisitor<P> extends TreeVisitor<Json, P> {
         return "json";
     }
 
-    /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
-    /// Use [#maybeAutoFormat(Json, Json, Json, Object, Cursor)] with the cursor of its parent.
-    @Deprecated
     @CheckReturnValue
     public <Y2 extends Json> Y2 maybeAutoFormat(Y2 before, Y2 after, P p) {
         return maybeAutoFormat(before, after, p, getCursor());
     }
 
-    /// @deprecated Use [#maybeAutoFormat(Json, Json, Json, Object, Cursor)].
-    @Deprecated
     @CheckReturnValue
     public <Y2 extends Json> Y2 maybeAutoFormat(Y2 before, Y2 after, P p, Cursor cursor) {
         return maybeAutoFormat(before, after, null, p, cursor);
@@ -66,9 +61,6 @@ public class JsonVisitor<P> extends TreeVisitor<Json, P> {
         return after;
     }
 
-    /// @deprecated Passes `getCursor()` as the parent, which fails when formatting the visited element itself.
-    /// Use [#autoFormat(Json, Object, Cursor)] with the cursor of its parent.
-    @Deprecated
     @CheckReturnValue
     public <Y2 extends Json> Y2 autoFormat(Y2 y, P p) {
         return autoFormat(y, p, getCursor());
