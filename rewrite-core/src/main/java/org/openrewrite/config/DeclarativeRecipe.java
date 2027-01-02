@@ -22,6 +22,7 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.scheduling.RecipeRunCycle;
 
 import java.net.URI;
 import java.time.Duration;
@@ -377,7 +378,37 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
 
         @Override
         public TreeVisitor<?, ExecutionContext> getVisitor(T acc) {
-            return Preconditions.check(bellwether.isPreconditionApplicable(), delegate.getVisitor(acc));
+            TreeVisitor<?, ExecutionContext> v = delegate.getVisitor(acc);
+            return bellwether.isPreconditionApplicable() ? Preconditions.check(true, v) : Preconditions.check(alternative(), v);
+        }
+
+        /**
+         * The visitor the recipe gave {@link ScannedPreconditions#or}, which is only known from the cycle that is running.
+         */
+        private TreeVisitor<?, ExecutionContext> alternative() {
+            return new TreeVisitor<Tree, ExecutionContext>() {
+                private @Nullable TreeVisitor<?, ExecutionContext> find(ExecutionContext ctx) {
+                    RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+                    return cycle == null ? null : cycle.getPreconditions().getAlternative(delegate);
+                }
+
+                @Override
+                public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                    TreeVisitor<?, ExecutionContext> v = find(ctx);
+                    return v != null && v.isAcceptable(sourceFile, ctx);
+                }
+
+                @Override
+                public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                    TreeVisitor<?, ExecutionContext> v = find(ctx);
+                    return v == null ? tree : v.visit(tree, ctx);
+                }
+
+                @Override
+                public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx, Cursor parent) {
+                    return visit(tree, ctx);
+                }
+            };
         }
 
         @Override
