@@ -102,12 +102,16 @@ public class JavaTemplateJavaExtension extends JavaTemplateLanguageExtension {
              * The code that replaces it can start with a word, which would join the keyword.
              */
             private boolean followsKeyword(J expression) {
+                // Other languages have a `J.Return` without the keyword, such as Groovy for the last statement of a method
+                if (!(getCursor().firstEnclosing(JavaSourceFile.class) instanceof J.CompilationUnit)) {
+                    return false;
+                }
                 J child = expression;
                 Cursor cursor = getCursor().getValue() instanceof J ? getCursor() : getCursor().getParentTreeCursor();
                 for (; child.getPrefix().isEmpty(); cursor = cursor.getParentTreeCursor()) {
                     Object parent = cursor.getValue();
-                    if (parent instanceof J.Return || parent instanceof J.Throw || parent instanceof J.Yield ||
-                        parent instanceof J.If.Else) {
+                    if (parent instanceof J.Return || parent instanceof J.Throw || parent instanceof J.If.Else ||
+                        parent instanceof J.Yield && !((J.Yield) parent).isImplicit()) {
                         return true;
                     }
                     if (parent instanceof J.Assert) {

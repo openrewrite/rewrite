@@ -120,7 +120,7 @@ class JavaTemplateTest implements RewriteTest {
               @Override
               public J visitUnary(J.Unary unary, ExecutionContext ctx) {
                   if (unary.getOperator() == J.Unary.Type.Not && unary.getExpression() instanceof J.MethodInvocation) {
-                      return JavaTemplate.apply("#{any(java.util.Collection)}.size() > 0", getCursor(),
+                      return JavaTemplate.apply("#{any(java.util.List)}.size() > 0", getCursor(),
                         unary.getCoordinates().replace(), ((J.MethodInvocation) unary.getExpression()).getSelect());
                   }
                   return super.visitUnary(unary, ctx);
