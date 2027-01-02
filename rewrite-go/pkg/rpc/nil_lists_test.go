@@ -44,6 +44,22 @@ func TestNilAnnotationsCrossTheWireAsAnEmptyList(t *testing.T) {
 	}
 }
 
+func TestNilInListCrossesTheWire(t *testing.T) {
+	for name, before := range map[string][]any{"new list": nil, "changed list": {"a"}} {
+		t.Run(name, func(t *testing.T) {
+			after := []any{"a", nil}
+			var sent []RpcObjectData
+			q := NewSendQueue(100, func(batch []RpcObjectData) { sent = append(sent, batch...) }, NewReferenceMap())
+			q.sendList(after, before, func(v any) any { return v }, nil, false)
+			q.Flush()
+
+			received := NewReceiveQueue(map[int]any{}, func() []RpcObjectData { return sent }).ReceiveList(before, nil)
+
+			require.Equal(t, after, received)
+		})
+	}
+}
+
 func TestNilForClausesCrossTheWireAsEmptyLists(t *testing.T) {
 	id := uuid.New()
 	common := len(sendTree(&java.Empty{ID: id}))

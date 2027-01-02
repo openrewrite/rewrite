@@ -290,6 +290,45 @@ public class TemplateTypesTests : RewriteTest
     }
 
     [Theory]
+    [InlineData("Own<int>")]
+    [InlineData("Own<Own<A>>")]
+    [InlineData("List<Own<int>>")]
+    [InlineData("Outer<int>.Inner")]
+    [InlineData("T")]
+    [InlineData("T[]")]
+    [InlineData("S?")]
+    [InlineData("Dictionary<T, Own<S>>")]
+    [InlineData("Endless<int>")]
+    public void AGenericCallInfersAGenericTypeOfTheFileAndATypeParameter(string type)
+    {
+        var a = Capture.Expression();
+        RewritesIn(type, CSharpPattern.Expression($"Tuple.Create({a})"), CSharpTemplate.Expression($"ValueTuple.Create({a})"),
+            "object o = Tuple.Create(x);", "object o = ValueTuple.Create(x);");
+    }
+
+    [Theory]
+    [InlineData("Own<int>")]
+    [InlineData("Own<T>")]
+    [InlineData("L")]
+    public void AGenericTypeOfTheFileAndATypeParameterConvertToWhatTheyDeriveFrom(string type)
+    {
+        var a = Capture.Expression();
+        RewritesIn(type, CSharpPattern.Expression($"Enumerable.First({a})"), CSharpTemplate.Expression($"Enumerable.Last({a})"),
+            "object o = Enumerable.First(x);", "object o = Enumerable.Last(x);");
+    }
+
+    [Theory]
+    [InlineData("Own<int>")]
+    [InlineData("T")]
+    [InlineData("List<T>")]
+    public void ACapturedGenericTypeOfTheFileOrATypeParameterIsATypeArgument(string type)
+    {
+        var t = Capture.Type();
+        RewritesIn(type, CSharpPattern.Expression($"new List<{t}>().ToArray()"), CSharpTemplate.Expression($"Array.Empty<{t}>()"),
+            $"object o = new List<{type}>().ToArray();", $"object o = Array.Empty<{type}>();");
+    }
+
+    [Theory]
     [InlineData("class Own : List<int> { }")]
     [InlineData("class Own : Base { } class Base : List<int> { }")]
     [InlineData("interface Own : IEnumerable<int> { }")]
@@ -408,6 +447,58 @@ public class TemplateTypesTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(new Applies(CSharpTemplate.Rewrite(before, after))),
             CSharp(InMethod(code, own), InMethod(expected, own)));
+
+    [Theory]
+    [InlineData("A")]
+    [InlineData("T")]
+    public void ACaptureDeclaredWithATypeParameterHasTheTypeOfItsValue(string type)
+    {
+        var array = Capture.Expression("array", type: "E[]", typeParameters: ["E"]);
+        var value = Capture.Expression("value", type: "E", typeParameters: ["E"]);
+        RewritesIn(type, CSharpPattern.Expression($"Array.IndexOf({Capture.Expression("array")}, {Capture.Expression("value")})"), CSharpTemplate.Expression($"Array.LastIndexOf({array}, {value})"),
+            $"{type}[] y = null; int i = Array.IndexOf(y, x);", $"{type}[] y = null; int i = Array.LastIndexOf(y, x);");
+    }
+
+    [Fact]
+    public void ATypeParameterIsAStructWhereItsNullableIsCapturedToo()
+    {
+        var a = Capture.Expression();
+        var b = Capture.Expression();
+        RewritesIn("S", CSharpPattern.Expression($"Tuple.Create({a}, {b})"), CSharpTemplate.Expression($"ValueTuple.Create({a}, {b})"),
+            "S? y = x; object o = Tuple.Create(x, y);", "S? y = x; object o = ValueTuple.Create(x, y);");
+    }
+
+    /// <summary>Rewrites code in a method with type parameters and a parameter <c>x</c> of the type.</summary>
+    private void RewritesIn(string type, CSharpPattern before, CSharpTemplate after, string code, string expected)
+    {
+        string In(string body) =>
+            "using System; using System.Linq; using System.Collections.Generic; class A { } class Endless<T> : List<Endless<Endless<T>>> { } class Outer<T> { public class Inner { } } " +
+            "class Own<T> : List<T>, IComparable<Own<T>> { public int CompareTo(Own<T> o) => 0; } " +
+            $"class C {{ void M<T, S, L>({type} x) where S : struct where L : List<int> {{ {body} }} }}";
+        RewriteRun(spec => spec.SetRecipe(new RewriteRecipe(CSharpTemplate.Rewrite(before, after))), CSharp(In(code), In(expected)));
+    }
+
+    [Theory]
+    [InlineData("Own<int>", "Own<int>", null)]
+    [InlineData("Own<int>", "Own<E>", "E")]
+    [InlineData("Own<A>", "Own<E>", "E : A")]
+    [InlineData("Own<T>", "Own<E>", "E")]
+    [InlineData("Own<int[]>", "Own<E[]>", "E")]
+    [InlineData("Sub", "Own<E>", "E")]
+    [InlineData("L", "Own<E>", "E")]
+    [InlineData("Endless<int>", "Own<E>", "E")]
+    public void AMemberOfAClassOfTheFileIsCalledThroughTheDeclaredTypeOfItsCapture(string type, string declared, string? typeParameter)
+    {
+        const string own = "class Own<T> { public T Go() => default; } class A { }";
+        var x = Capture.Expression("x", type: declared, typeParameters: typeParameter == null ? null : [typeParameter]);
+        string In(string body) =>
+            $"using System; {own} class Sub : Own<string> {{ }} class Endless<T> : Own<Endless<Endless<T>>> {{ }} " +
+            $"class C {{ void M<T, L>({type} x) where L : Own<long> {{ {body} }} }}";
+        RewriteRun(
+            spec => spec.SetRecipe(new RewriteRecipe(CSharpTemplate.Rewrite(
+                CSharpPattern.Expression($"Tuple.Create({Capture.Expression("x")})"), CSharpTemplate.Expression($"{x}.Go()", context: [own])))),
+            CSharp(In("object o = Tuple.Create(x);"), In("object o = x.Go();")));
+    }
 
     private static string InMethod(string code, string own = "") =>
         $"using System; using System.Linq; using System.Numerics; using System.Threading.Tasks; using System.Collections.Generic; {own} class C {{ void M() {{ {code} }} }}";

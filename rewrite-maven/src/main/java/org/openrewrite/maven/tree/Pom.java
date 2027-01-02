@@ -179,7 +179,8 @@ public class Pom {
     }
 
     /**
-     * @param mavenVersion The Maven version that builds the project, which picks the super POM. Null when unknown.
+     * @param mavenVersion The Maven version that builds the project, which picks the super POM and whether the
+     *                     dependency management of dependencies applies. Null when unknown.
      * @see #resolve(Iterable, MavenPomDownloader, ExecutionContext)
      */
     public ResolvedPom resolve(Iterable<String> activeProfiles,

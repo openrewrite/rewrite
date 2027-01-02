@@ -2476,6 +2476,234 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void argumentWithSideEffectIsNotMovedBehindCall() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Marker get(String, Marker)",
+              "Marker.get(name).withParent(parent)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Marker {
+                  final String name;
+                  Marker parent;
+
+                  Marker(String name) {
+                      this.name = name;
+                  }
+
+                  static Marker get(String name) {
+                      return new Marker(name);
+                  }
+
+                  @Deprecated
+                  static Marker get(String name, Marker parent) {
+                      return get(name).withParent(parent);
+                  }
+
+                  Marker withParent(Marker parent) {
+                      this.parent = parent;
+                      return this;
+                  }
+
+                  static String nextName() {
+                      return "next";
+                  }
+
+                  static void usage(Marker parent) {
+                      Marker.get("a", get("b"));
+                      Marker.get("a", parent);
+                      Marker.get(nextName(), parent);
+                  }
+              }
+              """,
+            """
+              class Marker {
+                  final String name;
+                  Marker parent;
+
+                  Marker(String name) {
+                      this.name = name;
+                  }
+
+                  static Marker get(String name) {
+                      return new Marker(name);
+                  }
+
+                  @Deprecated
+                  static Marker get(String name, Marker parent) {
+                      return get(name).withParent(parent);
+                  }
+
+                  Marker withParent(Marker parent) {
+                      this.parent = parent;
+                      return this;
+                  }
+
+                  static String nextName() {
+                      return "next";
+                  }
+
+                  static void usage(Marker parent) {
+                      Marker.get("a", get("b"));
+                      Marker.get("a").withParent(parent);
+                      Marker.get(nextName()).withParent(parent);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentsWithSideEffectsAreNotSwapped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(int, int)",
+              "this.replacement(second, first)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  int count;
+
+                  int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  void old(int first, int second) {
+                      this.replacement(second, first);
+                  }
+
+                  void replacement(int second, int first) {
+                  }
+
+                  void usage() {
+                      old(next(), next());
+                      old(count, next());
+                      old(next(), 1);
+                      old(1, 2);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  int count;
+
+                  int next() {
+                      return count++;
+                  }
+
+                  @Deprecated
+                  void old(int first, int second) {
+                      this.replacement(second, first);
+                  }
+
+                  void replacement(int second, int first) {
+                  }
+
+                  void usage() {
+                      old(next(), next());
+                      old(count, next());
+                      replacement(1, next());
+                      replacement(2, 1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void anonymousClassKeepsItsBody() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.Date <constructor>(int, int, int)",
+              "this(year, month, date, 0, 0)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1);
+              }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  Date date = new Date(127, 0, 1, 0, 0) {
+                      @Override
+                      public String toString() {
+                          return "today";
+                      }
+                  };
+                  Date plain = new Date(127, 0, 1, 0, 0);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void anonymousClassIsNotReplacedByFactoryMethod() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.util.HashMap <constructor>(int)",
+              "HashMap.newHashMap(initialCapacity)",
+              Set.of("java.util.HashMap"),
+              null,
+              null)),
+          java(
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = new HashMap<String, String>(8);
+              }
+              """,
+            """
+              import java.util.HashMap;
+
+              class Test {
+                  HashMap<String, String> map = new HashMap<String, String>(8) {
+                      @Override
+                      public String toString() {
+                          return "map";
+                      }
+                  };
+                  HashMap<String, String> plain = HashMap.newHashMap(8);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void superCallIsNotReplacedByThisCall() {
         //language=java
         rewriteRun(

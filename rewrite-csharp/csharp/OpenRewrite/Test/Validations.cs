@@ -98,7 +98,8 @@ public sealed class Validations
 
     /// <summary>
     /// Whether the nodes of the C# sources a recipe changes are validated as <see cref="ParsedTypes"/> validates parsed
-    /// ones, except for the owners of variables and for code that doesn't compile. Default: enabled.
+    /// ones, except for the owners of variables. In code that doesn't compile, a node the recipe writes still needs some
+    /// type, which a template without the usings or dependencies of what it calls doesn't give it. Default: enabled.
     /// </summary>
     public bool TypesAttributed { get; init; } = true;
 

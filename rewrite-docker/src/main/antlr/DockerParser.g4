@@ -7,6 +7,14 @@ options {
     tokenVocab = DockerLexer;
 }
 
+@parser::members
+{
+    // Docker ends the key at the first space, so in `key = value` the `=` belongs to the value of the old `key value` form
+    private boolean equalsFollowsKey() {
+        return _input.LT(2).getType() == EQUALS && _input.LT(1).getStopIndex() + 1 == _input.LT(2).getStartIndex();
+    }
+}
+
 // Root rule
 dockerfile
     : parserDirective* globalArgs stage+ EOF
@@ -185,11 +193,11 @@ heredoc
     : heredocPreamble NEWLINE heredocBody+
     ;
 
-// Shell command preamble containing heredoc marker(s) and optional shell commands
+// Shell command preamble containing heredoc marker(s) and optional shell commands, before or after a marker
 // For single heredoc: just "<<EOF" or "<<EOF /dest" (for COPY/ADD)
 // For multi heredoc: "<<EOF1 cat >file1 && <<EOF2 cat >file2"
 heredocPreamble
-    : HEREDOC_START preambleElement* ( HEREDOC_START preambleElement* )*
+    : ( preambleElement* HEREDOC_START )+ preambleElement*
     ;
 
 // Elements that can appear in the heredoc preamble (shell command text, destination paths)
@@ -248,7 +256,7 @@ labelPairs
     ;
 
 labelPair
-    : labelKey EQUALS labelValue    // New format: key=value
+    : { equalsFollowsKey() }? labelKey EQUALS labelValue    // New format: key=value
     | labelKey labelOldValue        // Old format: key value
     ;
 
@@ -301,7 +309,7 @@ envPairs
     ;
 
 envPair
-    : envKey EQUALS envValueEquals  // New form: KEY=value (no = in value)
+    : { equalsFollowsKey() }? envKey EQUALS envValueEquals  // New form: KEY=value (no = in value)
     | envKey envValueSpace           // Old form: KEY value (rest of line, can have =)
     ;
 
@@ -343,6 +351,9 @@ sourceList
 sourcePath
     : UNQUOTED_TEXT
     | EQUALS  // Part of a path such as a URL query string (?file=a/b.jar); regrouped by the visitor
+    | LBRACKET  // Part of a path with a character class ([s]erver/*); regrouped by the visitor
+    | RBRACKET
+    | COMMA
     | DOUBLE_QUOTED_STRING
     | SINGLE_QUOTED_STRING
     | ENV_VAR
@@ -359,6 +370,9 @@ destination
 destinationPath
     : UNQUOTED_TEXT
     | EQUALS  // Part of a path such as a URL query string (?file=a/b.jar); regrouped by the visitor
+    | LBRACKET
+    | RBRACKET
+    | COMMA
     | DOUBLE_QUOTED_STRING
     | SINGLE_QUOTED_STRING
     | ENV_VAR

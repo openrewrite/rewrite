@@ -41,6 +41,20 @@ class AutoFormatTest implements RewriteTest {
     }
 
     @Test
+    void keepsChainedPackageClausesAtTheMargin() {
+        rewriteRun(
+          scala(
+            """
+              package com.example
+              package app
+
+              class A
+              """
+          )
+        );
+    }
+
+    @Test
     void formatsWholeCompilationUnit() {
         rewriteRun(
           scala(
