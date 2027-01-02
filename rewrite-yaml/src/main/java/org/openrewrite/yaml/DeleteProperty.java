@@ -143,16 +143,23 @@ public class DeleteProperty extends Recipe {
                 boolean changed = false;
                 String[] carried = {null};
                 boolean[] previousRemoved = {false};
+                Yaml.Sequence.Entry[] previous = {null};
+                List<TemplateDirectives.Line> moved = new ArrayList<>();
                 entries = ListUtils.map(entries, entry -> {
+                    boolean atLineStart = previous[0] != null && endsWithBlockScalar(previous[0].getBlock());
+                    previous[0] = entry;
                     if (isToBeRemoved(entry)) {
                         if (!previousRemoved[0] && carried[0] == null) {
                             // the comment that ends the line before the removed entry moves to what follows it
                             carried[0] = TrailingComments.inlineComment(entry.getPrefix());
                         }
+                        moved.addAll(TemplateDirectives.survivors(entry, atLineStart));
                         previousRemoved[0] = true;
                         return null;
                     }
-                    String prefix = previousRemoved[0] ? TrailingComments.withoutInlineComment(entry.getPrefix()) : entry.getPrefix();
+                    String prefix = previousRemoved[0] ? TemplateDirectives.insert(
+                            TrailingComments.withoutInlineComment(entry.getPrefix()), atLineStart, moved) : entry.getPrefix();
+                    moved.clear();
                     Yaml.Sequence.Entry kept = carried[0] == null && !previousRemoved[0] ? entry :
                             entry.withPrefix((carried[0] == null ? "" : carried[0]) + prefix);
                     carried[0] = trailingComment(entry);
@@ -162,7 +169,7 @@ public class DeleteProperty extends Recipe {
                 Yaml.Sequence.Entry lastEntry = s.getEntries().get(s.getEntries().size() - 1);
                 if (isToBeRemoved(lastEntry) && s.getOpeningBracketPrefix() == null) {
                     TrailingComments.afterRemovingLast(new Cursor(getCursor(), lastEntry),
-                            entries.isEmpty() ? null : entries.get(entries.size() - 1), carried[0]);
+                            entries.isEmpty() ? null : entries.get(entries.size() - 1), carried[0], moved);
                 } else {
                     trailingComment(s, carried[0]);
                 }
@@ -187,13 +194,13 @@ public class DeleteProperty extends Recipe {
                     }
                 }
 
-                return entries.isEmpty() ? toBeRemoved(s) : s.withEntries(entries);
+                return entries.isEmpty() ? toBeRemoved(s.withEntries(entries)) : s.withEntries(entries);
             }
 
             @Override
             public Yaml.Sequence.Entry visitSequenceEntry(Yaml.Sequence.Entry entry, ExecutionContext ctx) {
                 Yaml.Sequence.Entry e = super.visitSequenceEntry(entry, ctx);
-                if (e.getBlock() instanceof Yaml.Mapping && isToBeRemoved(e.getBlock())) {
+                if ((e.getBlock() instanceof Yaml.Mapping || e.getBlock() instanceof Yaml.Sequence) && isToBeRemoved(e.getBlock())) {
                     return toBeRemoved(e);
                 }
                 trailingComment(e, trailingComment(e.getBlock()));
@@ -213,15 +220,19 @@ public class DeleteProperty extends Recipe {
                 // the inline comment that ends the line of the last kept entry, which the parser puts in the prefix
                 // of what follows, so it moves on when the entry after it is deleted
                 String carried = null;
+                List<TemplateDirectives.Line> moved = new ArrayList<>();
+                Yaml.Mapping.Entry previous = null;
                 for (Yaml.Mapping.Entry entry : m.getEntries()) {
+                    boolean atLineStart = previous != null && endsWithBlockScalar(previous);
                     if (isToBeRemoved(entry)) {
                         // Entry is being deleted - capture prefix from the first deleted entry before any kept entries
                         if (entries.isEmpty() && firstDeletedPrefix == null) {
-                            firstDeletedPrefix = entry.getPrefix();
+                            firstDeletedPrefix = TemplateDirectives.withoutLines(entry.getPrefix(), false);
                         }
                         if (carried == null && !previousWasDeleted && !entries.isEmpty()) {
                             carried = extractInlineComment(entry.getPrefix());
                         }
+                        moved.addAll(TemplateDirectives.survivors(entry, atLineStart));
                         changed = true;
                         previousWasDeleted = true;
                     } else if (m.getOpeningBracePrefix() != null) {
@@ -232,14 +243,28 @@ public class DeleteProperty extends Recipe {
                         entries.add(entry);
                         previousWasDeleted = false;
                     } else {
-                        if (entries.isEmpty() && firstDeletedPrefix != null &&
-                            containsOnlyWhitespace(TrailingComments.withoutInlineComment(entry.getPrefix()))) {
+                        boolean takesFirstDeletedPrefix = entries.isEmpty() && firstDeletedPrefix != null &&
+                                containsOnlyWhitespace(TrailingComments.withoutInlineComment(entry.getPrefix()));
+                        if (previousWasDeleted && !takesFirstDeletedPrefix) {
+                            String inline = extractInlineComment(entry.getPrefix());
+                            String own = inline == null ? entry.getPrefix() : entry.getPrefix().substring(inline.length());
+                            own = TemplateDirectives.insert(own, atLineStart, moved);
+                            if (atLineStart && !entries.isEmpty() && !endsWithBlockScalar(entries.get(entries.size() - 1)) &&
+                                TemplateDirectives.startsWithLine(own)) {
+                                own = TrailingComments.lineBreakOf(previous) + own;
+                            }
+                            entry = entry.withPrefix((inline == null ? "" : inline) + own);
+                            moved.clear();
+                        }
+                        if (takesFirstDeletedPrefix) {
                             // the first entry now, without the comment of the deleted line before it, and without
                             // the comments above the deleted first entry, as DeleteKey does; the comment ending the
                             // key line stays
                             String keyLineComment = TrailingComments.inlineComment(firstDeletedPrefix);
                             entry = entry.withPrefix((keyLineComment == null ? "" : keyLineComment) +
-                                    TrailingComments.withoutCommentLines(TrailingComments.withoutInlineComment(firstDeletedPrefix)));
+                                    TemplateDirectives.insert(TrailingComments.withoutCommentLines(
+                                            TrailingComments.withoutInlineComment(firstDeletedPrefix)), false, moved));
+                            moved.clear();
                         } else if (previousWasDeleted && !entries.isEmpty() && !containsNewline(entry.getPrefix())) {
                             entry = entry.withPrefix("\n" + entry.getPrefix());
                         } else if (previousWasDeleted && !entries.isEmpty()
@@ -260,13 +285,14 @@ public class DeleteProperty extends Recipe {
                         previousWasDeleted = false;
                         carried = trailingComment(entry);
                     }
+                    previous = entry;
                 }
                 Yaml.Mapping.Entry lastEntry = m.getEntries().isEmpty() ? null : m.getEntries().get(m.getEntries().size() - 1);
                 if (lastEntry != null && isToBeRemoved(lastEntry) && m.getOpeningBracePrefix() == null) {
                     // the comment that ends the deleted last entry's line goes with it, and the one that ends the
                     // line of the last kept entry takes its place
                     TrailingComments.afterRemovingLast(new Cursor(getCursor(), lastEntry),
-                            entries.isEmpty() ? null : entries.get(entries.size() - 1), carried);
+                            entries.isEmpty() ? null : entries.get(entries.size() - 1), carried, moved);
                 } else {
                     trailingComment(m, carried);
                 }

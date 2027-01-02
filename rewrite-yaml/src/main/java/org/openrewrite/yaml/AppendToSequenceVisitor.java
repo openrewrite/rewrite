@@ -109,7 +109,8 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
             final int lastEntryIndex = entries.size() - 1;
             Yaml.Sequence.Entry existingEntry = entries.get(lastEntryIndex);
             hasDash = existingEntry.isDash();
-            entryPrefix = existingEntry.getPrefix();
+            entryPrefix = TemplateDirectives.withoutLines(existingEntry.getPrefix(),
+                    lastEntryIndex > 0 && TrailingComments.endsWithBlockScalar(entries.get(lastEntryIndex - 1)));
             entryTrailingCommaPrefix = existingEntry.getTrailingCommaPrefix();
             Yaml.Sequence.Block block = existingEntry.getBlock();
             if (block instanceof Yaml.Sequence.Mapping) {

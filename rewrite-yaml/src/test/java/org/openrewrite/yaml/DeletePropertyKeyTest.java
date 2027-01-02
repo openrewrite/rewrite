@@ -941,6 +941,160 @@ class DeletePropertyKeyTest implements RewriteTest {
     }
 
     @Test
+    void deletesTheOnlyPropertyOfAConditionalBlockWithTheBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.backend.serviceName", null, null, null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEndOfAConditionalBlockBeforeADeletedProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.extra", null, null, null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalFirstProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.a", null, null, null)),
+          yaml(
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- end }}
+                {{- if .Values.y }}
+                b: 2
+                {{- end }}
+              """,
+            """
+              spec:
+                {{- if .Values.y }}
+                b: 2
+                {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEnclosingBlockOfADeletedLastProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("spec.backend", null, null, null)),
+          yaml(
+            """
+              {{- if .Values.enabled }}
+              spec:
+                items:
+                  {{- range .Values.items }}
+                  - {{ . }}
+                  {{- end }}
+                backend:
+                  serviceName: x
+              {{- end }}
+              """,
+            """
+              {{- if .Values.enabled }}
+              spec:
+                items:
+                  {{- range .Values.items }}
+                  - {{ . }}
+                  {{- end }}
+              {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEndOfABlockAfterADeletedBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("data.mid", null, null, null)),
+          yaml(
+            """
+              data:
+                {{- if .Values.s }}
+                first: 0
+                mid: |
+                  echo mid
+                {{- end }}
+                other: 1
+              """,
+            """
+              data:
+                {{- if .Values.s }}
+                first: 0
+                {{- end }}
+                other: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsCrlfWhenMovingABlockAfterADeletedBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("data.mid", null, null, null)),
+          yaml(
+            "data:\r\n" +
+            "  first: 0\r\n" +
+            "  {{- if .Values.s }}\r\n" +
+            "  mid: |\r\n" +
+            "    echo mid\r\n" +
+            "  {{- if .Values.t }}\r\n" +
+            "  other: 1\r\n" +
+            "  {{- end }}\r\n" +
+            "  {{- end }}\r\n",
+            "data:\r\n" +
+            "  first: 0\r\n" +
+            "  {{- if .Values.s }}\r\n" +
+            "  {{- if .Values.t }}\r\n" +
+            "  other: 1\r\n" +
+            "  {{- end }}\r\n" +
+            "  {{- end }}\r\n"
+          )
+        );
+    }
+
+    @Test
     void deletesTheFirstEntryOfAFlowMapping() {
         rewriteRun(
           spec -> spec.recipe(new DeleteProperty("a.x", null, null, null)),
@@ -1023,6 +1177,68 @@ class DeletePropertyKeyTest implements RewriteTest {
               # header
 
               b: 2
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalSequenceLeftEmptyWithItsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("list.name", null, null, null)),
+          yaml(
+            """
+              keep: 1
+              list:
+                {{- if .Values.x }}
+                - name: a
+                {{- end }}
+              other: 1
+              """,
+            """
+              keep: 1
+              other: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheKeyLineCommentWhenTheFirstPropertyOfABlockIsDeleted() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("parent.a", null, null, null)),
+          yaml(
+            """
+              parent: # key comment
+                {{- if .Values.x }}
+                a: 1
+                b: 2
+                {{- end }}
+              """,
+            """
+              parent: # key comment
+                {{- if .Values.x }}
+                b: 2
+                {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalKeyWhoseValueEndsTheBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("b", null, null, null)),
+          yaml(
+            """
+              a: 1
+              {{- if .Values.b }}
+              b: {{ .Values.b }}{{- end }}
+              c: 3
+              """,
+            """
+              a: 1
+              c: 3
               """
           )
         );
