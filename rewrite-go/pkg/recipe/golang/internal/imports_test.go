@@ -114,6 +114,22 @@ func TestImportUsesReferenced(t *testing.T) {
 		"no qualifier can spell this name, so its absence says nothing")
 }
 
+func TestUnboundQualifierKeepsOnlyImportsThatMayBindIt(t *testing.T) {
+	alias := "aliased"
+	uses := ImportUses{
+		quals:         map[string]bool{"widget": true, "yaml": true},
+		resolvedQuals: map[string]bool{"yaml": true},
+		qualified:     map[string]map[string]bool{"yaml": {"gopkg.in/yaml.v3": true}},
+		unboundQual:   true,
+	}
+	assert.True(t, uses.Referenced(NewImport("github.com/acme/widgets", nil)))
+	assert.False(t, uses.Referenced(NewImport("gopkg.in/yaml.v2", nil)),
+		"another import took over its qualifier")
+	assert.False(t, uses.Referenced(NewImport("github.com/acme/gadgets", &alias)),
+		"an alias states the name")
+	assert.False(t, uses.Referenced(NewImport("strings", nil)))
+}
+
 func TestUsesOfReadsAttributionAndQualifiers(t *testing.T) {
 	cu, err := parser.NewGoParser().Parse("f.go", `package main
 

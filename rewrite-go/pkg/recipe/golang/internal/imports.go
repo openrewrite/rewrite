@@ -238,6 +238,9 @@ type ImportUses struct {
 	resolvedQuals map[string]bool
 	qualified     map[string]map[string]bool // qualifier to attributed import paths
 	aliases       map[string]map[string]bool // explicit aliases already declared in the file
+	// unboundQual is set when a qualifier has no attribution and no import
+	// implies its name, so some import declares a name its path doesn't spell.
+	unboundQual bool
 }
 
 // UsesOf walks cu once and gathers the signals its imports are judged by.
@@ -248,12 +251,19 @@ func UsesOf(cu *golang.CompilationUnit) ImportUses {
 	for name := range v.qualified {
 		u.resolvedQuals[name] = true
 	}
+	names := map[string]bool{}
 	for _, imp := range ImportsOf(cu) {
+		names[PackageName(imp)] = true
 		if alias := AliasName(imp); alias != "" && alias != "." && alias != "_" {
 			if u.aliases[alias] == nil {
 				u.aliases[alias] = map[string]bool{}
 			}
 			u.aliases[alias][ImportPath(imp)] = true
+		}
+	}
+	for qualifier := range v.quals {
+		if !u.resolvedQuals[qualifier] && !names[qualifier] {
+			u.unboundQual = true
 		}
 	}
 	return u
@@ -280,7 +290,12 @@ func (u ImportUses) Referenced(imp *java.Import) bool {
 			return true
 		}
 	}
-	if u.quals[name] && !u.resolvedQuals[name] {
+	if u.quals[name] {
+		return !u.resolvedQuals[name]
+	}
+	// Which import binds the unbound qualifier is unknown, so it speaks for
+	// every one whose name is a guess. A standard library path spells its name.
+	if u.unboundQual && AliasName(imp) == "" && IsThirdParty(ImportPath(imp)) {
 		return true
 	}
 	// A name no package can declare matches no qualifier, so reading its
