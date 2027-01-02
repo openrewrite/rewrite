@@ -22,16 +22,22 @@ import okhttp3.mockwebserver.QueueDispatcher;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.http.OkHttpSender;
 import org.openrewrite.maven.internal.MavenParsingException;
+import org.openrewrite.maven.internal.resolution.MockMavenServer;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
@@ -46,6 +52,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -422,5 +429,262 @@ class MavenDependencyFailuresTest implements RewriteTest {
                 return document;
             }
         });
+    }
+
+    @Nested
+    class DependencyThatNoLongerDownloads {
+        private MockMavenServer server;
+
+        @BeforeEach
+        void startServer() {
+            server = new MockMavenServer()
+              .pom("org.example", "failing", "1", pom("failing", dependency("failing-transitive", "1")))
+              .pom("org.example", "failing-transitive", "1", pom("failing-transitive"))
+              .pom("org.example", "added", "1", pom("added"))
+              .pom("org.example", "added", "2", pom("added", dependency("added-transitive", "1")))
+              .pom("org.example", "added-transitive", "1", pom("added-transitive"));
+        }
+
+        @AfterEach
+        void stopServer() throws Exception {
+            server.close();
+        }
+
+        @Test
+        void addedDependencyIsUpgraded() {
+            rewriteRun(
+              spec -> recipes(spec, addDependency("1"), upgrade("added", "2"))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing", "1")),
+              pomXml(
+                pom("app", dependency("failing", "1")),
+                spec -> spec
+                  .after(actual -> assertThat(actual)
+                    .contains("Unable to download POM: org.example:failing:1.", dependency("added", "2"))
+                    .actual())
+                  .afterRecipe(pom -> assertThat(compileDependencies(model(pom)))
+                    .containsExactly("added:2", "failing:1", "added-transitive:1", "failing-transitive:1"))
+              )
+            );
+        }
+
+        @Test
+        void addedDependencyIsAddedOnce() {
+            rewriteRun(
+              spec -> recipes(spec, addDependency("1"), addDependency("2"))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing", "1")),
+              pomXml(
+                pom("app", dependency("failing", "1")),
+                spec -> spec.after(actual -> assertThat(actual)
+                  .contains(dependency("added", "2"))
+                  .containsOnlyOnce("<artifactId>added</artifactId>")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void removedDependencyIsAddedAgain() {
+            rewriteRun(
+              spec -> recipes(spec, new RemoveDependency("org.example", "added", null), addDependency("2"))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing", "1")),
+              pomXml(
+                pom("app", dependency("failing", "1"), dependency("added", "1")),
+                spec -> spec.after(actual -> assertThat(actual).contains(dependency("added", "2")).actual())
+              )
+            );
+        }
+
+        @Test
+        void addedDependencyIsInheritedByAModule() {
+            rewriteRun(
+              spec -> recipes(spec, addDependency("1"), upgrade("added", "2"))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing", "1")),
+              pomXml(
+                """
+                  <project>
+                    <groupId>org.example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <modules>
+                      <module>child</module>
+                    </modules>
+                  </project>
+                  """,
+                spec -> spec
+                  .after(actual -> assertThat(actual).contains("<artifactId>added</artifactId>").actual())
+                  .afterRecipe(pom -> assertThat(compileDependencies(model(pom).getModules().getFirst()))
+                    .containsExactlyInAnyOrder("failing:1", "failing-transitive:1", "added:2", "added-transitive:1"))
+              ),
+              mavenProject("child",
+                pomXml(
+                  """
+                    <project>
+                      <parent>
+                        <groupId>org.example</groupId>
+                        <artifactId>parent</artifactId>
+                        <version>1</version>
+                      </parent>
+                      <artifactId>child</artifactId>
+                      <dependencies>
+                    %s
+                      </dependencies>
+                    </project>
+                    """.formatted(dependency("failing", "1"))
+                )
+              )
+            );
+        }
+
+        @Test
+        void newVersionDoesNotKeepOldTransitives() {
+            rewriteRun(
+              spec -> recipes(spec, new ChangePropertyValue("failing.version", "2", null, null))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing", "2")),
+              pomXml(
+                pom("app", dependency("failing", "${failing.version}"))
+                  .replace("  <dependencies>", "  <properties><failing.version>1</failing.version></properties>\n  <dependencies>"),
+                spec -> spec
+                  .after(actual -> assertThat(actual)
+                    .contains("Unable to download POM: org.example:failing:2.")
+                    .actual())
+                  .afterRecipe(pom -> assertThat(compileDependencies(model(pom))).containsExactly("failing:2"))
+              )
+            );
+        }
+
+        @Test
+        void newExclusionLeavesTheModel() {
+            rewriteRun(
+              spec -> recipes(spec, new ExcludeDependency("org.example", "failing-transitive", null))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing", "1")),
+              pomXml(
+                pom("app", dependency("failing", "1")),
+                spec -> spec
+                  .after(actual -> assertThat(actual).contains("<exclusion>").actual())
+                  .afterRecipe(pom -> assertThat(compileDependencies(model(pom))).containsExactly("failing:1"))
+              )
+            );
+        }
+
+        @Test
+        void parentOfDependencyFails() {
+            server
+              .pom("org.example", "failing", "1",
+                """
+                  <project>
+                    <parent>
+                      <groupId>org.example</groupId>
+                      <artifactId>failing-parent</artifactId>
+                      <version>1</version>
+                    </parent>
+                    <artifactId>failing</artifactId>
+                    <dependencies>
+                  %s
+                    </dependencies>
+                  </project>
+                  """.formatted(dependency("failing-transitive", "1")))
+              .pom("org.example", "failing-parent", "1", pom("failing-parent").replace("<dep", "<packaging>pom</packaging><dep"));
+            rewriteRun(
+              spec -> recipes(spec, addDependency("1"), upgrade("added", "2"))
+                .beforeRecipe(sources -> server.unavailable("org.example", "failing-parent", "1")),
+              pomXml(
+                pom("app", dependency("failing", "1")),
+                spec -> spec
+                  .after(actual -> assertThat(actual).contains(dependency("added", "2")).actual())
+                  .afterRecipe(pom -> assertThat(compileDependencies(model(pom)))
+                    .containsExactly("added:2", "failing:1", "added-transitive:1", "failing-transitive:1"))
+              )
+            );
+        }
+
+        @Test
+        void missingVersionGetsNoWarning() {
+            rewriteRun(
+              spec -> recipes(spec,
+                toRecipe(() -> new MavenIsoVisitor<>() {
+                    @Override
+                    public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+                        Xml.Tag t = super.visitTag(tag, ctx);
+                        if (isDependencyTag("org.example", "failing") && t.getChild("version").isPresent()) {
+                            maybeUpdateModel();
+                            return t.withContent(ListUtils.map(t.getContent(), c ->
+                              c instanceof Xml.Tag child && "version".equals(child.getName()) ? null : c));
+                        }
+                        return t;
+                    }
+                }),
+                addDependency("1"),
+                upgrade("added", "2")),
+              pomXml(
+                pom("app", dependency("failing", "1")),
+                spec -> spec
+                  .after(actual -> assertThat(actual)
+                    .contains(dependency("added", "2"))
+                    .doesNotContain("~~")
+                    .actual())
+                  .afterRecipe(pom -> assertThat(compileDependencies(model(pom))).containsExactlyInAnyOrder(
+                    "failing:1", "failing-transitive:1", "added:2", "added-transitive:1"))
+              )
+            );
+        }
+
+        private RecipeSpec recipes(RecipeSpec spec, Recipe... recipes) {
+            return spec
+              .recipes(recipes)
+              .executionContext(ctx())
+              .recipeExecutionContext(ctx())
+              .cycles(1)
+              .expectedCyclesThatMakeChanges(1);
+        }
+
+        private ExecutionContext ctx() {
+            return MavenExecutionContextView.view(new InMemoryExecutionContext())
+              .setAddCentralRepository(false)
+              .setAddLocalRepository(false)
+              .setRepositories(List.of(MavenRepository.builder().id("test").uri(server.baseUrl()).knownToExist(true).build()))
+              .setPomCache(new InMemoryMavenPomCache());
+        }
+
+        private Recipe addDependency(String version) {
+            return new AddDependency("org.example", "added", version, null, null, null, null, null, null, null, null, null);
+        }
+
+        private Recipe upgrade(String artifactId, String version) {
+            return new UpgradeDependencyVersion("org.example", artifactId, version, null, null, null);
+        }
+
+        private MavenResolutionResult model(Xml.Document pom) {
+            return pom.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+        }
+
+        private List<String> compileDependencies(MavenResolutionResult model) {
+            return model.getDependencies().get(Scope.Compile).stream()
+              .map(d -> d.getArtifactId() + ':' + d.getVersion())
+              .toList();
+        }
+
+        private String pom(String artifactId, String... dependencies) {
+            return """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>%s</artifactId>
+                <version>1</version>
+                <dependencies>
+              %s
+                </dependencies>
+              </project>
+              """.formatted(artifactId, String.join("\n", dependencies));
+        }
+
+        private String dependency(String artifactId, String version) {
+            return """
+                  <dependency>
+                    <groupId>org.example</groupId>
+                    <artifactId>%s</artifactId>
+                    <version>%s</version>
+                  </dependency>\
+              """.formatted(artifactId, version);
+        }
     }
 }

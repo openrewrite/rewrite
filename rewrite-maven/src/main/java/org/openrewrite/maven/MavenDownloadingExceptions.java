@@ -21,6 +21,8 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.MavenResolutionResult;
+import org.openrewrite.maven.tree.ResolvedDependency;
+import org.openrewrite.maven.tree.Scope;
 import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
@@ -29,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static java.util.Collections.emptyMap;
 import static org.openrewrite.maven.MavenVisitor.*;
 
 @Getter
@@ -46,8 +49,20 @@ public class MavenDownloadingExceptions extends Exception {
     @Nullable
     private MavenResolutionResult partialResult;
 
+    /**
+     * What was collected for every scope, including the ones that failed. A dependency whose pom could not be
+     * downloaded is there without its transitive dependencies, and one that has no version is not there.
+     * Empty when the failure came before any dependency was collected.
+     */
+    private Map<Scope, List<ResolvedDependency>> collected = emptyMap();
+
     public MavenDownloadingExceptions setPartialResult(@Nullable MavenResolutionResult partialResult) {
         this.partialResult = partialResult;
+        return this;
+    }
+
+    public MavenDownloadingExceptions setCollected(Map<Scope, List<ResolvedDependency>> collected) {
+        this.collected = collected;
         return this;
     }
 

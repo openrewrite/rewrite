@@ -35,14 +35,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * exist; everything else 404s. Records requests so tests can count network traffic (proving the warm / known-absent
  * paths are truly zero-I/O).
  */
-class MockMavenServer implements AutoCloseable {
+public class MockMavenServer implements AutoCloseable {
 
     private final MockWebServer server = new MockWebServer();
     private final Map<String, byte[]> pomsByPath = new ConcurrentHashMap<>();
     private final Set<String> unavailablePaths = ConcurrentHashMap.newKeySet();
     final List<String> requests = new CopyOnWriteArrayList<>();
 
-    MockMavenServer() {
+    public MockMavenServer() {
         server.setDispatcher(new Dispatcher() {
             @Override
             public @NonNull MockResponse dispatch(RecordedRequest request) {
@@ -68,13 +68,13 @@ class MockMavenServer implements AutoCloseable {
         }
     }
 
-    MockMavenServer pom(String groupId, String artifactId, String version, String xml) {
+    public MockMavenServer pom(String groupId, String artifactId, String version, String xml) {
         pomsByPath.put(path(groupId, artifactId, version), xml.getBytes(StandardCharsets.UTF_8));
         return this;
     }
 
     /** Answer requests for this pom with a server error, so it is unavailable rather than missing. */
-    MockMavenServer unavailable(String groupId, String artifactId, String version) {
+    public MockMavenServer unavailable(String groupId, String artifactId, String version) {
         unavailablePaths.add(path(groupId, artifactId, version));
         return this;
     }
@@ -98,7 +98,7 @@ class MockMavenServer implements AutoCloseable {
         return "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/" + artifactId + "-" + version + ".pom";
     }
 
-    String baseUrl() {
+    public String baseUrl() {
         return server.url("/").toString();
     }
 

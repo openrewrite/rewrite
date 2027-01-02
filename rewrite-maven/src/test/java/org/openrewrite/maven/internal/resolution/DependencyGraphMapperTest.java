@@ -136,6 +136,7 @@ class DependencyGraphMapperTest {
             // Resolvable scopes are populated; the failing Test scope is omitted.
             assertThat(partial).containsKeys(Scope.Compile, Scope.Runtime, Scope.Provided).doesNotContainKey(Scope.Test);
             assertThat(coordinates(partial.get(Scope.Compile))).containsExactly("present");
+            assertThat(coordinates(thrown.getCollected().get(Scope.Test))).containsExactly("down", "present");
         }
     }
 
