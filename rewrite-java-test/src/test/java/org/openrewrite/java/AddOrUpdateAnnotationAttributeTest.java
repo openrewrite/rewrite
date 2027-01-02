@@ -3673,4 +3673,45 @@ class AddOrUpdateAnnotationAttributeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepApartFromNextWord() {
+        rewriteRun(
+          spec -> spec.recipe(new AddOrUpdateAnnotationAttribute("java.lang.Deprecated", "since", null, null, null, null)),
+          java(
+            """
+              class A {
+                  @Deprecated(since = "1")final int a = 1;
+                  @Deprecated(since = "1")int b;
+                  @Deprecated(since = "1")<T> void c(@Deprecated(since = "1")T t) {
+                  }
+                  public @Deprecated(since = "1")void d() {
+                  }
+                  @Deprecated(since = "1")@SafeVarargs static void e(String... s) {
+                  }
+                  @Deprecated(since = "1") int f;
+              }
+
+              @Deprecated(since = "1")class B {
+              }
+              """,
+            """
+              class A {
+                  @Deprecated()final int a = 1;
+                  @Deprecated()int b;
+                  @Deprecated<T> void c(@Deprecated()T t) {
+                  }
+                  public @Deprecated()void d() {
+                  }
+                  @Deprecated@SafeVarargs static void e(String... s) {
+                  }
+                  @Deprecated int f;
+              }
+
+              @Deprecated()class B {
+              }
+              """
+          )
+        );
+    }
 }
