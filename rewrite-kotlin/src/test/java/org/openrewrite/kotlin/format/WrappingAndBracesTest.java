@@ -69,6 +69,20 @@ class WrappingAndBracesTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepSpaceBeforeImportOnTheSameLine() {
+        rewriteRun(
+          spec -> spec.recipe(new org.openrewrite.java.format.WrappingAndBraces()),
+          kotlin(
+            """
+              package a import java.util.ArrayList import java.util.LinkedList
+
+              val x = ArrayList<LinkedList<String>>()
+              """
+          )
+        );
+    }
+
     private static Consumer<RecipeSpec> wrappingAndBraces(UnaryOperator<SpacesStyle> spaces,
                                                           UnaryOperator<WrappingAndBracesStyle> wrapping) {
         return spec -> spec

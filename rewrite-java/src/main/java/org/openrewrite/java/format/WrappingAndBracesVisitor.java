@@ -402,7 +402,10 @@ public class WrappingAndBracesVisitor<P> extends JavaIsoVisitor<P> {
                     }
                     break;
                 case IMPORT_PREFIX:
-                    space = withWhitespace(space, space.getWhitespace().replace(" ", ""));
+                    // Without a line break, the space can be all that separates the import from the code before it, as in Kotlin's `package a import b.C`
+                    if (StringUtils.hasLineBreak(space.getWhitespace())) {
+                        space = withWhitespace(space, space.getWhitespace().replace(" ", ""));
+                    }
                 default:
                     if (getCursor().getValue() instanceof TypeTree && Boolean.TRUE.equals(getCursor().getParentTreeCursor().pollMessage("annotations-wrapped"))) {
                         space = withWhitespace(space, "\n");
