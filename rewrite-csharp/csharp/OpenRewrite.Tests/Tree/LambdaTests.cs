@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.CSharp;
+using OpenRewrite.Java;
 using OpenRewrite.Test;
 
 namespace OpenRewrite.Tests.Tree;
@@ -972,6 +974,35 @@ public class LambdaTests : RewriteTest
                 }
                 """
             )
+        );
+    }
+
+    [Theory]
+    [InlineData("ByRef d = ([DisallowNull] /* a */ string x, [DisallowNull][In] ref string y) => { };")]
+    [InlineData("Action<string, string> d = ( [DisallowNull] x, y ) => { };")]
+    [InlineData("Action<string> d = delegate ([DisallowNull] string x) { };")]
+    public void AttributesOnParameters(string declaration)
+    {
+        RewriteRun(
+            CSharp(
+                $$"""
+                using System;
+                using System.Diagnostics.CodeAnalysis;
+                using System.Runtime.InteropServices;
+                class Foo {
+                    delegate void ByRef(string x, ref string y);
+                    void Bar() {
+                        {{declaration}}
+                    }
+                }
+                """
+            ).AfterRecipe(cu =>
+            {
+                var parameter = Assert.IsType<AnnotatedStatement>(FindFirst<Lambda>(cu)!.Params.Elements[0].Element);
+                var attribute = Assert.Single(Assert.Single(parameter.AttributeLists).Attributes).Element;
+                Assert.Equal("System.Diagnostics.CodeAnalysis.DisallowNullAttribute",
+                    TypeUtils.GetFullyQualifiedName(attribute.AnnotationType.Type));
+            })
         );
     }
 }
