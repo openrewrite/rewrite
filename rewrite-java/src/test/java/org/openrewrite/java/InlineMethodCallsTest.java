@@ -2826,4 +2826,129 @@ class InlineMethodCallsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void callOnSuperStillRunsAnOverrideOfTheReplacement() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(int)",
+            "this.replacement(String.valueOf(i))",
+            null,
+            null,
+            null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  String old(int i) {
+                      return replacement(String.valueOf(i));
+                  }
+
+                  String replacement(String s) {
+                      return s;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Sub extends Lib {
+                  @Override
+                  String replacement(String s) {
+                      return "overridden";
+                  }
+
+                  String usage() {
+                      return super.old(1);
+                  }
+              }
+              """,
+            """
+              class Sub extends Lib {
+                  @Override
+                  String replacement(String s) {
+                      return "overridden";
+                  }
+
+                  String usage() {
+                      return this.replacement(String.valueOf(1));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callOnSuperPassesThisAsAnArgument() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old()",
+            "String.valueOf(this)",
+            null,
+            null,
+            null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  String old() {
+                      return String.valueOf(this);
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Sub extends Lib {
+                  String usage() {
+                      return super.old();
+                  }
+              }
+              """,
+            """
+              class Sub extends Lib {
+                  String usage() {
+                      return String.valueOf(this);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callOnSuperOfAnOuterClassStays() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old()",
+            "this.replacement()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  void old() {
+                      replacement();
+                  }
+
+                  void replacement() {}
+              }
+              """
+          ),
+          java(
+            """
+              class Sub extends Lib {
+                  class Inner {
+                      void usage() {
+                          Sub.super.old();
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }
