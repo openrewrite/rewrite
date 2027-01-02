@@ -38,6 +38,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.JavadocParser;
+import org.openrewrite.java.internal.EscapedComments;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.marker.*;
 import org.openrewrite.java.tree.*;
@@ -64,7 +65,6 @@ import static org.openrewrite.internal.StringUtils.countOccurrences;
 import static org.openrewrite.internal.StringUtils.indexOf;
 import static org.openrewrite.internal.StringUtils.indexOfNextNonWhitespace;
 import static org.openrewrite.java.tree.Space.EMPTY;
-import static org.openrewrite.java.tree.Space.format;
 
 /**
  * Maps the compiler internal AST to the Rewrite {@link J} AST.
@@ -84,6 +84,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
     @Nullable
     private final FileAttributes fileAttributes;
 
+    private final EscapedComments escapedComments;
     private final String source;
     private final Charset charset;
     private final boolean charsetBomMarked;
@@ -113,7 +114,8 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
                                          Context context) {
         this.sourcePath = sourcePath;
         this.fileAttributes = fileAttributes;
-        this.source = source.readFully();
+        this.escapedComments = EscapedComments.of(source.readFully());
+        this.source = escapedComments.getSource();
         this.charset = source.getCharset();
         this.charsetBomMarked = source.isCharsetBomMarked();
         this.styles = styles;
@@ -203,7 +205,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
 
     @Override
     public J visitErroneous(ErroneousTree node, Space fmt) {
-        String erroneousNode = source.substring(((JCTree) node).getStartPosition(), ((JCTree) node).getEndPosition(endPosTable));
+        String erroneousNode = escapedComments.restore(source.substring(((JCTree) node).getStartPosition(), ((JCTree) node).getEndPosition(endPosTable)));
         return new J.Erroneous(
                 randomId(),
                 fmt,
@@ -929,7 +931,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             int saveCursor = cursor;
             int endCursor = max(endPos(pattern), cursor);
             cursor = endCursor;
-            return new J.Unknown(randomId(), whitespace(), Markers.EMPTY, new J.Unknown.Source(randomId(), whitespace(), Markers.EMPTY, source.substring(saveCursor, endCursor)));
+            return new J.Unknown(randomId(), whitespace(), Markers.EMPTY, new J.Unknown.Source(randomId(), whitespace(), Markers.EMPTY, escapedComments.restore(source.substring(saveCursor, endCursor))));
 
         }
     }
@@ -1766,7 +1768,7 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
             if (startPos == endPos) {
                 endPos = startPos + 1; // For cases where the error node is a single character like "/"
             }
-            String erroneousNode = source.substring(startPos, endPos);
+            String erroneousNode = escapedComments.restore(source.substring(startPos, endPos));
             return new J.Erroneous(
                     randomId(),
                     fmt,
@@ -2643,8 +2645,19 @@ public class ReloadableJava25ParserVisitor extends TreePathScanner<J, Space> {
         return annotations;
     }
 
+    private Space format(String formatting) {
+        return format(formatting, 0, formatting.length());
+    }
+
+    private Space format(String formatting, int beginIndex, int toIndex) {
+        return escapedComments.restore(Space.format(formatting, beginIndex, toIndex));
+    }
+
     Space formatWithDocComment(String prefix, JCTree tree) {
         Space fmt = format(prefix);
+        if (EscapedComments.isIn(fmt)) {
+            return fmt;
+        }
         Tokens.Comment docComment = docCommentTable.getComment(tree);
         if (docComment == null) {
             return fmt;

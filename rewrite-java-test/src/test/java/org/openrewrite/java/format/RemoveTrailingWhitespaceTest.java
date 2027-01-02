@@ -73,4 +73,26 @@ class RemoveTrailingWhitespaceTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void codeAfterEscapedEndOfComment() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  String s = /*\\u002a\\u002f \"""
+                      a\\u0020\\s\s\s
+                      b\""";\s\s
+              }
+              """,
+            """
+              class Test {
+                  String s = /*\\u002a\\u002f \"""
+                      a\\u0020\\s\s\s
+                      b\""";
+              }
+              """
+          )
+        );
+    }
 }
