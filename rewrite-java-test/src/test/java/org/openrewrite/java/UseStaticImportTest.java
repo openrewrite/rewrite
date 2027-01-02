@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java;
 
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
@@ -920,6 +921,62 @@ class UseStaticImportTest implements RewriteTest {
                   int n = Lib.one();
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void keepNamedImportsWhereAStarWouldClash() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("java.lang.StrictMath *(..)")),
+          java(
+            """
+              import static java.lang.Math.*;
+
+              class Test {
+                  double d = StrictMath.sin(1) + StrictMath.cos(1) + StrictMath.tan(1);
+                  int i = max(1, 2);
+              }
+              """,
+            """
+              import static java.lang.Math.*;
+              import static java.lang.StrictMath.cos;
+              import static java.lang.StrictMath.sin;
+              import static java.lang.StrictMath.tan;
+
+              class Test {
+                  double d = sin(1) + cos(1) + tan(1);
+                  int i = max(1, 2);
+              }
+              """,
+            spec -> spec.markers(JavaSourceSet.build("main", emptyList()))
+          )
+        );
+    }
+
+    @Test
+    void foldWhereNoUsedNameClashes() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("java.lang.StrictMath *(..)")),
+          java(
+            """
+              import static java.util.Collections.*;
+
+              class Test {
+                  double d = StrictMath.sin(1) + StrictMath.cos(1) + StrictMath.tan(1);
+                  Object o = emptyList();
+              }
+              """,
+            """
+              import static java.lang.StrictMath.*;
+              import static java.util.Collections.*;
+
+              class Test {
+                  double d = sin(1) + cos(1) + tan(1);
+                  Object o = emptyList();
+              }
+              """,
+            spec -> spec.markers(JavaSourceSet.build("main", emptyList()))
           )
         );
     }
