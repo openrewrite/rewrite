@@ -316,7 +316,8 @@ class ScalaTreeVisitor(
   /**
    * Where the end marker closing `tree` starts and where its name starts. Dotty stretches the
    * span of a tree closed by `end` over the marker, so the span ends with the name the tree's kind
-   * requires, and `end` is the first thing on that line.
+   * requires, and `end` is the first thing on that line. The spans of the trees around it stretch
+   * too, so the marker belongs to the innermost tree that fits.
    */
   private[internal] def endMarkerOf(tree: Trees.Tree[?]): Option[(Int, Int)] = {
     val name = endMarkerName(tree)
@@ -327,9 +328,23 @@ class ScalaTreeVisitor(
     if (nameStart < 0 || !source.startsWith(name, if (quoted) nameStart + 1 else nameStart)) return None
     val endStart = indexOfNextNonWhitespace(source.lastIndexOf('\n', nameStart - 1) + 1)
     val afterEnd = endStart + "end".length
-    if (source.startsWith("end", endStart) && afterEnd < nameStart && indexOfNextNonWhitespace(afterEnd) == nameStart) {
+    if (source.startsWith("end", endStart) && afterEnd < nameStart && indexOfNextNonWhitespace(afterEnd) == nameStart &&
+      !endsWithNested(tree, name)) {
       Some((endStart, nameStart))
     } else None
+  }
+
+  /** Whether a tree inside `tree` ends where `tree` does and takes the same name in an end marker. */
+  private def endsWithNested(tree: Trees.Tree[?], name: String): Boolean = {
+    var found = false
+    new untpd.UntypedTreeTraverser {
+      override def traverse(t: untpd.Tree)(using Context): Unit =
+        if (!found) {
+          found = (t ne tree) && t.span.exists && t.span.end == tree.span.end && endMarkerName(t) == name
+          if (!found) traverseChildren(t)
+        }
+    }.traverse(tree.asInstanceOf[untpd.Tree])
+    found
   }
 
   private def endMarkerName(tree: Trees.Tree[?]): String = tree match {
@@ -2622,7 +2637,7 @@ class ScalaTreeVisitor(
               }
             } else if (cursor < newEnd && cursor >= 0 && newEnd <= source.length) {
               val remaining = source.substring(cursor, newEnd)
-              val closeBraceIndex = remaining.lastIndexOf('}')
+              val closeBraceIndex = positionOfLastIn(remaining, "}", remaining.length)
               if (closeBraceIndex >= 0) {
                 endSpace = ScalaSpace.format(remaining.substring(0, closeBraceIndex))
                 updateCursor(cursor + closeBraceIndex + 1)
@@ -4296,7 +4311,7 @@ class ScalaTreeVisitor(
             cursor = endPos
           } else {
             val remaining = source.substring(cursor, Math.min(endPos, source.length))
-            val closeBraceIdx = remaining.lastIndexOf('}')
+            val closeBraceIdx = positionOfLastIn(remaining, "}", remaining.length)
             if (closeBraceIdx >= 0) {
               endSpace = ScalaSpace.format(remaining.substring(0, closeBraceIdx))
               cursor += closeBraceIdx + 1
@@ -5957,7 +5972,7 @@ class ScalaTreeVisitor(
         } else Space.EMPTY
       } else if (cursor < classEnd && classEnd <= source.length) {
         val remaining = source.substring(cursor, classEnd)
-        val closeBraceIndex = remaining.lastIndexOf("}")
+        val closeBraceIndex = positionOfLastIn(remaining, "}", remaining.length)
         if (closeBraceIndex >= 0) {
           cursor += closeBraceIndex + 1
           ScalaSpace.format(remaining.substring(0, closeBraceIndex))
@@ -7778,9 +7793,10 @@ class ScalaTreeVisitor(
     if (cursor < matchEnd && matchEnd <= source.length) {
       val remaining = source.substring(cursor, matchEnd)
       if (hasClosingBrace) {
-        val closeIdx = remaining.lastIndexOf('}')
-        if (closeIdx > 0) {
+        val closeIdx = positionOfLastIn(remaining, "}", remaining.length)
+        if (closeIdx >= 0) {
           matchEndSpace = ScalaSpace.format(remaining.substring(0, closeIdx))
+          cursor += closeIdx + 1
         }
       }
     }
@@ -8483,8 +8499,8 @@ class ScalaTreeVisitor(
       cursor = endPos
       ScalaSpace.format(remaining)
     } else {
-      val closeBrace = remaining.lastIndexOf('}')
-      if (closeBrace > 0) {
+      val closeBrace = positionOfLastIn(remaining, "}", remaining.length)
+      if (closeBrace >= 0) {
         cursor += closeBrace + 1
         ScalaSpace.format(remaining.substring(0, closeBrace))
       } else {
@@ -10043,7 +10059,8 @@ class ScalaTreeVisitor(
    * next modifier or keyword.
    */
   private def skipSoftModifiers(text: String, from: Int, mapped: List[(String, J.Modifier.Type)]): Int = {
-    val skipped = Tokens.softModifierNames.map(_.toString).filterNot(name => mapped.exists(_._1 == name))
+    val skipped = (Tokens.softModifierNames.map(_.toString) ++ importedSoftModifiers)
+      .filterNot(name => mapped.exists(_._1 == name))
     var next = indexOfNextNonWhitespace(from, text)
     var softModifier = skipped.find(isWordAt(text, next, _))
     while (softModifier.isDefined) {
@@ -10052,6 +10069,9 @@ class ScalaTreeVisitor(
     }
     next
   }
+
+  /** Soft modifiers that need a language import, which Dotty leaves out of `Tokens.softModifierNames`. */
+  private val importedSoftModifiers: Set[String] = Set("erased", "tracked", "update", "consume")
 
   /** The only modifier legal on a method parameter, aside from `using` and `implicit` on its clause. */
   private val inlineKeyword: List[(String, J.Modifier.Type)] = List(("inline", J.Modifier.Type.LanguageExtension))

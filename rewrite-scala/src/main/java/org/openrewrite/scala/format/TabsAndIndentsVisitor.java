@@ -25,6 +25,7 @@ import org.openrewrite.scala.ScalaIsoVisitor;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.scala.marker.AsInstanceOfPrefix;
 import org.openrewrite.scala.marker.ChainedPackage;
+import org.openrewrite.scala.marker.EndMarker;
 import org.openrewrite.scala.marker.GivenWith;
 import org.openrewrite.scala.marker.IndentedSyntax;
 import org.openrewrite.scala.marker.MethodBodyEqualsPrefix;
@@ -119,6 +120,10 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
         ValVarKeyword valVar = markers.findFirst(ValVarKeyword.class).orElse(null);
         if (valVar != null && valVar.beforeKeyword().indexOf('\n') >= 0 && valVar.beforeKeyword().trim().isEmpty()) {
             markers = markers.setByType(valVar.copy(valVar.id(), reindent(valVar.beforeKeyword(), anchor)));
+        }
+        EndMarker end = markers.findFirst(EndMarker.class).orElse(null);
+        if (end != null && hasLineBreak(end.getBeforeEnd())) {
+            markers = markers.setByType(end.withBeforeEnd(indentTo(end.getBeforeEnd(), anchor + style.getIndentSize(), anchor)));
         }
         return markers == tree.getMarkers() ? tree : tree.withMarkers(markers);
     }
@@ -306,6 +311,11 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
                 return indentTo(space, indent + style.getIndentSize(), indent);
             }
             Cursor parent = getCursor().getParentOrThrow();
+            J parentTree = parentTree(getCursor());
+            if (parentTree != null && parentTree.getMarkers().findFirst(EndMarker.class).isPresent()) {
+                int indent = anchor(parent);
+                return indentTo(space, indent + style.getIndentSize(), indent);
+            }
             if (parent.getValue() instanceof J.Try.Catch) {
                 Cursor tryCursor = parent.dropParentUntil(J.Try.class::isInstance);
                 int indent = anchor(tryCursor);

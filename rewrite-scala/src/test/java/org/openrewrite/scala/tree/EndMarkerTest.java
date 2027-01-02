@@ -56,6 +56,14 @@ class EndMarkerTest implements RewriteTest {
                 case E, F
               end D
               """
+          ),
+          scala(
+            """
+              object G:
+                type H =
+                  Int
+                end H
+              """
           )
         );
     }
@@ -210,6 +218,13 @@ class EndMarkerTest implements RewriteTest {
                   def twice = i * 2
                 }
                 end extension
+                extension (i: Int) { def thrice = i * 3}
+                end extension
+                def f(i: Int) =
+                  i match {
+                    case _ => 1
+                  }
+                  end match
               """
           )
         );
@@ -223,6 +238,87 @@ class EndMarkerTest implements RewriteTest {
               class A:
                 def x = 1
               end /* a /* b */ c */ A
+              """
+          )
+        );
+    }
+
+    @Test
+    void closesOnlyTheInnermostOfNestedElementsOfOneKind() {
+        rewriteRun(
+          scala(
+            """
+              object O:
+                def f(a: Boolean, i: Int): Unit =
+                  if a then
+                    println(1)
+                  else if !a then
+                    if a then
+                      println(2)
+                    end if
+                  i match
+                    case 1 =>
+                      i match
+                        case _ => println(3)
+                      end match
+              """
+          ),
+          scala(
+            """
+              object A:
+                class A:
+                  def x = 1
+                end A
+              """
+          )
+        );
+    }
+
+    @Test
+    void objectNamedLikeItsPackage() {
+        rewriteRun(
+          scala(
+            """
+              package p.util
+
+              object util:
+                def x = 1
+              end util
+              """
+          )
+        );
+    }
+
+    @Test
+    void chainedAndQuotedPackages() {
+        rewriteRun(
+          scala(
+            """
+              package a
+              package b:
+                object O
+              end b
+              """
+          ),
+          scala(
+            """
+              package a.`type`:
+                object P
+              end `type`
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentHoldingABraceBeforeEnd() {
+        rewriteRun(
+          scala(
+            """
+              class A {
+                def x = 1
+              } // }
+              end A
               """
           )
         );

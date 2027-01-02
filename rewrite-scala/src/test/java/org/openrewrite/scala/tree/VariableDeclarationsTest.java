@@ -219,6 +219,34 @@ class VariableDeclarationsTest implements RewriteTest {
     }
 
     @Test
+    void softModifiersEnabledByAnImport() {
+        rewriteRun(
+          // `erased` and `tracked` are not mapped yet, so they are held as whitespace.
+          spec -> spec.typeValidationOptions(TypeValidation.builder().allowNonWhitespaceInWhitespace(true).build()),
+          scala(
+            """
+              import language.experimental.erasedDefinitions
+              object Test {
+                erased val a = 1
+                private erased val b = 2
+              }
+              """
+          ),
+          scala(
+            """
+              import scala.language.experimental.modularity
+              class A(tracked val x: Int)
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration a = (J.ClassDeclaration) cu.getStatements().get(1);
+                J.VariableDeclarations x = (J.VariableDeclarations) a.getPrimaryConstructor().get(0);
+                assertThat(x.getModifiers()).extracting(J.Modifier::getKeyword).containsExactly("val");
+            })
+          )
+        );
+    }
+
+    @Test
     void commentsAroundValDefinition() {
         rewriteRun(
           scala(

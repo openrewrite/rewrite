@@ -120,9 +120,9 @@ class ScalaASTConverter {
 
         statements.addAll(convertBody(rawStats, visitor))
         if (packageDecl != null) {
-          visitor.endMarkerOf(pkgDef).foreach { case (endStart, nameStart) =>
+          visitor.endMarkerOf(innermost).foreach { case (endStart, nameStart) =>
             packageDecl = visitor.endMarkerAfter(packageDecl, endStart, nameStart,
-              Math.max(0, pkgDef.span.end - visitor.getOffsetAdjustment))
+              Math.max(0, innermost.span.end - visitor.getOffsetAdjustment))
           }
         }
       case _ =>

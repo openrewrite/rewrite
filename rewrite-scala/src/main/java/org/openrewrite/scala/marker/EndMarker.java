@@ -20,6 +20,7 @@ import lombok.With;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
 import org.openrewrite.java.marker.Quoted;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Marker;
@@ -54,6 +55,8 @@ public class EndMarker implements Marker {
             return asWritten(((J.MethodDeclaration) j).getName());
         } else if (j instanceof J.VariableDeclarations) {
             return asWritten(((J.VariableDeclarations) j).getVariables().get(0).getName());
+        } else if (j instanceof S.TypeAlias) {
+            return asWritten(((S.TypeAlias) j).getName());
         } else if (j instanceof S.AnonymousGiven) {
             return "given";
         } else if (j instanceof S.PatternDefinition) {
@@ -61,8 +64,11 @@ public class EndMarker implements Marker {
         } else if (j instanceof S.ExtensionMethods) {
             return "extension";
         } else if (j instanceof J.Package) {
-            String packageName = ((J.Package) j).getPackageName();
-            return packageName.substring(packageName.lastIndexOf('.') + 1);
+            Expression name = ((J.Package) j).getExpression();
+            if (name instanceof J.FieldAccess) {
+                return asWritten(((J.FieldAccess) name).getName());
+            }
+            return name instanceof J.Identifier ? asWritten((J.Identifier) name) : null;
         } else if (j instanceof J.If) {
             return "if";
         } else if (j instanceof J.WhileLoop) {

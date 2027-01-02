@@ -94,6 +94,38 @@ class AutoFormatTest implements RewriteTest {
     }
 
     @Test
+    void alignsEndMarkersWithWhatTheyClose() {
+        rewriteRun(
+          scala(
+            """
+              object Test:
+                  class A:
+                      def f(a: Boolean): Unit =
+                          if a then
+                              println(1)
+                          end if
+                          // done
+                      end f
+                  end A
+              end Test
+              """,
+            """
+              object Test:
+                class A:
+                  def f(a: Boolean): Unit =
+                    if a then
+                      println(1)
+                    end if
+                    // done
+                  end f
+                end A
+              end Test
+              """
+          )
+        );
+    }
+
+    @Test
     void leavesFormattedCodeUnchanged() {
         rewriteRun(
           scala(
