@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+/// @deprecated Nothing in OpenRewrite uses this.
+@Deprecated
 @Incubating(since = "8.30.0")
 @SuppressWarnings("unused")
 public interface ShellExecutor {
@@ -35,8 +37,6 @@ public interface ShellExecutor {
     default void init() {
     }
 
-    /// @deprecated Use [#exec(List, Path, Map, Duration, ExecutionContext)].
-    @Deprecated
     @SuppressWarnings("unused")
     default Path exec(List<String> command, Path workingDirectory, Map<String, String> environment, ExecutionContext ctx) {
         return exec(command, workingDirectory, environment, Duration.ofMinutes(5), ctx);
