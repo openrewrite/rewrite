@@ -110,3 +110,14 @@ func TestMapBasicEmitsNoPrimitiveJavaWouldReject(t *testing.T) {
 func TestMapBasicLeavesInvalidTypeUnknown(t *testing.T) {
 	assert.Equal(t, java.UnknownType, newTypeMapper().mapType(types.Typ[types.Invalid]))
 }
+
+func TestMapSignaturePreservesVariadicFlag(t *testing.T) {
+	for _, variadic := range []bool{false, true} {
+		params := types.NewTuple(types.NewParam(0, nil, "values", types.NewSlice(types.Typ[types.Int])))
+		sig := types.NewSignatureType(nil, nil, nil, params, nil, variadic)
+		mapped := newTypeMapper().mapSignature(sig, "Take", nil)
+		require.Equal(t, variadic, mapped.FlagsBitMap&(1<<34) != 0)
+		require.Equal(t, int64(1), mapped.FlagsBitMap&1, "exported method")
+		require.Equal(t, "int[]", java.TypeSignature(mapped.ParameterTypes[0]))
+	}
+}

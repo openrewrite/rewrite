@@ -342,6 +342,9 @@ func (m *typeMapper) mapSignature(sig *types.Signature, name string, declaringTy
 		Name:        name,
 		FlagsBitMap: flagsForExported(name),
 	}
+	if sig.Variadic() {
+		mt.FlagsBitMap |= 1 << 34 // Java Flag.Varargs
+	}
 	if declaringType != nil {
 		mt.DeclaringType = declaringType
 	}
