@@ -25,6 +25,7 @@ import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
 
@@ -84,9 +85,11 @@ public class RemoveImplements extends Recipe {
                 }
                 if (implementsInterface(cd)) {
                     JavaType.Class cdt = (JavaType.Class) cd.getType();
-                    cd = cd.withImplements(cd.getImplements().stream()
-                            .filter(implement -> !isOfClassType(implement.getType(), interfaceType))
-                            .collect(toList()));
+                    Space afterKeyword = cd.getImplements().get(0).getPrefix();
+                    cd = cd.withImplements(ListUtils.filter(cd.getImplements(),
+                            implement -> !isOfClassType(implement.getType(), interfaceType)));
+                    // The new first interface may have had nothing between the comma and its name
+                    cd = cd.withImplements(ListUtils.mapFirst(cd.getImplements(), implement -> implement.withPrefix(afterKeyword)));
                     cdt = cdt.withInterfaces(cdt.getInterfaces().stream()
                             .filter(it -> !isOfClassType(it, interfaceType))
                             .collect(toList()));

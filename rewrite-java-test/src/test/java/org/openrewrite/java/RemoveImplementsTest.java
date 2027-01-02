@@ -262,4 +262,35 @@ class RemoveImplementsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeFirstInterfaceWithoutSpaceAfterTheComma() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveImplements("java.io.Serializable", null)),
+          java(
+            """
+              import java.io.Serializable;
+
+              class A implements Serializable,Cloneable {
+              }
+              """,
+            """
+              class A implements Cloneable {
+              }
+              """
+          ),
+          java(
+            """
+              import java.io.Serializable;
+
+              interface B extends Serializable,Cloneable {
+              }
+              """,
+            """
+              interface B extends Cloneable {
+              }
+              """
+          )
+        );
+    }
 }

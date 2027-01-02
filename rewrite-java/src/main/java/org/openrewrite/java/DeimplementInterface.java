@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TypeUtils;
 
 @Value
@@ -30,8 +31,15 @@ public class DeimplementInterface<P> extends JavaIsoVisitor<P> {
     @Override
     public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
         maybeRemoveImport(fullyQualifiedInterfaceName);
-        return super.visitClassDeclaration(classDecl, p).withImplements(ListUtils.filter(classDecl.getImplements(), impl ->
+        J.ClassDeclaration c = super.visitClassDeclaration(classDecl, p);
+        if (c.getImplements() == null || c.getImplements().isEmpty()) {
+            return c;
+        }
+        Space afterKeyword = c.getImplements().get(0).getPrefix();
+        c = c.withImplements(ListUtils.filter(c.getImplements(), impl ->
                 !TypeUtils.isOfClassType(impl.getType(), fullyQualifiedInterfaceName)));
+        // The new first interface may have had nothing between the comma and its name
+        return c.withImplements(ListUtils.mapFirst(c.getImplements(), impl -> impl.withPrefix(afterKeyword)));
     }
 
     @Override
