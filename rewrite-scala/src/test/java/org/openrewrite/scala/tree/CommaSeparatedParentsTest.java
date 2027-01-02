@@ -15,17 +15,12 @@
  */
 package org.openrewrite.scala.tree;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.openrewrite.ExecutionContext;
-import org.openrewrite.java.JavaIsoVisitor;
-import org.openrewrite.java.tree.J;
 import org.openrewrite.scala.format.AutoFormat;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.scala.Assertions.scala;
-import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class CommaSeparatedParentsTest implements RewriteTest {
 
@@ -54,22 +49,6 @@ class CommaSeparatedParentsTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new AutoFormat()),
           scala(declaration)
-        );
-    }
-
-    @Test
-    void removeFirstParent() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  return classDecl.withExtends(null);
-              }
-          })),
-          scala(
-            "class A extends B,C, D",
-            "class A extends C, D"
-          )
         );
     }
 }

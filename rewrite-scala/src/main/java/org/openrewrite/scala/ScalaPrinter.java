@@ -1119,19 +1119,8 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         }
         visitSpace(parents.getBefore(), Space.Location.IMPLEMENTS, p);
         String separator = parents.getMarkers().findFirst(CommaSeparatedParents.class).isPresent() ? "," : "with";
+        p.append("with".equals(firstKeyword) ? separator : firstKeyword);
         List<JRightPadded<TypeTree>> elements = parents.getPadding().getElements();
-        if ("with".equals(firstKeyword)) {
-            p.append(separator);
-        } else {
-            // A comma needs no space around it, but the keyword that takes its place once the first parent is removed does
-            if (parents.getBefore().isEmpty()) {
-                p.append(' ');
-            }
-            p.append(firstKeyword);
-            if (!elements.isEmpty() && elements.get(0).getElement().getPrefix().isEmpty()) {
-                p.append(' ');
-            }
-        }
         for (int i = 0; i < elements.size(); i++) {
             visit(elements.get(i).getElement(), p);
             if (i < elements.size() - 1) {
