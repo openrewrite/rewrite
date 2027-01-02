@@ -22,6 +22,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TextComment;
 
@@ -46,6 +47,9 @@ public class SingleLineComments extends Recipe {
         return new JavaIsoVisitor<ExecutionContext>() {
             @Override
             public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+                if (holdsCode(space)) {
+                    return space;
+                }
                 return space.withComments(ListUtils.map(space.getComments(), c -> {
                     if (!c.isMultiline()) {
                         TextComment tc = (TextComment) c;
@@ -73,5 +77,32 @@ public class SingleLineComments extends Recipe {
                 return sourceFile != null && sourceFile.getSourcePath().toString().endsWith(".go");
             }
         };
+    }
+
+    /**
+     * A parser puts code that it has no tree element for into the whitespace, such as the annotation in
+     * {@code new int @A("x") [2]}. A {@code //} there can be in a string.
+     */
+    private static boolean holdsCode(Space space) {
+        if (holdsCode(space.getWhitespace())) {
+            return true;
+        }
+        for (Comment comment : space.getComments()) {
+            if (holdsCode(comment.getSuffix())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean holdsCode(String whitespace) {
+        for (int i = 0; i < whitespace.length(); i++) {
+            char c = whitespace.charAt(i);
+            // some parsers leave a trailing comma or a line continuation here
+            if (c != ',' && c != '\\' && !Character.isWhitespace(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

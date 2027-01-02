@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.java.Assertions.java;
 
@@ -79,6 +80,29 @@ class SingleLineCommentsTest implements RewriteTest {
               class Test {
                   // hi
                   int a;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepStringInAnnotationOnArrayDimension() {
+        rewriteRun(
+          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+          java(
+            """
+              import java.lang.annotation.*;
+
+              @Target(ElementType.TYPE_USE)
+              @Retention(RetentionPolicy.RUNTIME)
+              @interface A {
+                  String value();
+              }
+
+              class Test {
+                  int[] a = new int @A("a//b")
+                      [2];
               }
               """
           )
