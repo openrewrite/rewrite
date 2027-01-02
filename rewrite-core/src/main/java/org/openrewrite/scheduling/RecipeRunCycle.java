@@ -50,6 +50,7 @@ import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static java.util.Collections.*;
@@ -148,6 +149,15 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     /**
+     * Do some of a recipe's work before its turn, such as working out an edit. Meanwhile {@link #getCurrentRecipe()} and
+     * {@link #getRecipePosition()} answer for that recipe.
+     */
+    @Incubating(since = "8.152.0")
+    public <T> T attributedTo(Recipe recipe, int position, Supplier<T> work) {
+        return allRecipeStack.attributedTo(recipe, position, work);
+    }
+
+    /**
      * Which files the YAML preconditions above a recipe apply to. Recipes are those that {@link #getCurrentRecipe()}
      * returned in this cycle.
      */
@@ -162,6 +172,25 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     @NonFinal
     @Nullable
     ScannedPreconditions preconditions;
+
+    /**
+     * The source files as they were when this cycle began.
+     */
+    @NonFinal
+    @Nullable
+    LSS sourceSet;
+
+    /**
+     * Reads another source file, as it was when this cycle began, whichever files have been visited since. Reading can
+     * be slow, so only ask for a file that is needed.
+     *
+     * @param sourcePath The path the source file had when this cycle began.
+     * @return The source file, or null if there was none at that path, or this isn't part of a recipe run.
+     */
+    @Incubating(since = "8.152.0")
+    public @Nullable SourceFile getSourceFile(Path sourcePath) {
+        return sourceSet == null ? null : sourceSet.getSourceFile(sourcePath);
+    }
 
     /**
      * Whether the elapsed time for this cycle has exceeded the run timeout, firing the
@@ -228,6 +257,7 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     public LSS scanSources(LSS sourceSet) {
+        this.sourceSet = sourceSet;
         if (isScanningRequired()) {
             return sourceSetEditor.apply(sourceSet, sourceFile -> {
                 BatchState scanBatch = new BatchState();

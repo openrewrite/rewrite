@@ -45,6 +45,20 @@ import static java.util.Collections.emptySet;
 public class RecordedVersions {
     private static final String PLUGIN_MARKER_SUFFIX = ".gradle.plugin";
 
+    /**
+     * False when the host running this recipe is older than the recipe. Its LSTs have no version sources either.
+     */
+    private static final boolean SUPPORTED = hasVersionSources();
+
+    private static boolean hasVersionSources() {
+        try {
+            GradleProject.class.getMethod("getVersionSources");
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
+    }
+
     private final Set<Path> catalogs = new HashSet<>();
     private final Map<String, Map<GroupArtifact, Set<Use>>> uses = new LinkedHashMap<>();
     private final Map<GroupArtifact, Set<String>> names = new HashMap<>();
@@ -66,7 +80,7 @@ public class RecordedVersions {
      * Scan the marker of a project's build file.
      */
     public void scan(SourceFile buildFile, GradleProject project) {
-        if (project.getVersionSources() == null || project.getVersionSources().isEmpty()) {
+        if (!SUPPORTED || project.getVersionSources() == null || project.getVersionSources().isEmpty()) {
             return;
         }
         Map<GroupArtifact, Set<String>> namesHere = new HashMap<>();

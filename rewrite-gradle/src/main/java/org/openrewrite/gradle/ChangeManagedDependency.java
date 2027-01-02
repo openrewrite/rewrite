@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindGradleProject;
@@ -45,7 +46,7 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 @RequiredArgsConstructor
-public class ChangeManagedDependency extends Recipe {
+public class ChangeManagedDependency extends ScanningRecipe<Object> {
 
     @EqualsAndHashCode.Exclude
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
@@ -122,8 +123,18 @@ public class ChangeManagedDependency extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
 
             private final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(oldGroupId + ":" + oldArtifactId).getValue());
 
@@ -174,6 +185,6 @@ public class ChangeManagedDependency extends Recipe {
                         }, gp.getMavenRepositories(), ctx),
                         ctx);
             }
-        });
+        }));
     }
 }

@@ -24,7 +24,11 @@ import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.J;
 
+import java.util.stream.Stream;
+
 public class CSharpImportService extends ImportService {
+    private static final String ATTRIBUTE_SUFFIX = "Attribute";
+
     @Override
     public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName, String typeName,
                                              @Nullable String member, @Nullable String alias,
@@ -54,15 +58,46 @@ public class CSharpImportService extends ImportService {
 
     @Override
     public boolean ignoresImports(Cursor typeName) {
-        J name = typeName.getValue();
-        Cursor parent = typeName.getParentTreeCursor();
-        if (parent.getValue() instanceof J.ParameterizedType &&
-                ((J.ParameterizedType) parent.getValue()).getClazz().getId().equals(name.getId())) {
-            name = parent.getValue();
-            parent = parent.getParentTreeCursor();
+        return isNameAfterAlias(withTypeArguments(typeName));
+    }
+
+    @Override
+    public @Nullable String shortTypeName(Cursor typeName, String className) {
+        if (!className.endsWith(ATTRIBUTE_SUFFIX) || className.equals(ATTRIBUTE_SUFFIX)) {
+            return null;
         }
-        return parent.getValue() instanceof Cs.AliasQualifiedName &&
-               ((Cs.AliasQualifiedName) parent.getValue()).getName().getId().equals(name.getId());
+        String shortName = className.substring(0, className.length() - ATTRIBUTE_SUFFIX.length());
+        Cursor name = withTypeArguments(typeName);
+        if (isNameAfterAlias(name)) {
+            name = name.getParentTreeCursor();
+        } else if (isAlias(typeName, shortName) || isAlias(typeName, className)) {
+            return null;
+        }
+        Object parent = name.getParentTreeCursor().getValue();
+        return parent instanceof J.Annotation &&
+               ((J.Annotation) parent).getAnnotationType().getId().equals(((J) name.getValue()).getId()) ? shortName : null;
+    }
+
+    private static Cursor withTypeArguments(Cursor typeName) {
+        Cursor parent = typeName.getParentTreeCursor();
+        return parent.getValue() instanceof J.ParameterizedType &&
+               ((J.ParameterizedType) parent.getValue()).getClazz().getId().equals(((J) typeName.getValue()).getId()) ?
+                parent : typeName;
+    }
+
+    private static boolean isNameAfterAlias(Cursor name) {
+        Object parent = name.getParentTreeCursor().getValue();
+        return parent instanceof Cs.AliasQualifiedName &&
+               ((Cs.AliasQualifiedName) parent).getName().getId().equals(((J) name.getValue()).getId());
+    }
+
+    private static boolean isAlias(Cursor scope, String name) {
+        return scope.getPathAsStream()
+                .flatMap(tree -> tree instanceof Cs.CompilationUnit ? ((Cs.CompilationUnit) tree).getUsings().stream() :
+                        tree instanceof Cs.NamespaceDeclaration ? ((Cs.NamespaceDeclaration) tree).getUsings().stream() :
+                                Stream.empty())
+                .anyMatch(using -> using instanceof Cs.UsingDirective && ((Cs.UsingDirective) using).getAlias() != null &&
+                                   name.equals(((Cs.UsingDirective) using).getAlias().getSimpleName()));
     }
 
     private static <P> JavaVisitor<P> noOp() {

@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
@@ -80,7 +81,7 @@ public class ChangeDependencyArtifactId extends ScanningRecipe<SharedDeclaration
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof JavaSourceFile && tree.getMarkers().findFirst(GradleProject.class).isPresent()) {
@@ -92,12 +93,12 @@ public class ChangeDependencyArtifactId extends ScanningRecipe<SharedDeclaration
                 }
                 return tree;
             }
-        });
+        }), () -> getVisitor(acc));
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(groupId + ":" + artifactId).getValue());
 
             @Override
@@ -135,7 +136,7 @@ public class ChangeDependencyArtifactId extends ScanningRecipe<SharedDeclaration
                 return depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ?
                         requested.withGav(requested.getGav().withArtifactId(newArtifactId)) : requested;
             }
-        });
+        }));
     }
 
     private JavaIsoVisitor<ExecutionContext> renameDeclarations() {

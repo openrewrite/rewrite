@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.MethodMatcher;
@@ -49,14 +50,9 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
     public @Nullable J postVisit(J tree, ExecutionContext ctx) {
         J j = super.postVisit(tree, ctx);
         if (j instanceof JavaSourceFile && j != getCursor().getValue()) {
-            // The build script's classpath no longer requests the plugin
-            GradleProject gradleProject = j.getMarkers().findFirst(GradleProject.class).orElse(null);
-            if (gradleProject != null) {
-                GradleProject updated = PluginClasspath.remove(gradleProject, pluginId, ctx);
-                if (updated != gradleProject) {
-                    j = j.withMarkers(j.getMarkers().setByType(updated));
-                }
-            }
+            // The script's classpath no longer requests the plugin
+            AppliedPlugins.remove(j, pluginId, ctx);
+            j = PluginClasspath.update(j, classpath -> PluginClasspath.remove(classpath, pluginId, ctx));
         }
         return j;
     }

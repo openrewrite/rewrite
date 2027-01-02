@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -91,7 +92,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit) {
@@ -100,12 +101,12 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                 }
                 return tree;
             }
-        });
+        }), () -> getVisitor(acc));
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (!(tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit)) {
@@ -125,7 +126,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                 }
                 return after;
             }
-        });
+        }));
     }
 
     private JavaIsoVisitor<ExecutionContext> changeDeclarations() {

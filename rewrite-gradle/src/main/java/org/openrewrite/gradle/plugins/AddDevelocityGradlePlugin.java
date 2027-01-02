@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.IsBuildGradle;
 import org.openrewrite.gradle.IsSettingsGradle;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -175,7 +176,7 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(WrapperVersions acc) {
-        return new PropertiesVisitor<ExecutionContext>() {
+        return Lockfiles.scanner(new PropertiesVisitor<ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return super.isAcceptable(sourceFile, ctx) &&
@@ -193,12 +194,12 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                 }
                 return file;
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(WrapperVersions acc) {
-        return Preconditions.check(Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()), new JavaIsoVisitor<ExecutionContext>() {
+        return Lockfiles.editor(Preconditions.check(Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()), new JavaIsoVisitor<ExecutionContext>() {
 
             /**
              * Prefer the {@link BuildTool} marker the OpenRewrite Gradle plugin attaches, and otherwise fall back to
@@ -382,7 +383,7 @@ public class AddDevelocityGradlePlugin extends ScanningRecipe<AddDevelocityGradl
                         .visitNonNull(cu, ctx, getCursor());
                 return (K.CompilationUnit) appendDevelocityDsl(cu, getCursor(), newVersion, versionComparator, true);
             }
-        });
+        }));
     }
 
     private static boolean containsGradleDevelocityDsl(JavaSourceFile cu) {

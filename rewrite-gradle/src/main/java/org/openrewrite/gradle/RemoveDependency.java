@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -73,7 +74,7 @@ public class RemoveDependency extends ScanningRecipe<SharedDeclarations> {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit) {
@@ -83,7 +84,7 @@ public class RemoveDependency extends ScanningRecipe<SharedDeclarations> {
                 }
                 return tree;
             }
-        });
+        }), () -> getVisitor(acc));
     }
 
     @Override
@@ -139,7 +140,7 @@ public class RemoveDependency extends ScanningRecipe<SharedDeclarations> {
             }
         });
 
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return gradleVisitor.isAcceptable(sourceFile, ctx) || sourceFile instanceof JavaSourceFile;
@@ -160,7 +161,7 @@ public class RemoveDependency extends ScanningRecipe<SharedDeclarations> {
                 }
                 return tree;
             }
-        };
+        });
     }
 
     private RemoveStatementsVisitor<ExecutionContext> removeDeclarations() {

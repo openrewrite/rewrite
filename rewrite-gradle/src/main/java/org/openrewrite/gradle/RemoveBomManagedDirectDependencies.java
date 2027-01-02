@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependencies;
@@ -45,7 +46,7 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveBomManagedDirectDependencies extends Recipe {
+public class RemoveBomManagedDirectDependencies extends ScanningRecipe<Object> {
 
     @Option(displayName = "BOM group pattern",
             description = "Group ID glob pattern for BOMs to consider. " +
@@ -94,12 +95,22 @@ public class RemoveBomManagedDirectDependencies extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
         String depGroupPattern = dependencyGroupPattern != null ? dependencyGroupPattern : "*";
         String depArtifactPattern = dependencyArtifactPattern != null ? dependencyArtifactPattern : "*";
         String bomArtPattern = bomArtifactPattern != null ? bomArtifactPattern : "*";
 
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
             @SuppressWarnings("NotNullFieldNotInitialized")
             GradleProject gp;
             final Map<String, List<ResolvedPom>> platforms = new HashMap<>();
@@ -295,6 +306,6 @@ public class RemoveBomManagedDirectDependencies extends Recipe {
                             .orElse(m);
                 }
             }
-        });
+        }));
     }
 }

@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.attributes.Category;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.RemoveResolutionRules;
 import org.openrewrite.gradle.internal.RemoveResolutionRules.SharedPin;
 import org.openrewrite.gradle.internal.SharedDeclarations;
@@ -212,7 +213,7 @@ class RemoveRedundantSharedPins extends ScanningRecipe<RemoveRedundantSharedPins
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Projects acc) {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+        return Lockfiles.scanner(Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
             @Override
             public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof JavaSourceFile) {
@@ -234,7 +235,7 @@ class RemoveRedundantSharedPins extends ScanningRecipe<RemoveRedundantSharedPins
                 }
                 return (J) tree;
             }
-        });
+        }), () -> getVisitor(acc));
     }
 
     @Override
@@ -242,7 +243,7 @@ class RemoveRedundantSharedPins extends ScanningRecipe<RemoveRedundantSharedPins
         if (acc.pins.isEmpty()) {
             return TreeVisitor.noop();
         }
-        return Preconditions.check(new IsBuildGradle<>(), new RemoveResolutionRules() {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new RemoveResolutionRules() {
             Path file;
             Map<String, String> platforms = emptyMap();
 
@@ -315,7 +316,7 @@ class RemoveRedundantSharedPins extends ScanningRecipe<RemoveRedundantSharedPins
                 // A block like subprojects doesn't configure this project
                 return project;
             }
-        });
+        }));
     }
 
     /**

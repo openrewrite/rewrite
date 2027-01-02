@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
 import org.openrewrite.gradle.internal.SpringBomProperty;
@@ -123,7 +124,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof Properties.File && ((Properties.File) tree).getSourcePath().endsWith("gradle.properties")) {
@@ -142,7 +143,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                 }
                 return tree;
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     private static class FindReads extends JavaIsoVisitor<Set<String>> {
@@ -278,7 +279,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                 return super.visitStatement(statement, ctx);
             }
         });
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof Properties.File) {
@@ -287,7 +288,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                 }
                 return tree instanceof SourceFile && syncBuildFile.isAcceptable((SourceFile) tree, ctx) ? syncBuildFile.visit(tree, ctx) : tree;
             }
-        };
+        });
     }
 
     private Properties.File syncGradleProperties(Properties.File file, Accumulator acc, ExecutionContext ctx) {

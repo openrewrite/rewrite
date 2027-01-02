@@ -25,6 +25,7 @@ import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -51,11 +52,49 @@ public interface GradleResolution {
     Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, ExecutionContext ctx);
 
     /**
+     * Resolves a project with its lockfile, updated for some modules as Gradle's {@code --update-locks} does.
+     *
+     * @param ignored The modules that the build doesn't lock, as {@code group:artifact}.
+     */
+    Map<String, GradleDependencyConfiguration> resolve(GradleProject project, Map<String, GradleProject> build, String lockfile,
+                                                       Collection<String> update, Collection<String> ignored, ExecutionContext ctx);
+
+    /**
+     * Updates a project's lockfile as Gradle's {@code --update-locks} does.
+     *
+     * @param build   The project and every project it depends on, by path.
+     * @param added   Configurations to lock that the lockfile doesn't have yet.
+     * @param update  The modules to update, as {@code group:artifact}.
+     * @param ignored The modules that the build doesn't lock, as {@code group:artifact}.
+     * @throws IllegalStateException If a locked configuration doesn't resolve.
+     */
+    String updateLocks(GradleProject project, Map<String, GradleProject> build, String lockfile, Collection<String> added, Collection<String> update,
+                       Collection<String> ignored, ExecutionContext ctx);
+
+    /**
      * Resolves the configurations of a build script's classpath, which resolve against the script's repositories.
      *
      * @return the resolved configurations by name.
      */
     Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, ExecutionContext ctx);
+
+    /**
+     * Resolves the classpath of a build or settings script with its lockfile, updated for some modules as Gradle's
+     * {@code --update-locks} does.
+     *
+     * @param ignored The modules that the script doesn't lock, as {@code group:artifact}.
+     */
+    Map<String, GradleDependencyConfiguration> resolveBuildscript(GradleBuildscript buildscript, String lockfile, Collection<String> update,
+                                                                  Collection<String> ignored, ExecutionContext ctx);
+
+    /**
+     * Updates the lockfile of a build or settings script's classpath as Gradle's {@code --update-locks} does.
+     *
+     * @throws IllegalStateException If a locked configuration doesn't resolve.
+     * @see #updateLocks
+     */
+    String updateBuildscriptLocks(GradleBuildscript buildscript, String lockfile, Collection<String> added, Collection<String> update,
+                                  Collection<String> ignored, ExecutionContext ctx);
 
     /**
      * Resolves what a project that depends on a library gets on its runtime classpath, and downloads it.

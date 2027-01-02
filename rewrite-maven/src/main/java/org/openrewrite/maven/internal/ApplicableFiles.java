@@ -33,7 +33,22 @@ import static org.openrewrite.config.ScannedPreconditions.Applicability.APPLICAB
  * its preconditions apply to.
  */
 public final class ApplicableFiles {
+    /**
+     * False when the host running this recipe is older than the recipe. Files the preconditions don't apply to then stay as
+     * they are.
+     */
+    private static final boolean ALTERNATIVES_SUPPORTED = hasAlternatives();
+
     private ApplicableFiles() {
+    }
+
+    private static boolean hasAlternatives() {
+        try {
+            ScannedPreconditions.class.getMethod("or", Recipe.class, TreeVisitor.class);
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
     }
 
     /**
@@ -44,7 +59,7 @@ public final class ApplicableFiles {
         Recipe recipe = cycle == null ? null : cycle.getCurrentRecipe();
         if (recipe != null) {
             cycle.getPreconditions().scan(recipe, file);
-            if (alternative != null) {
+            if (alternative != null && ALTERNATIVES_SUPPORTED) {
                 cycle.getPreconditions().or(recipe, alternative);
             }
         }

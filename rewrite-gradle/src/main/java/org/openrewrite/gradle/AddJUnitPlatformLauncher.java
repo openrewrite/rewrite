@@ -21,6 +21,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.ScanningRecipe;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.java.tree.JavaSourceFile;
@@ -48,12 +49,12 @@ public class AddJUnitPlatformLauncher extends ScanningRecipe<AddDependency.Scann
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(AddDependency.Scanned acc) {
-        return addDependency("1.x").getScanner(acc);
+        return Lockfiles.scanner(addDependency("1.x").getScanner(acc), () -> getVisitor(acc));
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(AddDependency.Scanned acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (!(tree instanceof JavaSourceFile)) {
@@ -80,7 +81,7 @@ public class AddJUnitPlatformLauncher extends ScanningRecipe<AddDependency.Scann
                 }
                 return addDependency(version).getVisitor(acc).visit(tree, ctx);
             }
-        };
+        });
     }
 
     private static AddDependency addDependency(String version) {
