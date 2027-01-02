@@ -172,6 +172,11 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 }
             }
 
+            if (member != null && !explicitOnly && importStatus == ImportStatus.NOT_IMPORTED &&
+                    importWouldHideOnDemandMember(cu, typeReference.orElse(null))) {
+                importStatus = ImportStatus.IMPORT_AMBIGUITY;
+            }
+
             if (importStatus == ImportStatus.IMPORT_AMBIGUITY && typeReference.isPresent()) {
                 if (typeReference.get() instanceof JavaType.FullyQualified) {
                     return new FullyQualifyTypeReference<P>((JavaType.FullyQualified) typeReference.get()).visit(cu, p);
@@ -360,6 +365,76 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             }
         }
         return false;
+    }
+
+    // A single-static import of a field or method hides the fields or methods of its name that a static on-demand import
+    // of another type brings in
+    private boolean importWouldHideOnDemandMember(JavaSourceFile cu, @Nullable JavaType imported) {
+        JavaType.FullyQualified importedFrom = declaringType(imported);
+        List<JavaType.FullyQualified> otherOwners = new ArrayList<>();
+        for (J.Import imp : cu.getImports()) {
+            if (imp.isStatic() && "*".equals(imp.getQualid().getSimpleName())) {
+                JavaType.FullyQualified owner = TypeUtils.asFullyQualified(imp.getQualid().getTarget().getType());
+                if (hasFieldOrMethodNamed(owner, member)) {
+                    otherOwners.add(owner);
+                }
+            }
+        }
+        return !otherOwners.isEmpty() && new JavaIsoVisitor<AtomicBoolean>() {
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean hidden) {
+                if (!(imported instanceof JavaType.Method) && identifier.getSimpleName().equals(member) &&
+                        identifier.getFieldType() != null && !isMemberAccess(identifier)) {
+                    check(declaringType(identifier.getFieldType()), hidden);
+                }
+                return super.visitIdentifier(identifier, hidden);
+            }
+
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean hidden) {
+                if (!(imported instanceof JavaType.Variable) && method.getSelect() == null &&
+                        method.getSimpleName().equals(member) && method.getMethodType() != null) {
+                    check(declaringType(method.getMethodType()), hidden);
+                }
+                return super.visitMethodInvocation(method, hidden);
+            }
+
+            private boolean isMemberAccess(J.Identifier identifier) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getName().isScope(identifier);
+            }
+
+            private void check(JavaType.@Nullable FullyQualified type, AtomicBoolean hidden) {
+                if (type != null && !TypeUtils.isOfClassType(type, fullyQualifiedName) &&
+                        (importedFrom == null || !TypeUtils.isOfClassType(type, importedFrom.getFullyQualifiedName())) &&
+                        otherOwners.stream().anyMatch(owner -> TypeUtils.isAssignableTo(type.getFullyQualifiedName(), owner))) {
+                    hidden.set(true);
+                }
+            }
+        }.reduce(cu, new AtomicBoolean()).get();
+    }
+
+    // The type attribution of an inherited static member may name the subclass it was imported from
+    private static JavaType.@Nullable FullyQualified declaringType(@Nullable JavaType member) {
+        JavaType.FullyQualified owner = null;
+        if (member instanceof JavaType.Method) {
+            String name = ((JavaType.Method) member).getName();
+            owner = ((JavaType.Method) member).getDeclaringType();
+            for (JavaType.FullyQualified type = owner; type != null; type = type.getSupertype()) {
+                if (type.getMethods().stream().anyMatch(m -> m.getName().equals(name))) {
+                    return type;
+                }
+            }
+        } else if (member instanceof JavaType.Variable) {
+            String name = ((JavaType.Variable) member).getName();
+            owner = TypeUtils.asFullyQualified(((JavaType.Variable) member).getOwner());
+            for (JavaType.FullyQualified type = owner; type != null; type = type.getSupertype()) {
+                if (type.getMembers().stream().anyMatch(v -> v.getName().equals(name))) {
+                    return type;
+                }
+            }
+        }
+        return owner;
     }
 
     private static String qualifiedName(Expression name) {
