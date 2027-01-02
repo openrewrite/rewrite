@@ -171,6 +171,9 @@ public class InlineMethodCalls extends Recipe {
                         withSpelledClass(methodCall, importsSet), staticImportsSet, ctx)) {
                     return null;
                 }
+                if (!keepsEvaluationOrder(applied, methodCall, arguments)) {
+                    return null;
+                }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
                 J formatted = keepPassedThroughFormatting(
                         methodCall,
@@ -624,6 +627,56 @@ public class InlineMethodCalls extends Recipe {
                     }
                 }
                 return true;
+            }
+
+            /// The original call evaluates its select and arguments from left to right before any code of the body runs.
+            /// One with side effects can not trade places with another, and not run after a call the template adds or in
+            /// a lambda.
+            private boolean keepsEvaluationOrder(J applied, MethodCall original, List<Expression> arguments) {
+                List<Expression> ordered = new ArrayList<>();
+                if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
+                    ordered.add(((J.MethodInvocation) original).getSelect());
+                }
+                ordered.addAll(arguments);
+                Map<UUID, Integer> positions = new HashMap<>();
+                boolean[] sideEffects = new boolean[ordered.size()];
+                for (int i = 0; i < ordered.size(); i++) {
+                    if (!(ordered.get(i) instanceof J.Literal)) {
+                        positions.put(ordered.get(i).getId(), i);
+                    }
+                    sideEffects[i] = hasSideEffects(ordered.get(i));
+                }
+                AtomicBoolean kept = new AtomicBoolean(true);
+                new JavaVisitor<Integer>() {
+                    private final Set<Integer> evaluated = new HashSet<>();
+                    private boolean called;
+                    private int lambdas;
+
+                    @Override
+                    public @Nullable J visit(@Nullable Tree tree, Integer p) {
+                        Integer position = tree == null ? null : positions.get(tree.getId());
+                        if (position != null) {
+                            if (sideEffects[position] && (called || lambdas > 0) ||
+                                    evaluated.stream().anyMatch(e -> e > position && (sideEffects[e] || sideEffects[position]))) {
+                                kept.set(false);
+                            }
+                            evaluated.add(position);
+                            return (J) tree;
+                        }
+                        if (tree instanceof J.Lambda) {
+                            lambdas++;
+                            super.visit(tree, p);
+                            lambdas--;
+                            return (J) tree;
+                        }
+                        J visited = super.visit(tree, p);
+                        if (tree instanceof MethodCall && lambdas == 0) {
+                            called = true;
+                        }
+                        return visited;
+                    }
+                }.visit(applied, 0);
+                return kept.get();
             }
 
             private int countPlaceholders(String templateString, String name) {
