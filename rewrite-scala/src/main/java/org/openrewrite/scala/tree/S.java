@@ -2943,8 +2943,8 @@ public interface S extends J {
     }
 
     /**
-     * Represents a Scala 3 inline/macro expression: {@code ${expr}} (splice) or
-     * {@code '{expr}} / {@code 'expr} (quote).
+     * Code that a macro quotes, or the result of a macro that is spliced into the code around it. What stands
+     * in braces or brackets is a {@link J.Block}, and a {@code ${...}} in a quoted pattern holds a pattern.
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
@@ -2953,10 +2953,14 @@ public interface S extends J {
         public enum Kind {
             /** {@code ${expr}} */
             Splice,
+            /** {@code $name} */
+            SpliceIdent,
             /** {@code '{expr}} */
             QuoteBlock,
-            /** {@code 'name} (single-token quote) */
+            /** {@code 'name} */
             QuoteIdent,
+            /** {@code '[type]} */
+            QuoteType,
             /** Scala 2 macro implementation reference: {@code macro impl} */
             Scala2Macro
         }

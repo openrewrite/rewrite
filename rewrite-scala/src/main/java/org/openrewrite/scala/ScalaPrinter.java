@@ -2320,18 +2320,19 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         beforeSyntax(macro, Space.Location.LANGUAGE_EXTENSION, p);
         switch (macro.getKind()) {
             case Splice:
-                p.append("${");
+            case SpliceIdent:
+                p.append('$');
                 visit(macro.getExpression(), p);
-                p.append('}');
                 break;
             case QuoteBlock:
-                p.append("'{");
-                visit(macro.getExpression(), p);
-                p.append('}');
-                break;
             case QuoteIdent:
                 p.append('\'');
                 visit(macro.getExpression(), p);
+                break;
+            case QuoteType:
+                p.append("'[");
+                visit(macro.getExpression(), p);
+                p.append(']');
                 break;
             case Scala2Macro:
                 p.append("macro");
