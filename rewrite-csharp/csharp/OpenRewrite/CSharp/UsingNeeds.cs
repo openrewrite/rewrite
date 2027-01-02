@@ -336,44 +336,60 @@ internal sealed partial class UsingNeeds
 
         public override J VisitAwaitExpression(AwaitExpression await, int p)
         {
-            // An await foreach awaits no value
-            if (await.Expression is not StatementExpression)
-            {
-                NeedUnlessDeclared(await.Expression, "GetAwaiter");
-            }
+            CallsImplicitly("GetAwaiter");
             return base.VisitAwaitExpression(await, p);
         }
 
         public override J VisitForEachLoop(ForEachLoop loop, int p)
         {
-            NeedUnlessDeclared(loop.LoopControl.Iterable.Element, GetEnumerator);
+            CallsImplicitly("GetEnumerator");
             return base.VisitForEachLoop(loop, p);
         }
 
         public override J VisitForEachVariableLoop(ForEachVariableLoop loop, int p)
         {
-            var iterable = loop.ControlElement.Iterable.Element;
-            NeedUnlessDeclared(iterable, GetEnumerator);
-            NeedToDeconstruct(ElementTypeOf(iterable.Type), loop.ControlElement.Variable.Element);
+            CallsImplicitly("GetEnumerator");
+            CallsImplicitly("Deconstruct");
             return base.VisitForEachVariableLoop(loop, p);
         }
+
+        public override J VisitDeconstructionPattern(DeconstructionPattern pattern, int p)
+        {
+            CallsImplicitly("Deconstruct");
+            return base.VisitDeconstructionPattern(pattern, p);
+        }
+
+        public override J VisitAssignment(Assignment assignment, int p)
+        {
+            if (assignment.Variable is TupleExpression or DeclarationExpression { Variables: ParenthesizedVariableDesignation })
+            {
+                CallsImplicitly("Deconstruct");
+            }
+            return base.VisitAssignment(assignment, p);
+        }
+
+        public override J VisitInitializerExpression(InitializerExpression initializer, int p)
+        {
+            if (initializer.Expressions.Elements.Any(e => e.Element is not (Assignment or Empty)))
+            {
+                CallsImplicitly("Add");
+            }
+            return base.VisitInitializerExpression(initializer, p);
+        }
+
+        public override J VisitQueryExpression(QueryExpression query, int p)
+        {
+            CallsImplicitly("from");
+            return base.VisitQueryExpression(query, p);
+        }
+
+        // The tree doesn't have the method that a spread or a fixed statement calls, so these two look for it
 
         public override J VisitSpreadExpression(SpreadExpression spread, int p)
         {
             NeedUnlessDeclared(spread.Expression, "GetEnumerator");
             return base.VisitSpreadExpression(spread, p);
         }
-
-        public override J VisitQueryExpression(QueryExpression query, int p)
-        {
-            AllNames.Add(("from", NameUse.Implicit));
-            return base.VisitQueryExpression(query, p);
-        }
-
-        private string GetEnumerator =>
-            Cursor.ParentTree is { Value: StatementExpression, ParentTree.Value: AwaitExpression }
-                ? "GetAsyncEnumerator"
-                : "GetEnumerator";
 
         public override J VisitFixedStatement(FixedStatement statement, int p)
         {
@@ -388,180 +404,15 @@ internal sealed partial class UsingNeeds
             return base.VisitFixedStatement(statement, p);
         }
 
-        public override J VisitDeconstructionPattern(DeconstructionPattern pattern, int p)
-        {
-            AllNames.Add(("Deconstruct", NameUse.Implicit));
-            if (!IsTuple(pattern.Type) && !MayDeclare(pattern.Type, "Deconstruct", pattern.Nested.Elements.Count))
-            {
-                NeedAny();
-            }
-            return base.VisitDeconstructionPattern(pattern, p);
-        }
-
-        public override J VisitAssignment(Assignment assignment, int p)
-        {
-            var value = assignment.AssignmentValue.Element;
-            NeedToDeconstruct(value.Type, assignment.Variable, value);
-            NeedToAdd(assignment.Variable.Type, value);
-            return base.VisitAssignment(assignment, p);
-        }
-
-        public override J VisitNewClass(NewClass newClass, int p)
-        {
-            if (newClass.Body?.Statements is [{ Element: ExpressionStatement { Expression: { } initializer } }])
-            {
-                NeedToAdd(newClass.Type, initializer);
-            }
-            return base.VisitNewClass(newClass, p);
-        }
-
-        private void NeedToAdd(JavaType? type, Expression value)
-        {
-            if (value is not InitializerExpression { Expressions.Elements: var elements })
-            {
-                return;
-            }
-            foreach (var element in elements)
-            {
-                if (element.Element is Assignment or Empty)
-                {
-                    continue;
-                }
-                AllNames.Add(("Add", NameUse.Implicit));
-                var arguments = element.Element is InitializerExpression { Expressions.Elements: var several }
-                    ? several.Select(e => e.Element.Type).ToList()
-                    : [element.Element.Type];
-                if (!MayDeclare(type, "Add", arguments.Count, add => Accepts(add, arguments, type)))
-                {
-                    NeedAny();
-                }
-            }
-        }
-
-        /// <summary>Whether a method may take the arguments. A conversion that the type model doesn't show makes this
-        /// false, which only keeps a using that could go.</summary>
-        private static bool Accepts(JavaType.Method method, List<JavaType?> arguments, JavaType? receiver)
-        {
-            return arguments.Zip(method.ParameterTypes!).All(pair => IsPassable(pair.First, pair.Second));
-
-            bool IsPassable(JavaType? from, JavaType? to) => (from, to) switch
-            {
-                (not (JavaType.Primitive or JavaType.FullyQualified or JavaType.Array) or JavaType.Unknown, _) => true,
-                (_, null or JavaType.Unknown) => true,
-                (JavaType.Primitive { Kind: JavaType.PrimitiveKind.Null }, _) => true,
-                (JavaType.Primitive a, JavaType.Primitive b) => a.Kind == b.Kind || IsNumeric(a) && IsNumeric(b),
-                (_, JavaType.Parameterized { TypeParameters: [var inner] }) when
-                    TypeUtils.GetFullyQualifiedName(to) == "System.Nullable`1" => IsPassable(from, inner),
-                (_, JavaType.GenericTypeVariable) =>
-                    receiver is not JavaType.Parameterized { TypeParameters: { } types } ||
-                    types.Any(type => type is not JavaType.GenericTypeVariable && IsPassable(from, type)),
-                _ => TypeUtils.IsObject(to) || TypeUtils.IsString(from) && TypeUtils.IsString(to) ||
-                     TypeUtils.IsAssignableTo(from, to)
-            };
-
-            static bool IsNumeric(JavaType.Primitive primitive) =>
-                primitive.Kind is not (JavaType.PrimitiveKind.Boolean or JavaType.PrimitiveKind.String);
-        }
-
-        /// <summary>Needs every using when a value, or a part of it, is taken apart by an extension method.</summary>
-        private void NeedToDeconstruct(JavaType? type, J target, Expression? value = null)
-        {
-            var targets = target switch
-            {
-                TupleExpression tuple => tuple.Arguments.Elements.Select(e => (J)e.Element).ToList(),
-                DeclarationExpression { Variables: ParenthesizedVariableDesignation variables } => PartsOf(variables),
-                ParenthesizedVariableDesignation variables => PartsOf(variables),
-                _ => null
-            };
-            if (targets == null)
-            {
-                return;
-            }
-            AllNames.Add(("Deconstruct", NameUse.Implicit));
-            if (value is TupleExpression { Arguments.Elements: var values } && values.Count == targets.Count)
-            {
-                for (var i = 0; i < targets.Count; i++)
-                {
-                    var part = values[i].Element is NamedExpression named ? named.Expression : values[i].Element;
-                    NeedToDeconstruct(part.Type, targets[i], part);
-                }
-                return;
-            }
-
-            IList<JavaType>? types = null;
-            if (IsTuple(type))
-            {
-                types = (type as JavaType.Parameterized)?.TypeParameters;
-            }
-            else if (!MayDeclare(type, "Deconstruct", targets.Count, method =>
-                         (types = method.ParameterTypes?.Select(t => Substitute(t, type)).ToList()) != null))
-            {
-                NeedAny();
-                return;
-            }
-            for (var i = 0; i < targets.Count && i < types?.Count; i++)
-            {
-                NeedToDeconstruct(types[i], targets[i]);
-            }
-
-            static List<J> PartsOf(ParenthesizedVariableDesignation variables) =>
-                variables.Variables.Elements.Select(e => (J)e.Element).ToList();
-        }
-
-        private static bool IsTuple(JavaType? type) =>
-            TypeUtils.GetFullyQualifiedName(type)?.StartsWith("System.ValueTuple", StringComparison.Ordinal) == true;
-
-        /// <summary>What a loop over the type iterates, null when that isn't known.</summary>
-        private static JavaType? ElementTypeOf(JavaType? type)
-        {
-            switch (type)
-            {
-                case JavaType.Array array:
-                    return array.ElemType;
-                case JavaType.Parameterized { TypeParameters: { } arguments } parameterized:
-                    if (arguments.Count == 1 && TypeUtils.GetFullyQualifiedName(parameterized) is
-                            "System.Collections.Generic.IEnumerable`1" or "System.Collections.Generic.IAsyncEnumerable`1")
-                    {
-                        return arguments[0];
-                    }
-                    var element = ElementTypeOf(parameterized.Type);
-                    // A type such as Span<T> is iterated without an interface
-                    return element != null ? Substitute(element, parameterized)
-                        : arguments.Count == 1 ? arguments[0]
-                        : null;
-                case JavaType.Class c and not JavaType.ShallowClass:
-                    return (c.Interfaces ?? []).Append(c.Supertype).Select(ElementTypeOf).FirstOrDefault(t => t != null);
-                default:
-                    return null;
-            }
-        }
-
-        /// <summary>A type that a generic type's declaration mentions, with the arguments of the type given.</summary>
-        private static JavaType Substitute(JavaType type, JavaType? generic)
-        {
-            if (generic is not JavaType.Parameterized { TypeParameters: { } arguments } ||
-                TypeUtils.AsClass(generic)?.TypeParameters is not { } parameters)
-            {
-                return type;
-            }
-            return type switch
-            {
-                JavaType.GenericTypeVariable variable => parameters.Zip(arguments)
-                    .FirstOrDefault(pair => pair.First is JavaType.GenericTypeVariable v && v.Name == variable.Name)
-                    .Second ?? type,
-                JavaType.Parameterized { TypeParameters: { } nested } parameterized =>
-                    new JavaType.Parameterized(parameterized.Type, nested.Select(t => Substitute(t, generic)).ToList()),
-                _ => type
-            };
-        }
+        private void CallsImplicitly(string method) => AllNames.Add((method, NameUse.Implicit));
 
         /// <summary>Needs every using when an extension method, which the tree doesn't name, has to stand in for a
         /// method that the value's type doesn't declare.</summary>
         private void NeedUnlessDeclared(Expression value, string method)
         {
-            AllNames.Add((method, NameUse.Implicit));
-            // The tree has no type for a tuple or a range, and neither declares any of the methods
-            if (value is TupleExpression or RangeExpression || !MayDeclare(value.Type, method))
+            CallsImplicitly(method);
+            // The tree has no type for a range, which declares neither method
+            if (value is RangeExpression || !MayDeclare(value.Type, method))
             {
                 NeedAny();
             }
@@ -570,33 +421,18 @@ internal sealed partial class UsingNeeds
         private void NeedAny() => Need(needs => needs._anyNamespace = true);
 
         /// <summary>Whether a type has a method, true for a type that isn't known.</summary>
-        private static bool MayDeclare(JavaType? type, string name, int? parameters = null,
-            Func<JavaType.Method, bool>? accepts = null)
+        private static bool MayDeclare(JavaType? type, string method) => type switch
         {
-            // Only a loop also uses a method that an interface declares or that implements one explicitly
-            var isEnumerator = name is "GetEnumerator" or "GetAsyncEnumerator";
-            return Declares(type);
-
-            bool Declares(JavaType? candidate) => candidate switch
-            {
-                JavaType.Primitive primitive => primitive.Kind == JavaType.PrimitiveKind.String &&
-                                                name is "GetEnumerator" or "GetPinnableReference",
-                JavaType.Array => name is "GetEnumerator" or "GetPinnableReference",
-                JavaType.GenericTypeVariable variable => variable.Bounds?.Any(Declares) == true,
-                JavaType.Parameterized parameterized => Declares(parameterized.Type),
-                JavaType.Class c and not JavaType.ShallowClass =>
-                    c.Methods?.Any(IsMatch) == true ||
-                    c.Supertype != null && Declares(c.Supertype) ||
-                    (isEnumerator || c.ClassKind == JavaType.FullyQualified.FullyQualifiedKind.Interface) &&
-                    c.Interfaces?.Any(Declares) == true,
-                _ => true
-            };
-
-            bool IsMatch(JavaType.Method method) =>
-                (isEnumerator ? method.Name[(method.Name.LastIndexOf('.') + 1)..] : method.Name) == name &&
-                (parameters == null || (method.ParameterTypes?.Count ?? 0) == parameters) &&
-                (accepts == null || accepts(method));
-        }
+            JavaType.Primitive primitive => primitive.Kind == JavaType.PrimitiveKind.String,
+            JavaType.Array => true,
+            JavaType.GenericTypeVariable variable => variable.Bounds?.Any(bound => MayDeclare(bound, method)) == true,
+            JavaType.Parameterized parameterized => MayDeclare(parameterized.Type, method),
+            JavaType.Class c and not JavaType.ShallowClass =>
+                c.Methods?.Any(m => m.Name[(m.Name.LastIndexOf('.') + 1)..] == method) == true ||
+                c.Supertype != null && MayDeclare(c.Supertype, method) ||
+                c.Interfaces?.Any(i => MayDeclare(i, method)) == true,
+            _ => true
+        };
 
         private void NeedIfExtension(JavaType? declaringType, Expression receiver)
         {
