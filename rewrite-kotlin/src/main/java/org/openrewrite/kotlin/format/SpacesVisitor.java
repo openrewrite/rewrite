@@ -796,7 +796,12 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
                 break;
             case Addition:
             case Subtraction:
-                b = applyBinarySpaceAround(b, style.getAroundOperators().getAdditive());
+                char sign = operator == J.Binary.Type.Addition ? '+' : '-';
+                b = applyBinarySpaceAround(
+                        b,
+                        style.getAroundOperators().getAdditive(),
+                        style.getAroundOperators().getAdditive() || startsWithSign(b.getRight(), sign)
+                );
                 break;
             case Multiplication:
             case Division:
@@ -873,10 +878,34 @@ public class SpacesVisitor<P> extends KotlinIsoVisitor<P> {
             case Not:
             case Complement:
                 u = applyUnaryOperatorBeforeSpace(u, style.getAroundOperators().getUnary());
-                u = applyUnaryOperatorExprSpace(u, style.getAroundOperators().getUnary());
+                u = applyUnaryOperatorExprSpace(u, style.getAroundOperators().getUnary() ||
+                        u.getOperator() == J.Unary.Type.Positive && startsWithSign(u.getExpression(), '+') ||
+                        u.getOperator() == J.Unary.Type.Negative && startsWithSign(u.getExpression(), '-'));
                 break;
         }
         return u;
+    }
+
+    /**
+     * Without a space, `- -a` would become `--a`, which decrements `a`.
+     */
+    private boolean startsWithSign(Expression expression, char sign) {
+        if (expression instanceof J.Binary) {
+            return startsWithSign(((J.Binary) expression).getLeft(), sign);
+        }
+        if (expression instanceof J.TypeCast) {
+            return startsWithSign(((J.TypeCast) expression).getExpression(), sign);
+        }
+        if (expression instanceof J.Unary) {
+            J.Unary.Type operator = ((J.Unary) expression).getOperator();
+            return sign == '+' ? operator == J.Unary.Type.Positive || operator == J.Unary.Type.PreIncrement :
+                    operator == J.Unary.Type.Negative || operator == J.Unary.Type.PreDecrement;
+        }
+        if (expression instanceof J.Literal) {
+            String valueSource = ((J.Literal) expression).getValueSource();
+            return valueSource != null && !valueSource.isEmpty() && valueSource.charAt(0) == sign;
+        }
+        return false;
     }
 
     private J.Unary applyUnaryOperatorExprSpace(J.Unary unary, boolean useAroundUnaryOperatorSpace) {

@@ -55,4 +55,18 @@ class TypecastParenPadKotlinTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepSpaceBetweenSigns() {
+        rewriteRun(
+          kotlin(
+            """
+              fun foo(x: Int): Any {
+                  var a = x
+                  return (- -a) as Any
+              }
+              """
+          )
+        );
+    }
 }
