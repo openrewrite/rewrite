@@ -179,6 +179,8 @@ public class TemplateTypesTests : RewriteTest
     [InlineData("i => i > 1")]
     [InlineData("(int i) => i > 1")]
     [InlineData("static i => i > 1")]
+    [InlineData("([System.Diagnostics.CodeAnalysis.DisallowNull] int i) => i > 1")]
+    [InlineData("([System.Diagnostics.CodeAnalysis.DisallowNull] i) => i > 1")]
     [InlineData("i => { if (i > 1) return true; return false; }")]
     [InlineData("delegate (int i)\n{\n    return i > 1;\n}")]
     public void ACapturedLambdaHasTheDelegateTypeOfItsNewPlace(string lambda)
