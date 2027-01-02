@@ -54,8 +54,8 @@ public class QualifyHiddenTypeReferences<P> extends JavaVisitor<P> {
         // A name without a package has no longer form, and neither has a local class
         if (name.indexOf('.') < 0 || !name.startsWith(identifier.getSimpleName(), simpleName) ||
             name.length() != simpleName + identifier.getSimpleName().length() ||
-            isImported(identifier.getSimpleName(), name) ||
-            isTypeReferenceSafeToShorten(getCursor(), identifier.getSimpleName(), type)) {
+            isTypeReferenceSafeToShorten(getCursor(), identifier.getSimpleName(), type) ||
+            isImported(identifier.getSimpleName(), name)) {
             return super.visitIdentifier(identifier, p);
         }
         return FullyQualifyTypeReference.qualifiedName(type, identifier.getPrefix(), identifier.getAnnotations());
