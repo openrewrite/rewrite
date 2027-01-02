@@ -62,6 +62,14 @@ public class ParseProjectOptions {
     Path dependencyPath;
 
     /**
+     * Why the host could not provision the project's dependency environment, such as
+     * {@link DependencyWorkspace.Result#getFailure()}, when it gives no {@link #dependencyPath}. The
+     * manifests whose dependencies stay unresolved carry it in their {@link org.openrewrite.ParseWarning}.
+     */
+    @Nullable
+    String dependencyFailure;
+
+    /**
      * Whether a parse given no {@link #dependencyPath} installs the project's dependencies itself. A host
      * that provisions the env, and may fail to, turns it off, so that the parse installs nothing.
      */
