@@ -97,7 +97,7 @@ public interface LargeSourceSet {
      * @param sourcePath The path the source file has now.
      * @return The source file, or null if there is none at that path.
      */
-    @Incubating(since = "8.151.0")
+    @Incubating(since = "8.152.0")
     default @Nullable SourceFile getSourceFile(Path sourcePath) {
         return getBefore(sourcePath);
     }

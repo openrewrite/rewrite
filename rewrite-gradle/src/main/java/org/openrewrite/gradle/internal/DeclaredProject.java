@@ -86,7 +86,15 @@ class DeclaredProject {
     }
 
     private List<DeclaredConfiguration> offered() {
-        return ListUtils.filter(configurations, c -> c.isCanBeConsumed() && !c.isCanBeResolved());
+        Set<String> names = new HashSet<>();
+        Deque<DeclaredConfiguration> queue = new ArrayDeque<>(ListUtils.filter(configurations, c -> c.isCanBeConsumed() && !c.isCanBeResolved()));
+        while (!queue.isEmpty()) {
+            DeclaredConfiguration offered = queue.remove();
+            if (names.add(offered.getName())) {
+                queue.addAll(ListUtils.filter(configurations, c -> offered.getExtendsFrom().contains(c.getName())));
+            }
+        }
+        return ListUtils.filter(configurations, c -> names.contains(c.getName()));
     }
 
     boolean declaresTheSame(DeclaredProject other) {

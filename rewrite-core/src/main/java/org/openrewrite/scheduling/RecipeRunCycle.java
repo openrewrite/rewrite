@@ -152,7 +152,7 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
      * Do some of a recipe's work before its turn, such as working out an edit. Meanwhile {@link #getCurrentRecipe()} and
      * {@link #getRecipePosition()} answer for that recipe.
      */
-    @Incubating(since = "8.151.0")
+    @Incubating(since = "8.152.0")
     public <T> T attributedTo(Recipe recipe, int position, Supplier<T> work) {
         return allRecipeStack.attributedTo(recipe, position, work);
     }
@@ -187,7 +187,7 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
      * @param sourcePath The path the source file had when this cycle began.
      * @return The source file, or null if there was none at that path, or this isn't part of a recipe run.
      */
-    @Incubating(since = "8.151.0")
+    @Incubating(since = "8.152.0")
     public @Nullable SourceFile getSourceFile(Path sourcePath) {
         return sourceSet == null ? null : sourceSet.getSourceFile(sourcePath);
     }
