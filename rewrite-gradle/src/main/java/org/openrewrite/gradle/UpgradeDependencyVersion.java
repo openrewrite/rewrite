@@ -618,7 +618,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(DependencyVersionState acc) {
-        return getScanner(acc, true);
+        return Lockfiles.scanner(getScanner(acc, true), () -> getVisitor(acc));
     }
 
     /**
@@ -1111,25 +1111,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         TreeVisitor<?, ExecutionContext> sharedVersions = certain ? new DeclaresVersionsOfApplicableModules(acc) : null;
 
-        // Made here so that it doesn't hold on to the scanner
-        Supplier<TreeVisitor<?, ExecutionContext>> editor = () -> getVisitor(acc);
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx) ||
-                        Lockfiles.isLockfile(sourceFile.getSourcePath()) ||
                         sourceFile instanceof Toml.Document ||
                         (sourceFile instanceof Properties.File && sourceFile.getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME));
             }
 
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (certain && tree instanceof SourceFile) {
-                    Lockfiles.scan((SourceFile) tree, editor, ctx);
-                }
-                if (tree instanceof SourceFile && Lockfiles.isLockfile(((SourceFile) tree).getSourcePath())) {
-                    return tree;
-                }
                 VersionCatalog possible = RecordedVersions.possibleCatalog(tree);
                 if (possible != null) {
                     acc.possibleCatalogs.add(scanCatalog(possible, ctx));
@@ -1334,7 +1325,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
-        return getVisitor(acc, UpgradeScope.ALL);
+        return Lockfiles.editor(getVisitor(acc, UpgradeScope.ALL));
     }
 
     TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc, UpgradeScope within) {
@@ -1356,14 +1347,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Override
             public boolean isAcceptable(SourceFile sf, ExecutionContext ctx) {
                 return updateProperties.isAcceptable(sf, ctx) || updateGradle.isAcceptable(sf, ctx) ||
-                        updateVersionCatalog.isAcceptable(sf, ctx) || Lockfiles.isLockfile(sf.getSourcePath());
-            }
-
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                Tree t = super.visit(tree, ctx);
-                return tree instanceof SourceFile && t instanceof SourceFile ?
-                        Lockfiles.check((SourceFile) tree, (SourceFile) t, ctx) : t;
+                        updateVersionCatalog.isAcceptable(sf, ctx);
             }
 
             @Override
@@ -1379,10 +1363,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     scope.visiting((SourceFile) t, ctx);
                     resolveBomCandidates(acc, ctx);
                     SourceFile sf = (SourceFile) t;
-                    SourceFile left = Lockfiles.leave(sf, ctx);
-                    if (left != null) {
-                        return left;
-                    }
                     if (updateProperties.isAcceptable(sf, ctx)) {
                         t = updateProperties.visitNonNull(t, ctx);
                     } else if (updateGradle.isAcceptable(sf, ctx)) {

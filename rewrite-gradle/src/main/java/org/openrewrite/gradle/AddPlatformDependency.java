@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindJVMTestSuites;
 import org.openrewrite.gradle.trait.JvmTestSuite;
@@ -118,7 +119,7 @@ public class AddPlatformDependency extends ScanningRecipe<AddPlatformDependency.
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Scanned acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(new TreeVisitor<Tree, ExecutionContext>() {
 
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
@@ -133,12 +134,12 @@ public class AddPlatformDependency extends ScanningRecipe<AddPlatformDependency.
                 });
                 return tree;
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
-        return Preconditions.check(!acc.configurationsByProject.isEmpty(),
+        return Lockfiles.editor(Preconditions.check(!acc.configurationsByProject.isEmpty(),
                 Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
 
                     @Override
@@ -196,6 +197,6 @@ public class AddPlatformDependency extends ScanningRecipe<AddPlatformDependency.
                         }
                         return null;
                     }
-                }));
+                })));
     }
 }

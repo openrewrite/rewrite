@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindJVMTestSuites;
@@ -191,7 +192,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Scanned acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(new TreeVisitor<Tree, ExecutionContext>() {
 
             @Nullable
             UsesType<ExecutionContext> usesType = null;
@@ -251,7 +252,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 }
                 return tree;
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     @Override
@@ -332,13 +333,13 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 })
         );
         if (acc.upgradeState == null) {
-            return addDependency;
+            return Lockfiles.editor(addDependency);
         }
 
         UpgradeDependencyVersion upgradeDependencyVersion = upgradeDependencyVersion();
         UpgradeDependencyVersion.UpgradeScope upgradeScope = upgradeScope(acc);
         TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion.getVisitor(acc.upgradeState, upgradeScope);
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return upgrade.isAcceptable(sourceFile, ctx) || addDependency.isAcceptable(sourceFile, ctx);
@@ -360,7 +361,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 }
                 return s;
             }
-        };
+        });
     }
 
     private Set<String> targetConfigurations(@Nullable JavaProject javaProject, Scanned acc) {

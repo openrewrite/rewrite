@@ -18,6 +18,7 @@ package org.openrewrite.gradle.internal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.scheduling.RecipeRunCycle;
 
@@ -53,15 +54,28 @@ public final class Lockfiles {
     }
 
     /**
-     * Call this for every file scanned.
-     *
-     * @param editor What the recipe edits files with.
+     * @param scanner What the recipe scans files with.
+     * @param editor  What the recipe edits files with. Must not hold on to a file or the scanner.
+     * @return A scanner that also takes note of lockfiles and the builds they are part of.
      */
-    public static void scan(SourceFile file, Supplier<TreeVisitor<?, ExecutionContext>> editor, ExecutionContext ctx) {
-        DependencyPlan plan = plan(ctx);
-        if (plan != null) {
-            plan.scanLocking(file, editor);
-        }
+    public static TreeVisitor<?, ExecutionContext> scanner(TreeVisitor<?, ExecutionContext> scanner,
+                                                           Supplier<TreeVisitor<?, ExecutionContext>> editor) {
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof SourceFile) {
+                    SourceFile file = (SourceFile) tree;
+                    DependencyPlan plan = plan(ctx);
+                    if (plan != null) {
+                        plan.scanLocking(file, editor);
+                    }
+                    if (!isLockfile(file.getSourcePath()) && scanner.isAcceptable(file, ctx)) {
+                        scanner.visit(file, ctx);
+                    }
+                }
+                return tree;
+            }
+        };
     }
 
     /**
@@ -75,18 +89,31 @@ public final class Lockfiles {
     }
 
     /**
-     * @return What the recipe leaves of a file that it must not edit, such as a lockfile, or null if it can edit the file.
+     * Say that the recipe can't tell what its edit does to the dependencies, so that no lockfile can follow it.
      */
-    public static @Nullable SourceFile leave(SourceFile file, ExecutionContext ctx) {
+    public static void unknown(Throwable why, ExecutionContext ctx) {
         DependencyPlan plan = plan(ctx);
-        return plan == null ? null : plan.leftByLocking(file, ctx);
+        if (plan != null) {
+            plan.unknown(why);
+        }
     }
 
     /**
-     * Call this with every file the recipe has edited.
+     * @param editor What the recipe edits files with.
+     * @return A visitor that also updates lockfiles, and leaves builds alone whose lockfiles can't be updated.
      */
-    public static SourceFile check(SourceFile before, SourceFile after, ExecutionContext ctx) {
-        DependencyPlan plan = plan(ctx);
-        return plan == null ? after : plan.checkLocking(before, after);
+    public static TreeVisitor<?, ExecutionContext> editor(TreeVisitor<?, ExecutionContext> editor) {
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public boolean isAcceptable(SourceFile file, ExecutionContext ctx) {
+                return isLockfile(file.getSourcePath()) || editor.isAcceptable(file, ctx);
+            }
+
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                DependencyPlan plan = tree instanceof SourceFile ? plan(ctx) : null;
+                return plan == null ? editor.visit(tree, ctx) : plan.edit((SourceFile) tree, editor, ctx);
+            }
+        };
     }
 }

@@ -17,17 +17,25 @@ package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Recipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.plugins.UpgradePluginVersion;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpecs;
 
 import java.util.List;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
@@ -448,13 +456,15 @@ class DependencyLockingTest implements RewriteTest {
           new SourceSpecs[]{settings, properties, a, b, aLock, bLock});
     }
 
-    @Test
-    void testFixturesOfAnotherProject() {
+    // The root project has no group
+    @ParameterizedTest
+    @ValueSource(strings = {"lib/", ""})
+    void testFixturesOfAnotherProject(String directory) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-common", "4.1.142.Final", null))
             .beforeRecipe(withToolingApi())
             .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
-          settingsGradle("include 'lib', 'app'"),
+          settingsGradle(directory.isEmpty() ? "include 'app'" : "include 'lib', 'app'"),
           buildGradle(
             """
               plugins {
@@ -488,7 +498,7 @@ class DependencyLockingTest implements RewriteTest {
                   testFixturesApi 'io.netty:netty-common:4.1.142.Final'
               }
               """,
-            spec -> spec.path("lib/build.gradle")
+            spec -> spec.path(directory + "build.gradle")
           ),
           buildGradle(
             """
@@ -502,16 +512,16 @@ class DependencyLockingTest implements RewriteTest {
                   lockAllConfigurations()
               }
               dependencies {
-                  implementation project(':lib')
-                  testImplementation testFixtures(project(':lib'))
+                  implementation project(':%1$s')
+                  testImplementation testFixtures(project(':%1$s'))
               }
-              """,
+              """.formatted(directory.replace("/", "")),
             spec -> spec.path("app/build.gradle")
           ),
           text(
             fixturesLockfile("4.1.130.Final"),
             fixturesLockfile("4.1.142.Final"),
-            spec -> spec.path("lib/gradle.lockfile").noTrim()
+            spec -> spec.path(directory + "gradle.lockfile").noTrim()
           ),
           text(
             fixturesUserLockfile("4.1.130.Final"),
@@ -761,5 +771,232 @@ class DependencyLockingTest implements RewriteTest {
     private static void withoutLibMarker(List<SourceFile> sourceFiles) {
         sourceFiles.replaceAll(s -> s.getSourcePath().startsWith("lib") ?
           s.withMarkers(s.getMarkers().removeByType(GradleProject.class)) : s);
+    }
+
+    private static String lockedBuild(String plugins, String rest) {
+        return """
+          plugins {
+              id 'java-library'%s
+          }
+          repositories {
+              mavenCentral()
+          }
+          dependencyLocking {
+              lockAllConfigurations()
+          }
+          %s""".formatted(plugins, rest);
+    }
+
+    private static Arguments updates(Recipe recipe, String before, String after, List<String> lockedBefore, List<String> lockedAfter) {
+        return updates(recipe, lockedBuild("", before), lockedBuild("", after),
+          lockfile("", lockedBefore.toArray(new String[0])), lockfile("", lockedAfter.toArray(new String[0])));
+    }
+
+    private static Arguments updates(Recipe recipe, String before, String after, String lockfileBefore, String lockfileAfter) {
+        return arguments(named(recipe.getClass().getSimpleName(), recipe), before, after, lockfileBefore, lockfileAfter);
+    }
+
+    static Stream<Arguments> recipesThatChangeDependencies() {
+        String springManagement = "\n    id 'io.spring.dependency-management' version '1.1.7'";
+        String boot = springManagement + "\n    id 'org.springframework.boot' version '%s'";
+        String bootLockfile = lockfile("", "org.slf4j:slf4j-api:%s")
+          .replace("compileClasspath,runtime", "compileClasspath,productionRuntimeClasspath,runtime")
+          .replace("empty=annotationProcessor", "empty=annotationProcessor,developmentOnly,testAndDevelopmentOnly");
+        String text = "org.apache.commons:commons-text:1.9";
+        return Stream.of(
+          updates(new RemoveDependency("commons-io", "commons-io", null),
+            """
+              dependencies {
+                  implementation 'org.slf4j:slf4j-api:2.0.7'
+                  implementation 'commons-io:commons-io:2.11.0'
+              }
+              """,
+            """
+              dependencies {
+                  implementation 'org.slf4j:slf4j-api:2.0.7'
+              }
+              """,
+            List.of("commons-io:commons-io:2.11.0", "org.slf4j:slf4j-api:2.0.7"), List.of("org.slf4j:slf4j-api:2.0.7")),
+          updates(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null),
+            """
+              dependencies {
+                  implementation 'commons-lang:commons-lang:2.6'
+              }
+              """,
+            """
+              dependencies {
+                  implementation 'org.apache.commons:commons-lang3:3.12.0'
+              }
+              """,
+            List.of("commons-lang:commons-lang:2.6"), List.of("org.apache.commons:commons-lang3:3.12.0")),
+          updates(new ChangeDependencyArtifactId("org.apache.logging.log4j", "log4j-core", "log4j-api", null),
+            """
+              dependencies {
+                  implementation 'org.apache.logging.log4j:log4j-core:2.20.0'
+              }
+              """,
+            """
+              dependencies {
+                  implementation 'org.apache.logging.log4j:log4j-api:2.20.0'
+              }
+              """,
+            List.of("org.apache.logging.log4j:log4j-api:2.20.0", "org.apache.logging.log4j:log4j-core:2.20.0"),
+            List.of("org.apache.logging.log4j:log4j-api:2.20.0")),
+          updates(new ChangeDependencyConfiguration("commons-io", "commons-io", "testImplementation", null),
+            lockedBuild("", """
+              dependencies {
+                  implementation 'org.slf4j:slf4j-api:2.0.7'
+                  implementation 'commons-io:commons-io:2.11.0'
+              }
+              """),
+            lockedBuild("", """
+              dependencies {
+                  implementation 'org.slf4j:slf4j-api:2.0.7'
+                  testImplementation 'commons-io:commons-io:2.11.0'
+              }
+              """),
+            lockfile("", "commons-io:commons-io:2.11.0", "org.slf4j:slf4j-api:2.0.7"),
+            lockfile("", "commons-io:commons-io:2.11.0", "org.slf4j:slf4j-api:2.0.7")
+              .replace("2.11.0=" + CLASSPATHS, "2.11.0=testCompileClasspath,testRuntimeClasspath")),
+          updates(new AddDependency("commons-io", "commons-io", "2.11.0", null, "implementation", null, null, null, null, null),
+            """
+              dependencies {
+                  implementation 'org.slf4j:slf4j-api:2.0.7'
+              }
+              """,
+            """
+              dependencies {
+                  implementation 'commons-io:commons-io:2.11.0'
+                  implementation 'org.slf4j:slf4j-api:2.0.7'
+              }
+              """,
+            List.of("org.slf4j:slf4j-api:2.0.7"), List.of("commons-io:commons-io:2.11.0", "org.slf4j:slf4j-api:2.0.7")),
+          updates(new UpgradeTransitiveDependencyVersion("org.apache.commons", "commons-lang3", "3.12.0", null, null, null),
+            """
+              dependencies {
+                  implementation 'org.apache.commons:commons-text:1.9'
+              }
+              """,
+            """
+              dependencies {
+                  constraints {
+                      implementation('org.apache.commons:commons-lang3:3.12.0')
+                  }
+
+                  implementation 'org.apache.commons:commons-text:1.9'
+              }
+              """,
+            List.of("org.apache.commons:commons-lang3:3.11", text), List.of("org.apache.commons:commons-lang3:3.12.0", text)),
+          updates(new ExcludeDependency("org.apache.commons", "commons-lang3", null),
+            """
+              dependencies {
+                  implementation 'org.apache.commons:commons-text:1.9'
+              }
+              """,
+            """
+              dependencies {
+                  implementation('org.apache.commons:commons-text:1.9') {
+                      exclude group: 'org.apache.commons', module: 'commons-lang3'
+                  }
+              }
+              """,
+            List.of("org.apache.commons:commons-lang3:3.11", text), List.of(text)),
+          updates(new RemoveExclusion("org.apache.commons", "commons-lang3"),
+            """
+              dependencies {
+                  implementation('org.apache.commons:commons-text:1.9') {
+                      exclude group: 'org.apache.commons', module: 'commons-lang3'
+                  }
+              }
+              """,
+            """
+              dependencies {
+                  implementation('org.apache.commons:commons-text:1.9')
+              }
+              """,
+            List.of(text), List.of("org.apache.commons:commons-lang3:3.11", text)),
+          updates(new ChangeManagedDependency("org.apache.commons", "commons-lang3", "org.apache.commons", "commons-lang3", "3.12.0", null),
+            lockedBuild(springManagement, """
+              dependencyManagement {
+                  dependencies {
+                      dependency 'org.apache.commons:commons-lang3:3.11'
+                  }
+              }
+              dependencies {
+                  implementation 'org.apache.commons:commons-text:1.9'
+              }
+              """),
+            lockedBuild(springManagement, """
+              dependencyManagement {
+                  dependencies {
+                      dependency 'org.apache.commons:commons-lang3:3.12.0'
+                  }
+              }
+              dependencies {
+                  implementation 'org.apache.commons:commons-text:1.9'
+              }
+              """),
+            lockfile("", "org.apache.commons:commons-lang3:3.11", text), lockfile("", "org.apache.commons:commons-lang3:3.12.0", text)),
+          updates(new UpgradePluginVersion("org.springframework.boot", "3.2.5", null),
+            lockedBuild(boot.formatted("3.2.0"), "dependencies {\n    implementation 'org.slf4j:slf4j-api'\n}\n"),
+            lockedBuild(boot.formatted("3.2.5"), "dependencies {\n    implementation 'org.slf4j:slf4j-api'\n}\n"),
+            bootLockfile.formatted("2.0.9"), bootLockfile.formatted("2.0.13")),
+          updates(new AddBomImport("org.apache.logging.log4j", "log4j-bom", "2.20.0", null),
+            lockedBuild(springManagement, """
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.slf4j:slf4j-bom:2.0.9'
+                  }
+              }
+              dependencies {
+                  implementation 'org.apache.logging.log4j:log4j-core:2.19.0'
+              }
+              """),
+            lockedBuild(springManagement, """
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.slf4j:slf4j-bom:2.0.9'
+                      mavenBom 'org.apache.logging.log4j:log4j-bom:2.20.0'
+                  }
+              }
+              dependencies {
+                  implementation 'org.apache.logging.log4j:log4j-core:2.19.0'
+              }
+              """),
+            lockfile("", "org.apache.logging.log4j:log4j-api:2.19.0", "org.apache.logging.log4j:log4j-core:2.19.0"),
+            lockfile("", "org.apache.logging.log4j:log4j-api:2.20.0", "org.apache.logging.log4j:log4j-core:2.19.0"))
+        );
+    }
+
+    @Test
+    void bomThatCannotBeRead() {
+        String build = lockedBuild("\n    id 'io.spring.dependency-management' version '1.1.7'", """
+          dependencyManagement {
+              imports {
+                  mavenBom 'org.slf4j:slf4j-bom:2.0.9'
+              }
+          }
+          dependencies {
+              implementation 'org.slf4j:slf4j-api'
+          }
+          """);
+        rewriteRun(
+          spec -> spec.recipe(new AddBomImport("org.slf4j", "no-such-bom", "1.0", null)),
+          buildGradle(build, spec -> spec.after(actual -> assertThat(actual)
+            .startsWith("/*~~(The lockfile can't be updated, so the dependencies were not changed: org.slf4j:no-such-bom:1.0 failed.")
+            .endsWith(build.trim()).actual())),
+          text(lockfile("", "org.slf4j:slf4j-api:2.0.9"), spec -> spec.path("gradle.lockfile").noTrim())
+        );
+    }
+
+    @MethodSource("recipesThatChangeDependencies")
+    @ParameterizedTest(name = "{0}")
+    void updatedByRecipesThatChangeDependencies(Recipe recipe, String before, String after, String lockfileBefore, String lockfileAfter) {
+        rewriteRun(
+          spec -> spec.recipe(recipe),
+          settingsGradle(""),
+          buildGradle(before, after),
+          text(lockfileBefore, lockfileAfter, spec -> spec.path("gradle.lockfile").noTrim())
+        );
     }
 }

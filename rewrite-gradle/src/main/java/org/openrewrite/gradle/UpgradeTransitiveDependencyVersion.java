@@ -23,6 +23,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
@@ -521,7 +522,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             }
         });
 
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return scanGradle.isAcceptable(sourceFile, ctx) ||
@@ -542,13 +543,13 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                 }
                 return scanGradle.visit(tree, ctx);
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
         final DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             private final UpdateGradle updateGradle = new UpdateGradle(acc);
             private final UpdateProperties updateProperties = new UpdateProperties(acc);
 
@@ -646,7 +647,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                     return conf;
                 }, ctx);
             }
-        };
+        });
     }
 
     /**

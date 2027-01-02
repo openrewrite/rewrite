@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
@@ -43,7 +44,7 @@ import static org.openrewrite.gradle.ExcludeDependency.extractNamedArg;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveExclusion extends Recipe {
+public class RemoveExclusion extends ScanningRecipe<Object> {
 
     @Option(displayName = "Group",
             description = "The group of the excluded dependency. If omitted (or `*`), excludes of the artifact from any group are removed. " +
@@ -88,8 +89,18 @@ public class RemoveExclusion extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (!(tree instanceof JavaSourceFile)) {
@@ -109,7 +120,7 @@ public class RemoveExclusion extends Recipe {
                 }
                 return sourceFile;
             }
-        });
+        }));
     }
 
     private RemoveStatementsVisitor<ExecutionContext> removeVisitor(List<RemovedExclusion> removed) {

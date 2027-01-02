@@ -36,11 +36,13 @@ import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.attributes.java.TargetJvmEnvironment;
 import org.gradle.api.attributes.plugin.GradlePluginApiVersion;
+import org.gradle.api.capabilities.Capability;
 import org.gradle.api.initialization.dsl.ScriptHandler;
 import org.gradle.api.internal.artifacts.dsl.dependencies.DependencyLockingProvider;
 import org.gradle.api.internal.project.ProjectInternal;
 import org.gradle.api.internal.project.ProjectStateInternal;
 import org.gradle.api.plugins.JvmEcosystemPlugin;
+import org.gradle.internal.component.external.model.DefaultImmutableCapability;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.gradle.LibraryClasspath;
@@ -604,7 +606,7 @@ public final class DefaultGradleResolution implements GradleResolution {
                                 boolean resolvable, Map<String, Project> projects, Map<String, String> rejected) {
         conf.setTransitive(c.isTransitive());
         for (String capability : capabilities(c.getAttributes())) {
-            conf.getOutgoing().capability(capability);
+            conf.getOutgoing().capability(capability(capability));
         }
         attributes(p, conf.getAttributes(), c.getAttributes());
         for (GroupArtifact exclusion : c.getAllExclusions()) {
@@ -755,15 +757,23 @@ public final class DefaultGradleResolution implements GradleResolution {
         if (!capabilities.isEmpty() && dependency instanceof ModuleDependency) {
             ((ModuleDependency) dependency).capabilities(handler -> {
                 for (String capability : capabilities) {
-                    if (capability.startsWith(":")) {
-                        handler.requireFeature(capability.substring(1));
+                    if (capability.indexOf(':') < 0) {
+                        handler.requireFeature(capability);
                     } else {
-                        handler.requireCapability(capability);
+                        handler.requireCapability(capability(capability));
                     }
                 }
             });
         }
         return dependency;
+    }
+
+    /**
+     * Gradle doesn't accept the notation of a capability without a group, which those of a project without one are.
+     */
+    private static Capability capability(String notation) {
+        String[] parts = notation.split(":", 3);
+        return new DefaultImmutableCapability(parts[0], parts[1], parts.length > 2 ? parts[2] : null);
     }
 
     private static List<String> capabilities(Map<String, String> attributes) {

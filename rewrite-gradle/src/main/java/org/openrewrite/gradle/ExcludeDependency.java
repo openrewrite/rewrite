@@ -23,12 +23,13 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Parser;
 import org.openrewrite.Preconditions;
-import org.openrewrite.Recipe;
+import org.openrewrite.ScanningRecipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.Validated;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
@@ -68,7 +69,7 @@ import static java.util.Collections.singletonList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ExcludeDependency extends Recipe {
+public class ExcludeDependency extends ScanningRecipe<Object> {
 
     private static final String STUB_CACHE_KEY = ExcludeDependency.class.getName() + ".stubCache";
     private static final Set<String> SKIPPED_BLOCKS = new HashSet<>(Arrays.asList("buildscript", "subprojects", "allprojects"));
@@ -139,8 +140,18 @@ public class ExcludeDependency extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (!(tree instanceof JavaSourceFile)) {
@@ -161,7 +172,7 @@ public class ExcludeDependency extends Recipe {
                 }
                 return sourceFile;
             }
-        });
+        }));
     }
 
     private TreeVisitor<?, ExecutionContext> excludeVisitor(List<ExcludedDeclaration> excluded,

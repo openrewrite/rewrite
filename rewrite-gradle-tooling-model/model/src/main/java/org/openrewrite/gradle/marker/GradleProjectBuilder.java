@@ -563,7 +563,7 @@ public final class GradleProjectBuilder {
                 // The selectors' own methods, as their classes aren't public
                 for (Class<?> type : selector.getClass().getInterfaces()) {
                     if ("FeatureCapabilitySelector".equals(type.getSimpleName())) {
-                        requested.add(":" + type.getMethod("getFeatureName").invoke(selector));
+                        requested.add((String) type.getMethod("getFeatureName").invoke(selector));
                     } else if ("SpecificCapabilitySelector".equals(type.getSimpleName())) {
                         requested.add(type.getMethod("getGroup").invoke(selector) + ":" + type.getMethod("getName").invoke(selector));
                     }

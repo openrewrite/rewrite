@@ -26,8 +26,9 @@ import lombok.NoArgsConstructor;
 public final class Capabilities {
 
     /**
-     * Each capability as {@code group:name}, followed by {@code :version} where there is one, separated by semicolons. A
-     * dependency can also request a feature, such as {@code :test-fixtures}, of whatever it resolves to.
+     * Each capability as {@code group:name}, followed by {@code :version} where there is one, separated by semicolons. The
+     * group of a project can be empty. A dependency can also request a feature, such as {@code test-fixtures}, of
+     * whatever it resolves to.
      */
     public static final String KEY = "org.gradle.api.capabilities.Capability";
 }

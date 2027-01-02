@@ -23,6 +23,7 @@ import org.openrewrite.gradle.*;
 import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RecordedVersions;
@@ -341,7 +342,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
             addCatalog(scanCatalog(catalog, ctx), acc);
             return catalog.getTree();
         });
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return isGradleProperties(sourceFile) || catalogVisitor.isAcceptable(sourceFile, ctx) ||
@@ -381,7 +382,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 }
                 return tree;
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     private static CatalogPlugins scanCatalog(VersionCatalog catalog, ExecutionContext ctx) {
@@ -760,7 +761,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
         };
         TreeVisitor<?, ExecutionContext> gradleVisitor =
                 Preconditions.check(Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()), javaVisitor);
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return propertiesVisitor.isAcceptable(sourceFile, ctx) ||
@@ -792,7 +793,7 @@ public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.De
                 }
                 return t;
             }
-        };
+        });
     }
 
     private Tree upgradeVersionCatalog(VersionCatalog catalog, @Nullable ProjectRepositories repositories,
