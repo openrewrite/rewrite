@@ -78,6 +78,10 @@ final class CalledMethod {
                 count++;
             }
         }
+        return candidates(type, name, count);
+    }
+
+    static List<JavaType.Method> candidates(JavaType.FullyQualified type, String name, int count) {
         List<JavaType.Method> candidates = new ArrayList<>();
         collect(type, false, name, candidates, new HashSet<>());
         for (Iterator<JavaType.Method> methods = candidates.iterator(); methods.hasNext(); ) {

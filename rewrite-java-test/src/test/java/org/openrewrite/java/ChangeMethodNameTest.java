@@ -1209,6 +1209,48 @@ class ChangeMethodNameTest implements RewriteTest {
     }
 
     @Test
+    void methodReferenceKeepsItsNameWhereASubtypeOverloadsTheNewOne() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("a.A old(long)", "neu", null, null)),
+          java(
+            """
+              package a;
+              public class A {
+                  public void old(long l) { }
+                  public void neu(long l) { }
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import java.util.function.IntConsumer;
+
+              class Sub extends A {
+                  void neu(int i) { }
+                  void test(Sub sub, A a) {
+                      IntConsumer onSub = sub::old;
+                      IntConsumer onA = a::old;
+                  }
+              }
+              """,
+            """
+              import a.A;
+              import java.util.function.IntConsumer;
+
+              class Sub extends A {
+                  void neu(int i) { }
+                  void test(Sub sub, A a) {
+                      IntConsumer onSub = sub::old;
+                      IntConsumer onA = a::neu;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void callKeepsItsNameWhereNoCastKeepsItFromAnOverloadOfASubtype() {
         rewriteRun(
           spec -> spec.recipe(new ChangeMethodName("a.A old(java.util.Collection)", "neu", null, null)),

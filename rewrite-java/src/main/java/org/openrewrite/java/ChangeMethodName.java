@@ -210,6 +210,7 @@ public class ChangeMethodName extends Recipe {
                     return false;
                 }
                 JavaType.FullyQualified declaringType = type.getDeclaringType();
+                int arguments = type.getParameterTypes().size();
                 List<JavaType.Method> overloads = new ArrayList<>();
                 if (call.getSelect() == null) {
                     Cursor body = getCursor().dropParentUntil(tree -> tree == Cursor.ROOT_VALUE ||
@@ -217,11 +218,11 @@ public class ChangeMethodName extends Recipe {
                             tree instanceof J.NewClass && ((J.NewClass) tree).getBody() != null &&
                             isSubtype(((J.NewClass) tree).getType(), declaringType));
                     if (body.getValue() instanceof J.ClassDeclaration) {
-                        addOverloads(((J.ClassDeclaration) body.getValue()).getType(), call, overloads);
+                        addOverloads(((J.ClassDeclaration) body.getValue()).getType(), arguments, overloads);
                     } else if (body.getValue() instanceof J.NewClass) {
                         // an anonymous class doesn't tell its type
                         J.NewClass anonymous = body.getValue();
-                        addOverloads(anonymous.getType(), call, overloads);
+                        addOverloads(anonymous.getType(), arguments, overloads);
                         for (Statement statement : requireNonNull(anonymous.getBody()).getStatements()) {
                             if (statement instanceof J.MethodDeclaration &&
                                 ((J.MethodDeclaration) statement).getSimpleName().equals(newMethodName) &&
@@ -231,35 +232,51 @@ public class ChangeMethodName extends Recipe {
                         }
                     }
                 } else {
-                    addOverloads(call.getSelect().getType(), call, overloads);
+                    addOverloads(call.getSelect().getType(), arguments, overloads);
                 }
                 for (JavaType.Method overload : overloads) {
-                    if (!TypeUtils.isOfClassType(overload.getDeclaringType(), declaringType.getFullyQualifiedName()) &&
-                        isSubtype(overload.getDeclaringType(), declaringType) &&
-                        !CalledMethod.sameTypes(overload.getParameterTypes(), type.getParameterTypes()) &&
-                        CalledMethod.mayTake(overload, call.getArguments())) {
+                    if (isOverloadOfSubtype(overload, type) && CalledMethod.mayTake(overload, call.getArguments())) {
                         return true;
                     }
                 }
                 return false;
             }
 
+            private boolean isOverloadOfSubtype(JavaType.Method overload, JavaType.Method type) {
+                JavaType.FullyQualified declaringType = type.getDeclaringType();
+                return !TypeUtils.isOfClassType(overload.getDeclaringType(), declaringType.getFullyQualifiedName()) &&
+                       isSubtype(overload.getDeclaringType(), declaringType) &&
+                       !CalledMethod.sameTypes(overload.getParameterTypes(), type.getParameterTypes());
+            }
+
+            /**
+             * Like {@link #subtypeOverloadMayTake}, where the types of the arguments aren't known and can't be cast.
+             */
+            private boolean subtypeOverloadMayBeMeant(J.MemberReference reference, JavaType.Method type) {
+                if (getCursor().firstEnclosing(J.CompilationUnit.class) == null) {
+                    return false;
+                }
+                List<JavaType.Method> overloads = new ArrayList<>();
+                addOverloads(reference.getContaining().getType(), type.getParameterTypes().size(), overloads);
+                return overloads.stream().anyMatch(overload -> isOverloadOfSubtype(overload, type));
+            }
+
             private boolean isSubtype(@Nullable JavaType type, JavaType.FullyQualified supertype) {
                 return type != null && TypeUtils.isAssignableTo(supertype.getFullyQualifiedName(), type);
             }
 
-            private void addOverloads(@Nullable JavaType receiver, J.MethodInvocation call, List<JavaType.Method> overloads) {
+            private void addOverloads(@Nullable JavaType receiver, int arguments, List<JavaType.Method> overloads) {
                 if (receiver instanceof JavaType.GenericTypeVariable) {
                     for (JavaType bound : ((JavaType.GenericTypeVariable) receiver).getBounds()) {
-                        addOverloads(bound, call, overloads);
+                        addOverloads(bound, arguments, overloads);
                     }
                 } else if (receiver instanceof JavaType.Intersection) {
                     for (JavaType bound : ((JavaType.Intersection) receiver).getBounds()) {
-                        addOverloads(bound, call, overloads);
+                        addOverloads(bound, arguments, overloads);
                     }
                 } else if (receiver instanceof JavaType.FullyQualified) {
                     overloads.addAll(CalledMethod.candidates((JavaType.FullyQualified) receiver, newMethodName,
-                            call.getArguments()));
+                            arguments));
                 }
             }
 
@@ -509,6 +526,9 @@ public class ChangeMethodName extends Recipe {
                 if (methodMatcher.matches(m.getMethodType()) && !m.getReference().getSimpleName().equals(newMethodName)) {
                     JavaType.Method type = m.getMethodType();
                     if (type != null) {
+                        if (subtypeOverloadMayBeMeant(m, type)) {
+                            return m;
+                        }
                         type = type.withName(newMethodName);
                     }
                     m = m.withReference(m.getReference().withSimpleName(newMethodName)).withMethodType(type);
