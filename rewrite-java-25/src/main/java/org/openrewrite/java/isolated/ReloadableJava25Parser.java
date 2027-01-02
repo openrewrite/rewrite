@@ -38,6 +38,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.JavaParsingException;
+import org.openrewrite.java.internal.CodeHeldAsWhitespace;
 import org.openrewrite.java.internal.DefaultJavaTypeFactory;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.parser.ClasspathJarIndex;
@@ -288,6 +289,11 @@ public class ReloadableJava25Parser implements JavaParser {
                 //noinspection DataFlowIssue
                 cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
                 parsingListener.parsed(input, cu);
+                String code = ctx.getMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, true) ? CodeHeldAsWhitespace.find(cu) : null;
+                if (code != null) {
+                    return ParseError.build(this, input, relativeTo, ctx, new IllegalStateException(
+                            cu.getSourcePath() + " has code that the parser can't represent: " + code)).withErroneous(cu);
+                }
                 return requirePrintEqualsInput(cu, input, relativeTo, ctx);
             } catch (Throwable t) {
                 ctx.getOnError().accept(t);
