@@ -2073,7 +2073,7 @@ class ScalaTreeVisitor(
     }
 
     // Visit the type being instantiated
-    val clazz = visitTree(newTree.tpt) match {
+    val clazz = visitConstructorType(newTree.tpt) match {
       case typeTree: TypeTree => typeTree.withPrefix[TypeTree](typeSpace)
       case _ => throw unmappedException(app)
     }
@@ -2295,7 +2295,7 @@ class ScalaTreeVisitor(
                 sel.qualifier match {
                   case newInner: Trees.New[?] =>
                     // Visit the type tree directly
-                    val typeTree = visitTree(newInner.tpt).asInstanceOf[TypeTree]
+                    val typeTree = visitConstructorType(newInner.tpt).asInstanceOf[TypeTree]
 
                     // Now handle the arguments
                     val argContainer = if (app.args.nonEmpty) {
@@ -2402,7 +2402,7 @@ class ScalaTreeVisitor(
                 }
             } else {
                 // Simple interface/trait: new Runnable { ... }
-                val typeTree = visitTree(firstParent).asInstanceOf[TypeTree]
+                val typeTree = visitConstructorType(firstParent).asInstanceOf[TypeTree]
                 (typeTree, omittedNewClassArguments())
             }
         }
@@ -2418,13 +2418,13 @@ class ScalaTreeVisitor(
             sourceBefore("with"),
             Markers.EMPTY))
           for (i <- 1 until parents.size - 1) {
-            val tt = visitTree(parents(i)) match {
+            val tt = visitConstructorType(parents(i)) match {
               case t: TypeTree => t
               case _ => throw unmappedException(parents(i))
             }
             mixinElements.add(new JRightPadded[TypeTree](tt, sourceBefore("with"), Markers.EMPTY))
           }
-          val lastTt = visitTree(parents.last) match {
+          val lastTt = visitConstructorType(parents.last) match {
             case t: TypeTree => t
             case _ => throw unmappedException(parents.last)
           }
@@ -4075,7 +4075,7 @@ class ScalaTreeVisitor(
         // Now visit the parent with cursor positioned correctly
         val firstParent = tmpl.parents.head
         val savedCursorExtends = cursor
-        val visitedFirstParent = visitTree(firstParent)
+        val visitedFirstParent = visitConstructorType(firstParent)
         val extendsType: TypeTree = parentTypeTree(visitedFirstParent) match {
           case tt: TypeTree => tt
           case null =>
@@ -4107,7 +4107,7 @@ class ScalaTreeVisitor(
 
           for (i <- 1 until tmpl.parents.size) {
             val parent = tmpl.parents(i)
-            val visitedParent = visitTree(parent)
+            val visitedParent = visitConstructorType(parent)
             val implType: TypeTree = parentTypeTree(visitedParent) match {
               case tt: TypeTree => tt
               case null =>
@@ -5697,7 +5697,7 @@ class ScalaTreeVisitor(
         // First parent is the extends clause
         val firstParent = sourceParents.head
         val savedCursorExtends = cursor
-        val visitedFirstParent = visitTree(firstParent)
+        val visitedFirstParent = visitConstructorType(firstParent)
         val extendsType: TypeTree = parentTypeTree(visitedFirstParent) match {
           case tt: TypeTree => tt
           case null =>
@@ -5724,7 +5724,7 @@ class ScalaTreeVisitor(
             val parent = sourceParents(i)
             val savedCursorWith = cursor
 
-            val implType: TypeTree = parentTypeTree(visitTree(parent)) match {
+            val implType: TypeTree = parentTypeTree(visitConstructorType(parent)) match {
               case tt: TypeTree => tt
               case null =>
                 cursor = savedCursorWith
@@ -9437,6 +9437,14 @@ class ScalaTreeVisitor(
    * it consumes `sourceBefore(endDelim)` (e.g. `")"` or `"]"`), so the trailing
    * whitespace before the closing delimiter is captured on the last element.
    */
+  /**
+   * Visit what follows `new`, `extends` or `with`, either a type or a constructor call on one.
+   */
+  private def visitConstructorType(tree: Trees.Tree[?]): J = tree match {
+    case parens: untpd.Parens => visitTypeTree(parens)
+    case _ => visitTree(tree)
+  }
+
   /**
    * Map a visited class/object parent into a `TypeTree` for the `extends`/`with`
    * slots of `J.ClassDeclaration` (which hold `TypeTree`, not `Expression`).
