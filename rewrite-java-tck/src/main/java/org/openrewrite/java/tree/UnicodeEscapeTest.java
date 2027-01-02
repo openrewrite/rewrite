@@ -70,7 +70,7 @@ class UnicodeEscapeTest implements RewriteTest {
             }
             rewriteRun(
               java(
-                source.substring(0, at) + escape(token) + source.substring(at + token.length()),
+                source.substring(0, at).concat(escape(token)).concat(source.substring(at + token.length())),
                 spec -> spec.afterRecipe(cu -> {
                     assertThat(cu.getPackageDeclaration().getPackageName()).isEqualTo("a.b");
                     assertThat(cu.getImports().get(0).getTypeName()).isEqualTo("java.util.List");
