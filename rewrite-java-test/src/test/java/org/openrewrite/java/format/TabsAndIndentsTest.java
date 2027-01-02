@@ -2943,6 +2943,47 @@ class TabsAndIndentsTest implements RewriteTest {
     }
 
     @Test
+    void unindentTabsWhenIndentingWithSpaces() {
+        rewriteRun(
+          spec -> spec.recipe(new TabsAndIndents()),
+          java(
+            """
+              class Test {
+                  int method(boolean b) {
+              \t\t\tb = !b; // comment
+              \t\t\t\treturn 1;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  int method(boolean b) {
+              \t\tb = !b; // comment
+              \t\treturn 1;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void textBlockWithUnicodeEscapesIsLeftAlone() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  String s = ""\"
+                    a \\ud835\\udcb0 b
+                      \\ud835\\udcb1 c
+                    ""\";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void textBlockBlankLinesAreNotIndented() {
         rewriteRun(
           autoFormat(
@@ -3055,6 +3096,43 @@ class TabsAndIndentsTest implements RewriteTest {
               int n = 0;
               }
               }
+              }
+              """
+          )
+        );
+    }
+
+    @SuppressWarnings("TrailingWhitespacesInTextBlock")
+    @Test
+    void textBlockKeepsItsValue() {
+        rewriteRun(
+          autoFormat(
+            spaces -> spaces,
+            wrap -> wrap
+          ),
+          java(
+            """
+              class Test {
+                  String startsWithEmptyLine = ""\"
+
+                    YES
+                    ""\";
+                  String spacesAfterDelimiter = ""\"  \s
+                    YES
+                      AND YES
+                    ""\";
+              }
+              """,
+            """
+              class Test {
+                  String startsWithEmptyLine = ""\"
+
+                          YES
+                          ""\";
+                  String spacesAfterDelimiter = ""\"  \s
+                          YES
+                            AND YES
+                          ""\";
               }
               """
           )

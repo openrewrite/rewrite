@@ -119,4 +119,85 @@ class HeredocTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void quotedMarker() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              COPY <<'EOF' /a
+              [req]
+              USER in-a-file
+              EOF
+              RUN <<-"END"
+              if [ -f /a ]; then b; fi
+              END
+              USER y
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var instructions = doc.getStages().getFirst().getInstructions();
+                assertThat(instructions).hasSize(3);
+                var heredoc = ((Docker.Copy) instructions.getFirst()).getHeredoc();
+                assertThat(heredoc.getPreamble()).isEqualTo("<<'EOF'");
+                assertThat(heredoc.getBodies().getFirst().getClosing()).isEqualTo("EOF");
+            })
+          )
+        );
+    }
+
+    @Test
+    void markerWithinCommand() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              RUN a && \\
+                  # comment
+                  cat <<EOF > /b # comment
+              USER in-a-file
+              EOF
+              RUN a <<<"b"
+              USER y
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                var instructions = doc.getStages().getFirst().getInstructions();
+                assertThat(instructions).hasSize(3);
+                var heredoc = (Docker.HeredocForm) ((Docker.Run) instructions.getFirst()).getCommand();
+                assertThat(heredoc.getPreamble()).startsWith("a && ").endsWith("cat <<EOF > /b");
+                assertThat(heredoc.getBodies().getFirst().getContentLines()).containsExactly("USER in-a-file\n");
+            })
+          )
+        );
+    }
+
+    @Test
+    void closingMarkerIndentedWithTabs() {
+        rewriteRun(
+          docker(
+            """
+              FROM x
+              RUN <<-EOF
+              \ta
+              \tEOF
+              USER y
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getStages().getFirst().getInstructions()).hasSize(2)
+            )
+          )
+        );
+    }
+
+    @Test
+    void windowsLineEndings() {
+        rewriteRun(
+          docker(
+            "FROM x\r\nRUN <<EOF\r\na\r\nEOF\r\nUSER y\r\n",
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getStages().getFirst().getInstructions()).hasSize(2)
+            )
+          )
+        );
+    }
 }

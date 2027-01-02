@@ -757,4 +757,25 @@ class NoWhitespaceBeforeTest implements RewriteTest {
         return spec -> spec.afterRecipe(cu ->
           Assertions.assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
     }
+
+    @Test
+    void keepParameterNamesInJavadocReferences() {
+        rewriteRun(
+          java(
+            """
+              class A {
+                  /**
+                   * @see #second(String name, int[] numbers)
+                   * @see #second(String,int[])
+                   */
+                  void first() {
+                  }
+
+                  void second(String name, int[] numbers) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -105,12 +105,12 @@ public class NormalizeTabsOrSpacesVisitor<P> extends JavaIsoVisitor<P> {
                     } else if (style.getUseTabCharacter() && c == ' ' && (!isComment ||
                             (i + 1 < text.length() && text.charAt(i + 1) != '*'))) {
                         int j = i + 1;
-                        for (; j < text.length() && j < style.getTabSize(); j++) {
+                        for (; j < text.length() && j < i + style.getTabSize(); j++) {
                             if (text.charAt(j) != ' ') {
                                 continue outer;
                             }
                         }
-                        i = j + 1;
+                        i = j - 1;
                         textBuilder.append('\t');
                     } else if (!style.getUseTabCharacter() && c == '\t') {
                         for (int j = 0; j < style.getTabSize() - (consecutiveSpaces % style.getTabSize()); j++) {

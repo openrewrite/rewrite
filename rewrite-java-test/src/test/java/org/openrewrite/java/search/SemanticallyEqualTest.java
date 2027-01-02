@@ -28,6 +28,7 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JContainer;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marker.Markers;
 
 import java.util.HashMap;
@@ -136,6 +137,72 @@ class SemanticallyEqualTest {
     }
 
     @Test
+    void literalsPassedAsDifferentBoxes() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static int use(Object o) { return 0; }
+                int a = use(1);
+                int b = use(1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedAsDifferentBoxesInVarargs() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static int use(Object... o) { return 0; }
+                int a = use("s", 1);
+                int b = use("s", 1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedToDifferentOverloads() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static int use(int n) { return 0; }
+                static int use(long n) { return 1; }
+                int a = use(1);
+                int b = use(1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedToAConstructorAsDifferentBoxes() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                T(Object o) {}
+                T a = new T(1);
+                T b = new T(1L);
+            }
+            """
+        );
+    }
+
+    @Test
+    void literalsPassedToAPrimitiveParameter() {
+        assertExpressionsEqual(
+          """
+            class T {
+                static int use(long n) { return 0; }
+                int a = use(1);
+                int b = use(1L);
+            }
+            """
+        );
+    }
+
+    @Test
     void classLiterals() {
         assertExpressionsEqual(
           """
@@ -207,6 +274,34 @@ class SemanticallyEqualTest {
     }) String b) {
         assertExpressionsEqual(
           "import java.util.regex.Pattern; import static java.util.regex.Pattern.compile; class T { Pattern a = " + a + "(\"\"); Pattern b = " + b + "(\"\"); }"
+        );
+    }
+
+    @Test
+    void staticMethodThatASubclassHides() {
+        assertExpressionsNotEqual(
+          """
+            class T {
+                static class Base { static String up(String s) { return s.toUpperCase(); } }
+                static class Sub extends Base { static String up(String s) { return "own " + s; } }
+                String a = Base.up("x");
+                String b = Sub.up("x");
+            }
+            """
+        );
+    }
+
+    @Test
+    void staticMethodThatASubclassInherits() {
+        assertExpressionsEqual(
+          """
+            class T {
+                static class Base { static String up(String s) { return s.toUpperCase(); } }
+                static class Sub extends Base { }
+                String a = Base.up("x");
+                String b = Sub.up("x");
+            }
+            """
         );
     }
 
@@ -554,6 +649,18 @@ class SemanticallyEqualTest {
     }
 
     @Test
+    void assignmentOperationsWithDifferentOperators() {
+        assertStatementsEqual(false, "n += 1;", "n -= 1;");
+        assertStatementsEqual(true, "n += 1;", "n += 1;");
+    }
+
+    @Test
+    void switchesOnDifferentSelectors() {
+        assertStatementsEqual(false, "switch (n) { case 1: break; }", "switch (m) { case 1: break; }");
+        assertStatementsEqual(true, "switch (n) { case 1: break; }", "switch (n) { case 1: break; }");
+    }
+
+    @Test
     void typeParametersWithSameTypeBoundsAreEqual() {
         // given
         J.TypeParameter a = typeParameter(J.TypeBound.Kind.Upper, "Number");
@@ -590,6 +697,16 @@ class SemanticallyEqualTest {
 
         // then
         assertFalse(equal);
+    }
+
+    @SuppressWarnings("OptionalGetWithoutIsPresent")
+    private void assertStatementsEqual(boolean equal, String first, String second) {
+        J.CompilationUnit cu = (J.CompilationUnit) javaParser.parse(
+          "class T { void test(int n, int m) { " + first + " " + second + " } }").findFirst().get();
+        javaParser.reset();
+        List<Statement> statements = ((J.MethodDeclaration) cu.getClasses().getFirst().getBody().getStatements().getFirst())
+          .getBody().getStatements();
+        assertThat(SemanticallyEqual.areEqual(statements.get(0), statements.get(1))).isEqualTo(equal);
     }
 
     private static J.TypeParameter typeParameter(J.TypeBound.Kind kind, String boundName) {

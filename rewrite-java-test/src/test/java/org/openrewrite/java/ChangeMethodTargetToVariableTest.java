@@ -114,4 +114,30 @@ class ChangeMethodTargetToVariableTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void ignoreCallOnTheVariable() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodTargetToVariable("a.A foo()", "a", "a.A", null)),
+          java(
+            """
+              package a;
+              public class A {
+                 public void foo() {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              public class C {
+                 A a;
+                 public void test() {
+                     a.foo();
+                 }
+              }
+              """
+          )
+        );
+    }
 }

@@ -22,6 +22,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.style.*;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
@@ -416,6 +417,11 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
 
         //noinspection ConstantConditions
         return t == null ? null : new JLeftPadded<>(beforeSpace, t, left.getMarkers());
+    }
+
+    @Override
+    protected JavadocVisitor<P> getJavadocVisitor() {
+        return new KeepJavadocReferencesVisitor<>(this);
     }
 
     @Override

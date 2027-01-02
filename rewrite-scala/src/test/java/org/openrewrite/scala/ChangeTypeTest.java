@@ -282,4 +282,26 @@ class ChangeTypeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsPackageClauseAroundPackageOfMovedType() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("org.old.app.A", "org.old.web.A", false)),
+          scala(
+            """
+              package org.old
+              package app
+
+              class A
+              """,
+            """
+              package org.old
+              package web
+
+              class A
+              """,
+            spec -> spec.path("org/old/app/A.scala")
+          )
+        );
+    }
 }

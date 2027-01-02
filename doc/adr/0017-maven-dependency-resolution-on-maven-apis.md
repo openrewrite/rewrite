@@ -42,6 +42,10 @@ rewrite keeps only what it must own.
   version at parse, and the document's `BuildTool` marker names it while recipes run. A project whose Maven is
   unknown gets Maven 3.9's super POM. Hosts such as `rewrite-maven-plugin` and the Moderne CLI pass the version
   they build with.
+- **Dependency management is transitive when the Maven that builds the project makes it so.** Maven 4 applies the
+  `<dependencyManagement>` of a dependency's POM to that dependency's own transitive dependencies. Maven 3 applies
+  only the project's. The same version decides this, and `maven.resolver.dependencyManagerTransitivity` overrides it
+  on Maven 3.10 and later.
 - **rewrite decides where bytes come from, where they are cached and how results are reported.**
   - `HttpSenderTransporter` is Maven Resolver's only network transport. It, `MavenPomDownloader` and
     `MavenArtifactDownloader` send through `MavenRepositoryRequests`, over the host's `HttpSender`. Like Maven, it

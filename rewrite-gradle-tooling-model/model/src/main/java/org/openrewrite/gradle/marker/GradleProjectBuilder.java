@@ -91,7 +91,8 @@ public final class GradleProjectBuilder {
                 ),
                 springDependencyManagementPlugin(project),
                 buildFilePath(project),
-                publication(project));
+                publication(project),
+                null);
     }
 
     /**

@@ -321,7 +321,8 @@ public class SemanticallyEqual {
                 }
 
                 J.AssignmentOperation compareTo = (J.AssignmentOperation) j;
-                if (!isOfType(assignOp.getType(), compareTo.getType())) {
+                if (assignOp.getOperator() != compareTo.getOperator() ||
+                    !isOfType(assignOp.getType(), compareTo.getType())) {
                     isEqual.set(false);
                     return assignOp;
                 }
@@ -944,6 +945,35 @@ public class SemanticallyEqual {
             return literal;
         }
 
+        /**
+         * {@code 1} and {@code 1L} are the same value only to a parameter of a primitive type. Any other parameter receives an
+         * {@code Integer} or a {@code Long}.
+         */
+        private static boolean literalsPassTheSameValue(List<Expression> arguments, List<Expression> compareToArguments,
+                                                        JavaType.@Nullable Method method, JavaType.@Nullable Method compareTo) {
+            for (int i = 0; i < arguments.size(); i++) {
+                Expression argument = arguments.get(i).unwrap();
+                Expression compareToArgument = compareToArguments.get(i).unwrap();
+                if (argument instanceof J.Literal && compareToArgument instanceof J.Literal && argument.getType() != compareToArgument.getType()) {
+                    JavaType parameter = parameterType(method, i);
+                    if (!(parameter instanceof JavaType.Primitive) || parameter != parameterType(compareTo, i)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private static @Nullable JavaType parameterType(JavaType.@Nullable Method method, int argument) {
+            if (method == null || method.getParameterTypes().isEmpty()) {
+                return null;
+            }
+            int last = method.getParameterTypes().size() - 1;
+            JavaType type = method.getParameterTypes().get(Math.min(argument, last));
+            return argument >= last && method.hasFlags(Flag.Varargs) && type instanceof JavaType.Array ?
+                    ((JavaType.Array) type).getElemType() : type;
+        }
+
         private static boolean samePrimitiveValue(J.Literal literal, J.Literal compareTo) {
             Object value = literal.getValue();
             Object compareToValue = compareTo.getValue();
@@ -1084,10 +1114,8 @@ public class SemanticallyEqual {
                 } else {
                     JavaType.FullyQualified methodDeclaringType = method.getMethodType().getDeclaringType();
                     JavaType.FullyQualified compareToDeclaringType = compareTo.getMethodType().getDeclaringType();
-                    if (!isAssignableTo(methodDeclaringType instanceof JavaType.Parameterized ?
-                                    ((JavaType.Parameterized) methodDeclaringType).getType() : methodDeclaringType,
-                            compareToDeclaringType instanceof JavaType.Parameterized ?
-                                    ((JavaType.Parameterized) compareToDeclaringType).getType() : compareToDeclaringType)) {
+                    // A static method of a subclass hides the one of its superclass, and is another method
+                    if (!methodDeclaringType.getFullyQualifiedName().equals(compareToDeclaringType.getFullyQualifiedName())) {
                         isEqual.set(false);
                         return method;
                     }
@@ -1115,6 +1143,10 @@ public class SemanticallyEqual {
                     }
                 }
                 if (compareMethodArguments || containsLiteral) {
+                    if (!literalsPassTheSameValue(method.getArguments(), compareTo.getArguments(), method.getMethodType(), compareTo.getMethodType())) {
+                        isEqual.set(false);
+                        return method;
+                    }
                     this.visitRightPaddedList(arguments, compareToArguments);
                 }
             }
@@ -1225,6 +1257,10 @@ public class SemanticallyEqual {
                         }
                     }
                     if (compareMethodArguments || containsLiteral) {
+                        if (!literalsPassTheSameValue(newClass.getArguments(), compareTo.getArguments(), newClass.getConstructorType(), compareTo.getConstructorType())) {
+                            isEqual.set(false);
+                            return newClass;
+                        }
                         this.visitList(newClass.getArguments(), compareTo.getArguments());
                     }
                 }
@@ -1333,6 +1369,7 @@ public class SemanticallyEqual {
                 }
 
                 J.Switch compareTo = (J.Switch) j;
+                visit(_switch.getSelector(), compareTo.getSelector());
                 visit(_switch.getCases(), compareTo.getCases());
             }
             return _switch;

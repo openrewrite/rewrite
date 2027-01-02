@@ -5509,4 +5509,26 @@ class SpacesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepParameterNamesInJavadocReferences() {
+        rewriteRun(
+          spec -> spec.recipe(new Spaces()),
+          java(
+            """
+              class A {
+                  /**
+                   * @see #second(String name, int[] numbers)
+                   * @see #second(String,int[])
+                   */
+                  void first() {
+                  }
+
+                  void second(String name, int[] numbers) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

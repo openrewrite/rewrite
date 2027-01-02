@@ -20,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.internal.ApplicableFiles;
 import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
@@ -43,6 +45,7 @@ import java.util.regex.Pattern;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
+import static java.util.Collections.singleton;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
@@ -176,12 +179,63 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 Path sourcePath = pom.getRequested().getSourcePath();
                 if (sourcePath != null) {
-                    FindPropertyUses.in(document, ctx).forEach((property, byPom) -> byPom.forEach((usingPom, uses) ->
+                    Map<PomProperty, Map<Path, Set<PropertyUse>>> propertyUses = FindPropertyUses.in(document, ctx);
+                    propertyUses.forEach((property, byPom) -> byPom.forEach((usingPom, uses) ->
                             accumulator.propertyUses.computeIfAbsent(property, k -> new HashMap<>())
                                     .computeIfAbsent(usingPom, k -> new LinkedHashSet<>()).addAll(uses)));
+                    storeModulesUsing(sourcePath, propertyUses);
                 }
+                ApplicableFiles.scan(document, plan ? new DeclaresVersionsOfApplicableModules(accumulator) : null, ctx);
                 storeImportedBomVersionProperty(pom, ctx);
                 return super.visitDocument(document, ctx);
+            }
+
+            /**
+             * Record which versions that this pom or a parent declares apply to this module.
+             */
+            private void storeModulesUsing(Path module, Map<PomProperty, Map<Path, Set<PropertyUse>>> propertyUses) {
+                ResolvedPom pom = getResolutionResult().getPom();
+                Set<GroupArtifact> resolved = new HashSet<>();
+                getResolutionResult().getDependencies().values().forEach(ds -> ds.forEach(d ->
+                        resolved.add(new GroupArtifact(d.getGroupId(), d.getArtifactId()))));
+                Set<GroupArtifact> managedHere = new HashSet<>();
+                for (ManagedDependency managed : pom.getRequested().getDependencyManagement()) {
+                    GroupArtifactVersion gav = FindPropertyUses.gav(managed);
+                    managedHere.add(new GroupArtifact(pom.getValue(gav.getGroupId()), pom.getValue(gav.getArtifactId())));
+                }
+                propertyUses.forEach((property, byPom) -> {
+                    // A parent that only manages a version leaves using it to its modules
+                    if (byPom.entrySet().stream().anyMatch(e -> !module.equals(e.getKey()) || e.getValue().stream()
+                            .map(PropertyUse::getGroupArtifact).anyMatch(ga -> !managedHere.contains(ga) || resolved.contains(ga)))) {
+                        accumulator.modulesByProperty.computeIfAbsent(property.getPomFilePath(), k -> new HashMap<>())
+                                .computeIfAbsent(property.getPropertyName(), k -> new LinkedHashSet<>()).add(module);
+                    }
+                });
+                Set<GroupArtifact> seen = new HashSet<>();
+                for (ResolvedManagedDependency managed : pom.getDependencyManagement()) {
+                    ManagedDependency bom = managed.getRequestedBom();
+                    GroupArtifactVersion requested = FindPropertyUses.gav(bom == null ? managed.getRequested() : bom);
+                    GroupArtifact ga = new GroupArtifact(pom.getValue(requested.getGroupId()), pom.getValue(requested.getArtifactId()));
+                    if (!matchesGlob(ga.getGroupId(), groupId) || !matchesGlob(ga.getArtifactId(), artifactId) ||
+                        bom == null && !resolved.contains(ga) || !seen.add(ga)) {
+                        continue;
+                    }
+                    Path declaring = pomManaging(requested);
+                    if (declaring != null && (bom == null || !declaring.equals(module))) {
+                        accumulator.modulesByManagedDependency.computeIfAbsent(declaring, k -> new HashMap<>())
+                                .computeIfAbsent(ga, k -> new LinkedHashSet<>()).add(module);
+                    }
+                }
+            }
+
+            private @Nullable Path pomManaging(GroupArtifactVersion requested) {
+                for (MavenResolutionResult current = getResolutionResult(); current != null; current = current.getParent()) {
+                    Pom pom = current.getPom().getRequested();
+                    if (FindPropertyUses.declares(emptyList(), pom.getDependencyManagement(), requested)) {
+                        return pom.getSourcePath();
+                    }
+                }
+                return null;
             }
 
             /**
@@ -356,7 +410,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     document = e.warn(document);
                 }
                 // Check if we should attempt a BOM upgrade before processing individual dependencies
-                if (Boolean.TRUE.equals(overrideManagedVersion)) {
+                if (Boolean.TRUE.equals(overrideManagedVersion) && accumulator.isApplicable(document.getSourcePath())) {
                     MavenResolutionResult mrr = getResolutionResult();
                     for (ResolvedDependency dep : mrr.findDependencies(groupId, artifactId, null)) {
                         ResolvedManagedDependency managedDep = getResolutionResult().getPom().getManagedDependency(dep.getGroupId(), dep.getArtifactId(), dep.getType(), dep.getClassifier());
@@ -395,6 +449,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             if (later != null && isPublishedForEveryUse(pomProperty, currentPropertyUses(pomProperty), later, ctx)) {
                                 propertyValue = null;
                             }
+                            if (!accumulator.mayChangeProperty(pomProperty, pomSourcePath, ctx)) {
+                                propertyValue = null;
+                            }
                             if (propertyValue != null && isPublishedForEveryUse(pomProperty, currentPropertyUses(pomProperty), propertyValue, ctx)) {
                                 String currentValue = property.get().getResolvedValue();
                                 // A module scanned against a stale parent model may record a version older than
@@ -408,11 +465,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     } else {
                         Cursor cursor = new Cursor(getCursor().getParentOrThrow(), t);
-                        Optional<MavenDependency> dependency = dependencies.get(cursor);
+                        boolean applicable = accumulator.isApplicable(getCursor().firstEnclosingOrThrow(Xml.Document.class).getSourcePath());
+                        Optional<MavenDependency> dependency = applicable ? dependencies.get(cursor) : Optional.empty();
                         if (dependency.isPresent()) {
                             t = upgradeDependency(ctx, dependency.get());
                         } else {
-                            Optional<MavenManagedDependency> managed = managedDependencies.get(cursor);
+                            Optional<MavenManagedDependency> managed = managedDependencies.get(cursor)
+                                    .filter(m -> applicable || isManagedForApplicableModules(m, ctx));
                             if (managed.isPresent() && managed.get().isImport()) {
                                 doAfterVisit(new UpgradeDependencyManagementImportVisitor(managed.get().getBomGav()));
                             } else if (managed.isPresent()) {
@@ -430,6 +489,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
 
                 return t;
+            }
+
+            private boolean isManagedForApplicableModules(MavenManagedDependency managed, ExecutionContext ctx) {
+                GroupArtifact ga = managed.isImport() ?
+                        managed.getBomGav() == null ? null : managed.getBomGav().asGroupArtifact() :
+                        managed.getResolvedManagedDependency() == null ? null :
+                                managed.getResolvedManagedDependency().getGav().asGroupArtifact();
+                return ga != null && ApplicableFiles.isAll(accumulator.modulesByManagedDependency
+                        .getOrDefault(getCursor().firstEnclosingOrThrow(Xml.Document.class).getSourcePath(), emptyMap())
+                        .getOrDefault(ga, emptySet()), ctx);
             }
 
             @RequiredArgsConstructor
@@ -635,6 +704,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // do this only when a requested bom is absent, otherwise changing property has no effect
                 if (dm != null && isProperty(dm.getRequested().getVersion()) && dm.getRequestedBom() == null) {
                     String propertyKey = MavenProperty.propertyName(dm.getRequested().getVersion());
+                    newerVersion = sharedVersion(dm.getRequested().getVersion(), newerVersion, ctx);
+                    if (newerVersion.equals(d.getVersion())) {
+                        return t;
+                    }
                     if (mustLeaveProperty(dm.getRequested().getVersion(), newerVersion, ctx)) {
                         // The managed entry gets the version when it is in this repository
                         return isManagedEntryInRepository(d.getGroupId(), d.getArtifactId()) ? t :
@@ -670,10 +743,44 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return newerVersion == null ? t : changeDeclaredVersion(dependency, newerVersion, ctx);
             }
 
-            private Xml.Tag changeDeclaredVersion(MavenDependency dependency, String newerVersion, ExecutionContext ctx) {
+            private Xml.Tag changeDeclaredVersion(MavenDependency dependency, String newerVersion, ExecutionContext ctx) throws MavenDownloadingException {
                 String declared = dependency.getTree().getChildValue("version").orElse(null);
+                newerVersion = sharedVersion(declared, newerVersion, ctx);
+                if (newerVersion.equals(dependency.getVersion())) {
+                    return dependency.getTree();
+                }
                 return mustLeaveProperty(declared, newerVersion, ctx) ? dependency.withDeclaredVersion(newerVersion).getTree() :
                         changeChildTagValue(dependency.getTree(), "version", newerVersion, overrideManagedVersion, ctx);
+            }
+
+            /**
+             * The version to change to. When the newest of each dependency using this pom's property differs, that is the
+             * newest they all have, which can be the one they have now. A parent's property is settled while scanning.
+             */
+            private String sharedVersion(@Nullable String requestedVersion, String newerVersion, ExecutionContext ctx) throws MavenDownloadingException {
+                String propertyName = MavenProperty.propertyName(requestedVersion);
+                PomProperty property = propertyName == null || !("${" + propertyName + "}").equals(requestedVersion) ||
+                                       isImplicitlyDefinedVersionProperty(requestedVersion) ? null :
+                        declaredProperty(getResolutionResult(), propertyName);
+                if (property == null || accumulator.upgradedPropertyValue(property) != null ||
+                    !property.getPomFilePath().equals(getResolutionResult().getPom().getRequested().getSourcePath())) {
+                    return newerVersion;
+                }
+                String currentVersion = getResolutionResult().getPom().getValue(requestedVersion);
+                Map<GroupArtifact, List<MavenRepository>> sharing = new LinkedHashMap<>();
+                for (PropertyUse use : currentPropertyUses(property)) {
+                    GroupArtifact ga = use.getGroupArtifact();
+                    if (!requestedVersion.equals(use.getVersion()) || accumulator.projectArtifacts.contains(ga) ||
+                        !matchesGlob(ga.getGroupId(), groupId) || !matchesGlob(ga.getArtifactId(), artifactId)) {
+                        return newerVersion;
+                    }
+                    sharing.put(ga, getResolutionResult().getPom().getRepositories());
+                }
+                if (currentVersion == null || sharing.size() < 2) {
+                    return newerVersion;
+                }
+                String together = versions.upgradeTogether(sharing, currentVersion, pomDownloader(ctx), ctx);
+                return together == null ? newerVersion : together;
             }
 
             /**
@@ -686,6 +793,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         declaredProperty(getResolutionResult(), propertyName);
                 if (property == null) {
                     return false;
+                }
+                if (!accumulator.mayChangeProperty(property, getResolutionResult().getPom().getRequested().getSourcePath(), ctx)) {
+                    return true;
                 }
                 // A property of a parent gets one value for all the modules
                 String agreed = accumulator.upgradedPropertyValue(property);
@@ -779,6 +889,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         return t;
                     } else if (isProperty(requestedVersion)) {
                         String propertyName = MavenProperty.propertyName(requestedVersion);
+                        newerVersion = sharedVersion(requestedVersion, newerVersion, ctx);
+                        if (newerVersion.equals(version)) {
+                            return t;
+                        }
                         if (mustLeaveProperty(requestedVersion, newerVersion, ctx)) {
                             return managed.withDeclaredVersion(newerVersion).getTree();
                         } else if (propertyName != null) {
@@ -966,6 +1080,35 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
     /**
+     * Finds parents that the recipe's preconditions don't apply to, with a version that only modules they do apply to use.
+     */
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    private static class DeclaresVersionsOfApplicableModules extends TreeVisitor<Tree, ExecutionContext> {
+        private final Accumulator accumulator;
+
+        @Override
+        public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+            return accumulator.modulesByProperty.containsKey(sourceFile.getSourcePath()) ||
+                   accumulator.modulesByManagedDependency.containsKey(sourceFile.getSourcePath());
+        }
+
+        @Override
+        public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+            if (!(tree instanceof SourceFile)) {
+                return tree;
+            }
+            Path pom = ((SourceFile) tree).getSourcePath();
+            accumulator.notApplicable.add(pom);
+            return accumulator.modulesByProperty.getOrDefault(pom, emptyMap()).entrySet().stream().anyMatch(property ->
+                           accumulator.upgradedPropertyValue(new PomProperty(pom, property.getKey())) != null &&
+                           ApplicableFiles.isAll(property.getValue(), ctx)) ||
+                   accumulator.modulesByManagedDependency.getOrDefault(pom, emptyMap()).values().stream()
+                           .anyMatch(modules -> ApplicableFiles.isAll(modules, ctx)) ? SearchResult.found(tree) : tree;
+        }
+    }
+
+    /**
      * The dependencies of a pom, and of its parents, by the property that sets their version and the pom that declares them.
      */
     private static class FindPropertyUses extends MavenIsoVisitor<ExecutionContext> {
@@ -1120,6 +1263,36 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * Filled in while editing, unlike the rest.
          */
         Map<GroupArtifactVersion, Boolean> published = new ConcurrentHashMap<>();
+
+        /**
+         * The modules that use a property's value, by the pom that declares it and then its name.
+         */
+        Map<Path, Map<String, Set<Path>>> modulesByProperty = new HashMap<>();
+
+        /**
+         * The modules with a dependency whose version is managed, by the pom that manages it.
+         */
+        Map<Path, Map<GroupArtifact, Set<Path>>> modulesByManagedDependency = new HashMap<>();
+
+        /**
+         * The poms that the recipe's preconditions don't apply to, filled in while editing.
+         */
+        Set<Path> notApplicable = ConcurrentHashMap.newKeySet();
+
+        boolean isApplicable(Path pom) {
+            return !notApplicable.contains(pom);
+        }
+
+        /**
+         * Whether the preconditions let a property change, going by the modules that use it.
+         */
+        boolean mayChangeProperty(PomProperty property, @Nullable Path visiting, ExecutionContext ctx) {
+            Set<Path> modules = modulesByProperty.getOrDefault(property.getPomFilePath(), emptyMap())
+                    .getOrDefault(property.getPropertyName(), emptySet());
+            return visiting == null || isApplicable(visiting) ?
+                    !ApplicableFiles.isOnlySome(singleton(property.getPomFilePath()), modules, ctx) :
+                    ApplicableFiles.isAll(modules, ctx);
+        }
 
         /**
          * Artifacts sharing a property share a current version and selector, so the lower candidate's artifact
