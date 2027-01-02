@@ -281,6 +281,8 @@ public interface JavaParser extends Parser {
         @Nullable
         protected Collection<Input> dependsOn;
 
+        protected @Nullable Collection<Path> sourcepath;
+
         protected Charset charset = Charset.defaultCharset();
         protected boolean logCompilationWarningsAndErrors = false;
         protected boolean typeAttribution = true;
@@ -376,6 +378,25 @@ public interface JavaParser extends Parser {
             this.dependsOn = Arrays.stream(inputsAsStrings)
                     .map(input -> Input.fromString(resolveSourcePathFromSourceText(Paths.get(""), input), input))
                     .collect(toList());
+            return (B) this;
+        }
+
+        /**
+         * Source roots javac reads the classes the inputs refer to from, when the inputs don't declare them and the
+         * classpath doesn't hold them. Unlike {@link #dependsOn(Collection)}, which parses, attributes and maps every
+         * dependency, javac only enters the declarations of the classes the inputs reach, so typing a few files of a
+         * large source set against the rest of it costs little more than parsing those files. The types come from the
+         * sources, as they would if every file of the source set were parsed together, so a method of such a class
+         * keeps its parameter names. Only the inputs are returned.
+         * <p>
+         * A class on the sourcepath that uses Lombok has the members Lombok generates only with the parsers for Java 11
+         * and later, since the Java 8 parser doesn't run Lombok
+         * (<a href="https://github.com/openrewrite/rewrite/issues/10413">openrewrite/rewrite#10413</a>).
+         *
+         * @param sourcepath directories holding sources by package, such as {@code src/main/java}
+         */
+        public B sourcepath(Collection<Path> sourcepath) {
+            this.sourcepath = sourcepath;
             return (B) this;
         }
 

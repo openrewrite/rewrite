@@ -82,6 +82,7 @@ class ReloadableJava8Parser implements JavaParser {
     ReloadableJava8Parser(@Nullable Collection<Path> classpath,
                           Collection<byte[]> classBytesClasspath,
                           @Nullable Collection<Input> dependsOn,
+                          @Nullable Collection<Path> sourcepath,
                           Charset charset,
                           boolean logCompilationWarningsAndErrors,
                           boolean typeAttribution,
@@ -99,8 +100,9 @@ class ReloadableJava8Parser implements JavaParser {
         this.compilerLog = new ResettableLog(context);
         this.pfm = new ByteArrayCapableJavacFileManager(context, true, charset, classBytesClasspath);
         try {
-            // Dependency jars supply bytecode; source dependencies arrive through dependsOn.
-            pfm.setLocation(StandardLocation.SOURCE_PATH, java.util.Collections.emptyList());
+            // Dependency jars supply bytecode; source dependencies arrive through dependsOn or the sourcepath.
+            pfm.setLocation(StandardLocation.SOURCE_PATH, sourcepath == null ? java.util.Collections.emptyList() :
+                    sourcepath.stream().map(Path::toFile).collect(java.util.stream.Collectors.toList()));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -113,6 +115,10 @@ class ReloadableJava8Parser implements JavaParser {
 
         // JavaCompiler line 452 (call to ImplicitSourcePolicy.decode(..))
         Options.instance(context).put("-implicit", "none");
+        if (sourcepath != null && !sourcepath.isEmpty()) {
+            // A class the classpath also holds, such as the source set's own output, is read as its source says.
+            Options.instance(context).put("-Xprefer", "source");
+        }
 
         // https://docs.oracle.com/en/java/javacard/3.1/guide/setting-java-compiler-options.html
         Options.instance(context).put("-g", "-g");
