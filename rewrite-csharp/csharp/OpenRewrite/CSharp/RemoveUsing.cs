@@ -44,8 +44,8 @@ public class RemoveUsing<P> : CSharpVisitor<P>, IEquatable<RemoveUsing<P>>
     public RemoveUsing(string fullyQualifiedTypeName)
     {
         _fullyQualifiedTypeName = fullyQualifiedTypeName;
-        _namespace = UsingNeeds.NamespaceOf(fullyQualifiedTypeName);
-        _writtenName = TypeUtils.WithoutArity(fullyQualifiedTypeName).Replace('$', '.');
+        _namespace = UsingNeeds.NamespaceOf(UsingNeeds.WithoutVerbatim(fullyQualifiedTypeName));
+        _writtenName = UsingNeeds.WithoutVerbatim(TypeUtils.WithoutArity(fullyQualifiedTypeName)).Replace('$', '.');
         _simpleName = UsingNeeds.SimpleNameOf(fullyQualifiedTypeName);
     }
 
@@ -87,7 +87,7 @@ public class RemoveUsing<P> : CSharpVisitor<P>, IEquatable<RemoveUsing<P>>
         {
             return false;
         }
-        var name = AddUsing.QualifiedNameOf(directive.NamespaceOrType);
+        var name = UsingNeeds.NameOf(directive);
         var isNamespace = name != null && name == _namespace;
         if (directive is { IsStatic: false, Alias: null })
         {
