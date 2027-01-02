@@ -136,11 +136,21 @@ public class ReplaceConstant extends Recipe {
                 return literal.getValueSource() != null && literal.getValueSource().startsWith("-");
             }
 
+            /**
+             * Whether a minus is right before the constant, which can also start the operand, as in {@code a-MAX*2}.
+             */
             private boolean followsMinus() {
-                Object parent = getCursor().getParentTreeCursor().getValue();
-                return parent instanceof J.Unary && ((J.Unary) parent).getOperator() == J.Unary.Type.Negative ||
-                       parent instanceof J.Binary && ((J.Binary) parent).getOperator() == J.Binary.Type.Subtraction &&
-                       ((J.Binary) parent).getRight() == getCursor().getValue();
+                Cursor cursor = getCursor();
+                Cursor parent = cursor.getParentTreeCursor();
+                while (parent.getValue() instanceof J.Binary && ((J.Binary) parent.getValue()).getLeft() == cursor.getValue() &&
+                       ((J.Binary) parent.getValue()).getPrefix().isEmpty()) {
+                    cursor = parent;
+                    parent = cursor.getParentTreeCursor();
+                }
+                Object tree = parent.getValue();
+                return tree instanceof J.Unary && ((J.Unary) tree).getOperator() == J.Unary.Type.Negative ||
+                       tree instanceof J.Binary && ((J.Binary) tree).getOperator() == J.Binary.Type.Subtraction &&
+                       ((J.Binary) tree).getRight() == cursor.getValue();
             }
 
             /**
