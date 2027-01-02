@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.java.internal.AnnotationParentheses;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -174,7 +175,7 @@ public class AddOrUpdateAnnotationAttribute extends Recipe {
                         doAfterVisit(new ShortenFullyQualifiedTypeReferences().getVisitor());
                     }
                 }
-                return maybeAutoFormat(original, a, ctx);
+                return AnnotationParentheses.keepApart(original, maybeAutoFormat(original, a, ctx), getCursor());
             }
 
             private @Nullable Expression update(J.Assignment as, J.Annotation annotation, @Nullable String newAttributeValue) {

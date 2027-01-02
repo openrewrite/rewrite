@@ -23,6 +23,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.QualifyHiddenTypeReferences;
+import org.openrewrite.java.internal.AnnotationParentheses;
 import org.openrewrite.java.internal.LineStart;
 import org.openrewrite.java.marker.Varargs;
 import org.openrewrite.java.service.SourceFileStatementService;
@@ -109,7 +110,7 @@ public class JavaTemplateJavaExtension extends JavaTemplateLanguageExtension {
                                                         substitutedTemplate +
                                                         "\nUse JavaTemplate.Builder.doBeforeParseTemplate() to see what stub is being generated and include it in any bug report.");
                     }
-                    return gen.get(0).withPrefix(annotation.getPrefix());
+                    return AnnotationParentheses.keepApart(annotation, gen.get(0).withPrefix(annotation.getPrefix()), getCursor());
                 } else if (loc == ANNOTATION_ARGUMENTS && mode == JavaCoordinates.Mode.REPLACEMENT &&
                            isScope(annotation)) {
                     List<J.Annotation> gen = unsubstitute(templateParser.parseAnnotations(getCursor(), "@Example(" + substitutedTemplate + ")"));

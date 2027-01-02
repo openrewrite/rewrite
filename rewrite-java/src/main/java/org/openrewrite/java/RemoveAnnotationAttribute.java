@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.java.internal.AnnotationParentheses;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -106,7 +107,7 @@ public class RemoveAnnotationAttribute extends Recipe {
                         doAfterVisit(SimplifySingleElementAnnotation.modifyOnly(withoutAttribute));
                     }
                 }
-                return withoutAttribute;
+                return AnnotationParentheses.keepApart(annotation, withoutAttribute, getCursor());
             }
         });
     }
