@@ -16,6 +16,8 @@
 package org.openrewrite.scala;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.PathUtils;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.test.RecipeSpec;
@@ -29,6 +31,98 @@ class ChangeTypeTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
         spec.recipe(new ChangeType("java.util.ArrayList", "java.util.concurrent.CopyOnWriteArrayList", null));
+    }
+
+    @Test
+    void companionApply() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("scala.collection.mutable.ArrayBuffer", "scala.collection.mutable.ListBuffer", true)),
+          scala(
+            """
+              import scala.collection.mutable.ArrayBuffer
+              object A {
+                val xs = ArrayBuffer(1, 2)
+                val ys = ArrayBuffer[Int](1, 2)
+                val zs = scala.collection.mutable.ArrayBuffer[Int]()
+              }
+              """,
+            """
+              import scala.collection.mutable.ListBuffer
+
+              object A {
+                val xs = ListBuffer(1, 2)
+                val ys = ListBuffer[Int](1, 2)
+                val zs = ListBuffer[Int]()
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "scala.collection.immutable.List, scala.collection.immutable.Vector, List, Vector",
+      "scala.collection.immutable.Set, scala.collection.immutable.List, Set, List",
+      "scala.Some, scala.Option, Some, Option"
+    })
+    void standardCompanionApply(String oldType, String newType, String oldName, String newName) {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType(oldType, newType, true)),
+          scala(
+            """
+              object A {
+                val x = %s(1)
+                val y = %s[Int](1)
+              }
+              """.formatted(oldName, oldName),
+            """
+              object A {
+                val x = %s(1)
+                val y = %s[Int](1)
+              }
+              """.formatted(newName, newName)
+          )
+        );
+    }
+
+    @Test
+    void userDefinedCompanionApply() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("example.Factory", "example.Replacement", true)),
+          scala(
+            """
+              package example
+              class Replacement
+              object Replacement {
+                def apply[A](a: A): Option[A] = Some(a)
+              }
+              """
+          ),
+          scala(
+            """
+              package example
+              class Factory
+              object Factory {
+                def apply[A](a: A): Option[A] = Some(a)
+              }
+              object A {
+                val x = Factory(1)
+                val y = example.Factory[String]("a")
+              }
+              """,
+            """
+              package example
+              class Factory
+              object Factory {
+                def apply[A](a: A): Option[A] = Some(a)
+              }
+              object A {
+                val x = Replacement(1)
+                val y = Replacement[String]("a")
+              }
+              """
+          )
+        );
     }
 
     @Test

@@ -946,7 +946,7 @@ class ScalaTreeVisitor(
     // `greet(x)` calling a method `greet` maps like Java's unqualified call: no select, name `greet`.
     // `arr(0)`, `f(x)`, `List(1)` desugar to `<ident>.apply(...)`: select is the identifier, name is `apply`.
     val methodType = methodTypeOfTree(app)
-    val callee = visitIdent(id).asInstanceOf[Expression]
+    val callee = withCompanionType(id, visitIdent(id).asInstanceOf[Expression])
     val directCallName: Option[J.Identifier] = callee match {
       case name: J.Identifier if name.getSimpleName != "apply" && (
         if (methodType != null) methodType.getName == name.getSimpleName
@@ -1105,7 +1105,26 @@ class ScalaTreeVisitor(
     var methodName: String = ""
     var methodNameQuoted: Boolean = false
     var typeParamsContainer: JContainer[Expression] = null
-    app.fun match {
+    val methodType = methodTypeOfTree(app)
+    val callee = app.fun match {
+      case ta: Trees.TypeApply[?] => ta.fun
+      case fn => fn
+    }
+    val functionApplication = methodType != null && methodType.getName == "apply" &&
+      (callee.isInstanceOf[Trees.Ident[?]] || callee.isInstanceOf[Trees.Select[?]]) &&
+      !typeMapping.exists(_.refersToMethodWithParameters(callee.asInstanceOf[untpd.Tree]))
+    if (functionApplication) {
+      select = withCompanionType(callee, visitTree(callee) match {
+        case expr: Expression => expr
+        case j: J => new S.StatementExpression(Tree.randomId(), j)
+        case null => throw unmappedException(app)
+      })
+      methodName = "apply"
+      app.fun match {
+        case ta: Trees.TypeApply[?] => typeParamsContainer = parseTypeApplyArgs(ta)
+        case _ =>
+      }
+    } else app.fun match {
       case sel: Trees.Select[?] =>
         val target = visitTree(sel.qualifier) match {
           case expr: Expression => expr
@@ -1124,7 +1143,7 @@ class ScalaTreeVisitor(
           updateCursor(sel.nameSpan.end)
         }
 
-        select = target
+        select = withCompanionType(sel.qualifier, target)
         selectAfterSpace = selectAfter
         methodName = sel.name.toString
         methodNameQuoted = isBacktickQuoted(sel.nameSpan)
@@ -1151,7 +1170,7 @@ class ScalaTreeVisitor(
               if (nameEnd > cursor) cursor = nameEnd
             }
             // Parse [T] type args — advances cursor past `]`
-            select = target
+            select = withCompanionType(sel.qualifier, target)
             selectAfterSpace = selectAfter
             methodName = sel.name.toString
             methodNameQuoted = isBacktickQuoted(sel.nameSpan)
@@ -1357,7 +1376,7 @@ class ScalaTreeVisitor(
     }
 
     // Extract space before method name (may include comments like /*__p0__*/ for template params)
-    val nameSpace = app.fun match {
+    val nameSpace = if (functionApplication) Space.EMPTY else app.fun match {
       case sel: Trees.Select[?] if sel.nameSpan.exists =>
         val nameStart = Math.max(0, sel.nameSpan.start - offsetAdjustment)
         // Find '.' before the name
@@ -1377,7 +1396,6 @@ class ScalaTreeVisitor(
       case _ => Space.EMPTY
     }
 
-    val methodType = methodTypeOfTree(app)
     val name = typedMethodName(ident(methodName, nameSpace, quoted = methodNameQuoted), methodType)
 
     val argContainer = JContainer.build(
@@ -1390,13 +1408,14 @@ class ScalaTreeVisitor(
       updateCursor(app.span.end)
     }
 
-    val markers = if (isBlockArg) {
+    val argumentMarkers = if (isBlockArg) {
       Markers.build(Collections.singletonList(new BlockArgument(Tree.randomId())))
     } else if (isColonArg) {
       Markers.build(Collections.singletonList(new IndentedSyntax(Tree.randomId())))
     } else {
       Markers.EMPTY
     }
+    val markers = if (functionApplication) argumentMarkers.add(FunctionApplication.create()) else argumentMarkers
 
     new J.MethodInvocation(
       Tree.randomId(),
@@ -1638,7 +1657,8 @@ class ScalaTreeVisitor(
 
       argumentlessCallOf(sel) match {
         case Some(methodType) if !isTypeProjection =>
-          argumentlessInvocation(prefix, new JRightPadded(target, beforeDotSpace, Markers.EMPTY), name, methodType)
+          argumentlessInvocation(prefix,
+            new JRightPadded(withCompanionType(sel.qualifier, target), beforeDotSpace, Markers.EMPTY), name, methodType)
         case _ =>
           new J.FieldAccess(
             Tree.randomId(),
@@ -6198,7 +6218,7 @@ class ScalaTreeVisitor(
       Tree.randomId(),
       prefix,
       Markers.EMPTY,
-      new JRightPadded(qual, selectAfter, Markers.EMPTY),
+      new JRightPadded(withCompanionType(sel.qualifier, qual), selectAfter, Markers.EMPTY),
       typeParams,
       typedMethodName(name, mt),
       args,
@@ -9530,6 +9550,16 @@ class ScalaTreeVisitor(
     }
     false
   }
+
+  private def withCompanionType(reference: Trees.Tree[?], expression: Expression): Expression =
+    ofNode(reference)(_.companionTypeOf(_)) match {
+      case Some(tpe) => expression match {
+        case id: J.Identifier => id.withType(tpe).withFieldType(null)
+        case fa: J.FieldAccess => fa.withType(tpe).withName(fa.getName.withType(tpe).withFieldType(null))
+        case _ => expression
+      }
+      case None => expression
+    }
 
   private def typedMethodName(name: J.Identifier, methodType: JavaType.Method): J.Identifier =
     if (methodType == null) name else name.withType(methodType).withFieldType(null)
