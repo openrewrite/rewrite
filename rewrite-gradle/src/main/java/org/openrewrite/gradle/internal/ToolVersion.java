@@ -74,7 +74,7 @@ public class ToolVersion {
         if (value instanceof J.Literal && ((J.Literal) value).getValue() instanceof String) {
             return new ToolVersion(assignment, artifacts, (String) ((J.Literal) value).getValue(), null);
         }
-        String variable = VersionSource.nameOf(value, cursor);
+        String variable = VersionRead.nameOf(value, cursor);
         if (variable == null && (value instanceof J.Identifier || value instanceof J.FieldAccess)) {
             variable = ExtraProperty.Matcher.referenceName(value.printTrimmed(cursor));
         }

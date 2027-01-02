@@ -23,7 +23,6 @@ import org.openrewrite.java.search.DeclaresMethod;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.trait.Comments;
 
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -59,6 +58,7 @@ public class AddCommentToMethod extends Recipe {
     Boolean isMultiline;
 
     private static final Pattern NEWLINE = Pattern.compile("\\R");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     @Override
     public Validated<Object> validate() {
@@ -76,13 +76,24 @@ public class AddCommentToMethod extends Recipe {
 
                 if (methodMatcher.matches(m, cd)) {
                     boolean createMultiline = Boolean.TRUE.equals(isMultiline);
-                    Matcher matcher = NEWLINE.matcher(comment);
-                    String newCommentText = matcher.find() ?
-                            matcher.replaceAll(createMultiline ? m.getPrefix().getWhitespace() : " ") : comment;
                     Comments comments = Comments.of(new Cursor(getCursor().getParentOrThrow(), m));
-                    return createMultiline ?
-                            comments.multilineComment(newCommentText) :
-                            comments.comment(newCommentText);
+                    // Only the line break and the indentation, not any blank lines before the method
+                    String whitespace = m.getPrefix().getLastWhitespace();
+                    int lineStart = whitespace.lastIndexOf('\n');
+                    String newLine = lineStart == -1 ? null :
+                            (whitespace.contains("\r\n") ? "\r\n" : "\n") + whitespace.substring(lineStart + 1);
+                    if (!createMultiline) {
+                        return comments.comment(NEWLINE.matcher(comment).replaceAll(" "), Comments.Placement.BEFORE, newLine);
+                    }
+                    String newCommentText = NEWLINE.matcher(comment).replaceAll(newLine == null ? "\n" : newLine).replace("*/", "* /");
+                    // Formatting can have changed the indentation within a comment added before
+                    String words = WHITESPACE.matcher(newCommentText).replaceAll(" ");
+                    for (String existing : comments.getComments()) {
+                        if (WHITESPACE.matcher(existing).replaceAll(" ").equals(words)) {
+                            return m;
+                        }
+                    }
+                    return comments.multilineComment(newCommentText, Comments.Placement.BEFORE, newLine);
                 }
                 return m;
             }

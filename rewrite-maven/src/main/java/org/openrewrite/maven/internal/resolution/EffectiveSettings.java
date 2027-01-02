@@ -24,6 +24,7 @@ import org.apache.maven.model.Profile;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.semver.Semver;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,6 +39,14 @@ import java.util.Map;
 @Value
 public class EffectiveSettings {
 
+    private static final String FIRST_MAVEN_3_10 = "3.10.0-rc-1";
+
+    private static final String FIRST_WITH_TRANSITIVE_MANAGEMENT = "4.0.0-beta-5";
+
+    private static final String DEPENDENCY_MANAGER_TRANSITIVITY = "maven.resolver.dependencyManagerTransitivity";
+
+    private static final String MAVEN_3_PERSONALITY = "maven.maven3Personality";
+
     /** The profiles declared in settings.xml. Maven decides which of them are active. */
     List<Profile> externalProfiles;
 
@@ -50,9 +59,37 @@ public class EffectiveSettings {
     /** User properties, like {@code -D} on the command line, that Maven uses to fill in placeholders. */
     Map<String, String> userProperties;
 
-    /** The version of Maven that builds the project, or null when unknown. It picks the super POM. */
+    /**
+     * The version of Maven that builds the project, or null when unknown. It picks the super POM and whether
+     * {@link #isDependencyManagementTransitive() dependency management is transitive}.
+     */
     @Nullable
     String mavenVersion;
+
+    /**
+     * Whether the {@code <dependencyManagement>} of a dependency's pom applies to that dependency's own transitive
+     * dependencies. Maven 4 does this by default since 4.0.0-beta-5, and Maven 3.10 only when asked to. Earlier versions
+     * apply only the project's own.
+     */
+    public boolean isDependencyManagementTransitive() {
+        if (!isMaven310OrLater(mavenVersion)) {
+            return false;
+        }
+        String transitivity = userProperties.get(DEPENDENCY_MANAGER_TRANSITIVITY);
+        if (transitivity != null) {
+            return Boolean.parseBoolean(transitivity);
+        }
+        return isMavenAtLeast(mavenVersion, FIRST_WITH_TRANSITIVE_MANAGEMENT) &&
+               !Boolean.parseBoolean(userProperties.get(MAVEN_3_PERSONALITY));
+    }
+
+    static boolean isMaven310OrLater(@Nullable String mavenVersion) {
+        return isMavenAtLeast(mavenVersion, FIRST_MAVEN_3_10);
+    }
+
+    private static boolean isMavenAtLeast(@Nullable String mavenVersion, String minimum) {
+        return mavenVersion != null && Semver.compare(mavenVersion.trim(), minimum, Semver.Ecosystem.MAVEN) >= 0;
+    }
 
     /** The ids in {@code activeProfiles} without a {@code !} or {@code -} prefix. */
     public List<String> activeProfileIds() {

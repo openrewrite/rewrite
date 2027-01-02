@@ -93,20 +93,7 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
                     return docComment;
                 }
                 Javadoc.DocComment replaceWith = (Javadoc.DocComment) newComment;
-                comment = docComment.withBody(ListUtils.map(docComment.getBody(), (i, jdoc) -> {
-                    if (!(jdoc instanceof Javadoc.LineBreak && replaceWith.getBody().get(i) instanceof Javadoc.LineBreak)) {
-                        return jdoc;
-                    }
-                    String newMargin = ((Javadoc.LineBreak) replaceWith.getBody().get(i)).getMargin();
-                    if (evaluate(() -> wrappingAndBracesStyle.getKeepWhenFormatting().getLineBreaks(), true) && ((Javadoc.LineBreak) jdoc).getMargin().contains("\n")) {
-                        if (newMargin.contains("\n")) {
-                            return ((Javadoc.LineBreak) jdoc).withMargin(((Javadoc.LineBreak) jdoc).getMargin().substring(0, ((Javadoc.LineBreak) jdoc).getMargin().lastIndexOf("\n") + 1) + newMargin.substring(newMargin.lastIndexOf("\n") + 1));
-                        } else {
-                            return jdoc;
-                        }
-                    }
-                    return ((Javadoc.LineBreak) jdoc).withMargin(newMargin);
-                }));
+                comment = docComment.withBody(mergeLineBreaks(docComment.getBody(), replaceWith.getBody()));
             } else if (comment instanceof TextComment) {
                 if (newComment instanceof TextComment) {
                     comment = ((TextComment) comment).withText(((TextComment) newComment).getText());
@@ -121,6 +108,29 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
             }
             return comment.withSuffix(newComment.getSuffix());
         }));
+    }
+
+    private List<Javadoc> mergeLineBreaks(List<Javadoc> nodes, List<Javadoc> newNodes) {
+        return ListUtils.map(nodes, (i, jdoc) -> {
+            Javadoc newJdoc = newNodes.get(i);
+            if (jdoc instanceof Javadoc.Link && newJdoc instanceof Javadoc.Link) {
+                Javadoc.Link link = (Javadoc.Link) jdoc;
+                return link.withLabel(mergeLineBreaks(link.getLabel(), ((Javadoc.Link) newJdoc).getLabel()));
+            }
+            if (!(jdoc instanceof Javadoc.LineBreak && newJdoc instanceof Javadoc.LineBreak)) {
+                return jdoc;
+            }
+            Javadoc.LineBreak lineBreak = (Javadoc.LineBreak) jdoc;
+            String margin = lineBreak.getMargin();
+            String newMargin = ((Javadoc.LineBreak) newJdoc).getMargin();
+            if (evaluate(() -> wrappingAndBracesStyle.getKeepWhenFormatting().getLineBreaks(), true) && margin.contains("\n")) {
+                return newMargin.contains("\n") ?
+                        lineBreak.withMargin(margin.substring(0, margin.lastIndexOf("\n") + 1) +
+                                             newMargin.substring(newMargin.lastIndexOf("\n") + 1)) :
+                        lineBreak;
+            }
+            return lineBreak.withMargin(newMargin);
+        });
     }
 
     @Override

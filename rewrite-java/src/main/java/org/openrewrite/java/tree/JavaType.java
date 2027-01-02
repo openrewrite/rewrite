@@ -831,10 +831,13 @@ public interface JavaType {
             JavaType @Nullable [] referenceValues;
 
             public static ArrayElementValue from(JavaType element, Object[] values) {
-                if (values.length > 0 && values[0] instanceof JavaType) {
-                    return new ArrayElementValue(element, null, (JavaType[]) values);
+                if (values.length > 0 && Arrays.stream(values).allMatch(JavaType.class::isInstance)) {
+                    return new ArrayElementValue(element, null, Arrays.copyOf(values, values.length, JavaType[].class));
                 } else {
-                    return new ArrayElementValue(element, values, null);
+                    // A type among constants is an element that can't be resolved. It is stored as null, since a
+                    // type can't be deserialized from `constantValues`.
+                    Object[] constantValues = Arrays.stream(values).map(v -> v instanceof JavaType ? null : v).toArray();
+                    return new ArrayElementValue(element, constantValues, null);
                 }
             }
 

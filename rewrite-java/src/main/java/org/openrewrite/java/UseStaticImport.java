@@ -28,6 +28,7 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Javadoc;
+import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -89,7 +90,7 @@ public class UseStaticImport extends Recipe {
                         // Java allows no unqualified call of a method named `yield`
                         "yield".equals(m.getSimpleName()) ||
                         !isImportable(m.getMethodType().getDeclaringType(), getCursor()) ||
-                        hidesWildcardImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor())) {
+                        hidesWildcardImport(m.getMethodType().getDeclaringType(), m.getSimpleName(), getCursor())) {
                     return m;
                 }
 
@@ -119,10 +120,10 @@ public class UseStaticImport extends Recipe {
     }
 
     /**
-     * Whether a static import can name the type. It can't name a type of the unnamed package, nor a type that is not
+     * Whether an import can name the type. It can't name a type of the unnamed package, nor a type that is not
      * public in another package, whose methods a public subclass may still offer.
      */
-    private static boolean isImportable(JavaType.FullyQualified type, Cursor cursor) {
+    static boolean isImportable(JavaType.FullyQualified type, Cursor cursor) {
         if (type.getPackageName().isEmpty()) {
             return false;
         }
@@ -163,28 +164,67 @@ public class UseStaticImport extends Recipe {
     }
 
     /**
-     * Whether the file calls another method of the name through a static wildcard import, which an import of this
-     * method by its name would hide.
+     * Whether the file uses another method, field or type of the name through a static wildcard import, which an import
+     * of this method by its name would hide. Such an import brings in all static members of the name.
      */
-    private static boolean hidesWildcardImport(String typeName, String methodName, Cursor cursor) {
+    private static boolean hidesWildcardImport(JavaType.FullyQualified declaringType, String name, Cursor cursor) {
+        String typeName = declaringType.getFullyQualifiedName();
         JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
         if (cu == null || cu.getImports().stream().noneMatch(imp -> imp.isStatic() &&
                 "*".equals(imp.getQualid().getSimpleName()) && !typeName.equals(imp.getTypeName()))) {
             return false;
         }
+        boolean importsField = hasStaticField(declaringType, name);
         return new JavaIsoVisitor<AtomicBoolean>() {
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean found) {
                 JavaType.Method type = method.getMethodType();
-                if (method.getSelect() == null && methodName.equals(method.getSimpleName()) &&
+                if (method.getSelect() == null && name.equals(method.getSimpleName()) &&
                     type != null && type.hasFlags(Flag.Static) &&
                     !typeName.equals(type.getDeclaringType().getFullyQualifiedName()) &&
-                    !hasConflictingMethod(methodName, getCursor())) {
+                    !hasConflictingMethod(name, getCursor())) {
                     found.set(true);
                 }
                 return found.get() ? method : super.visitMethodInvocation(method, found);
             }
+
+            @Override
+            public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean found) {
+                // The name after the dot is qualified
+                visit(fieldAccess.getTarget(), found);
+                return fieldAccess;
+            }
+
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean found) {
+                if (name.equals(identifier.getSimpleName())) {
+                    JavaType.Variable field = identifier.getFieldType();
+                    JavaType.FullyQualified owner;
+                    Scope.Namespace namespace;
+                    if (field != null) {
+                        owner = importsField ? TypeUtils.asFullyQualified(field.getOwner()) : null;
+                        namespace = Scope.Namespace.VARIABLE;
+                    } else {
+                        JavaType.FullyQualified type = TypeUtils.asFullyQualified(identifier.getType());
+                        // A type doesn't list its nested types, so the import is taken to bring in one of the name
+                        owner = type == null ? null : type.getOwningClass();
+                        namespace = Scope.Namespace.TYPE;
+                    }
+                    if (owner != null && !typeName.equals(owner.getFullyQualifiedName()) &&
+                        !isDeclaredInClass(name, namespace, getCursor())) {
+                        found.set(true);
+                    }
+                }
+                return identifier;
+            }
         }.reduce(cu, new AtomicBoolean()).get();
+    }
+
+    private static boolean hasStaticField(JavaType.@Nullable FullyQualified type, String name) {
+        return type != null &&
+               (type.getMembers().stream().anyMatch(field -> name.equals(field.getName()) && field.hasFlags(Flag.Static)) ||
+                hasStaticField(type.getSupertype(), name) ||
+                type.getInterfaces().stream().anyMatch(i -> hasStaticField(i, name)));
     }
 
     /**
@@ -192,7 +232,11 @@ public class UseStaticImport extends Recipe {
      * ones included, declared or inherited.
      */
     private static boolean hasConflictingMethod(String methodName, Cursor cursor) {
-        return Scope.at(cursor).lookup(methodName, Scope.Namespace.METHOD)
+        return isDeclaredInClass(methodName, Scope.Namespace.METHOD, cursor);
+    }
+
+    private static boolean isDeclaredInClass(String name, Scope.Namespace namespace, Cursor cursor) {
+        return Scope.at(cursor).lookup(name, namespace)
                 .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
                 .isPresent();
     }
