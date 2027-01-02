@@ -144,6 +144,49 @@ class DependencyWorkspaceTest {
           .build();
     }
 
+    @Test
+    void aFailedInstallSaysWhatUvSaid() throws IOException {
+        write("requirements.txt", "six==0.0.0.dev404\n");
+
+        DependencyWorkspace.Result result = DependencyWorkspace.provision(dir, options());
+
+        assertThat(result.getEnv()).isNull();
+        assertThat(result.getFailure()).startsWith("uv exited with code 1: ").contains("six==0.0.0.dev404");
+    }
+
+    @Test
+    void uvErrorKeepsTheErrorAndItsCausesWithoutTheHint() {
+        assertThat(DependencyWorkspace.uvError("""
+          Using Python 3.12.3 environment at: .venv
+          error: No solution found when resolving dependencies
+            cause: Because tensorflow==2.12.0 has no wheels with a matching Python ABI tag (e.g., `cp312`) and you require tensorflow==2.12.0, we can conclude that your requirements are unsatisfiable.
+
+          hint: You require CPython 3.12 (`cp312`), but we only found wheels for `tensorflow` (v2.12.0) with the following Python ABI tags: `cp38`, `cp39`, `cp310`, `cp311`
+          """)).isEqualTo("error: No solution found when resolving dependencies cause: Because tensorflow==2.12.0 " +
+                          "has no wheels with a matching Python ABI tag (e.g., `cp312`) and you require " +
+                          "tensorflow==2.12.0, we can conclude that your requirements are unsatisfiable.");
+    }
+
+    @Test
+    void uvErrorLeavesOutTheOutputOfABuildThatFailed() {
+        assertThat(DependencyWorkspace.uvError("""
+          Resolved 3 packages in 120ms
+          error: Failed to build `mysqlclient==2.1.0`
+            cause: The build backend returned an error
+            cause: Call to `setuptools.build_meta:__legacy__.get_requires_for_build_wheel` failed (exit status: 1)
+
+          [stderr]
+          /bin/sh: 1: mysql_config: not found
+          """)).isEqualTo("error: Failed to build `mysqlclient==2.1.0` cause: The build backend returned an error " +
+                          "cause: Call to `setuptools.build_meta:__legacy__.get_requires_for_build_wheel` failed " +
+                          "(exit status: 1)");
+    }
+
+    @Test
+    void uvErrorIsEmptyWhenUvNamesNoError() {
+        assertThat(DependencyWorkspace.uvError("Resolved 3 packages in 120ms\n")).isEmpty();
+    }
+
     private static List<String> installed(DependencyWorkspace.Result result) {
         assertThat(result.getEnv()).isNotNull();
         return InstalledEnvParser.parse(result.getEnv()).stream()
