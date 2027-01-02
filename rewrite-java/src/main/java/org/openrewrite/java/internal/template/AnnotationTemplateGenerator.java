@@ -323,6 +323,10 @@ public class AnnotationTemplateGenerator {
                 .withPrefix(Space.EMPTY)
                 .withKind(J.ClassDeclaration.Kind.Type.Class)
                 .withPrimaryConstructor(null);
+        if (c.getPadding().getKind().getPrefix().isEmpty()) {
+            // In `static@interface A` nothing has to stand before the `@`, but `class` would join the word before it
+            c = c.getPadding().withKind(c.getPadding().getKind().withPrefix(Space.SINGLE_SPACE));
+        }
         // a nested class is given the cursor of the class around it, and any other class its own cursor
         String printed = c.printTrimmed(sibling ? cursor : cursor.getParentOrThrow());
         int braceIndex = printed.lastIndexOf('{');
