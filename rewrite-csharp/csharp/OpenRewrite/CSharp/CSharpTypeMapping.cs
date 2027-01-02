@@ -419,6 +419,53 @@ internal class CSharpTypeMapping
         return methods;
     }
 
+    /// <summary>The <c>GetAwaiter</c> that an <c>await</c> calls.</summary>
+    public JavaType.Method? AwaiterMethod(AwaitExpressionSyntax await) =>
+        _model.GetAwaitExpressionInfo(await).GetAwaiterMethod is { } method ? MapMethod(method) : null;
+
+    /// <summary>
+    /// The <c>GetEnumerator</c> or <c>GetAsyncEnumerator</c> that a loop calls, and each <c>Deconstruct</c> that takes
+    /// its elements apart.
+    /// </summary>
+    public IReadOnlyList<JavaType.Method> LoopMethods(CommonForEachStatementSyntax loop)
+    {
+        var methods = new List<JavaType.Method>(1);
+        if (_model.GetForEachStatementInfo(loop).GetEnumeratorMethod is { } method)
+            methods.Add(MapMethod(method));
+        if (loop is ForEachVariableStatementSyntax variables)
+            AddDeconstructMethods(_model.GetDeconstructionInfo(variables), methods);
+        return methods;
+    }
+
+    /// <summary>Each <c>Deconstruct</c> that an assignment calls, none when it only takes tuples apart.</summary>
+    public IReadOnlyList<JavaType.Method> DeconstructMethods(AssignmentExpressionSyntax assignment)
+    {
+        if (assignment.Left is not (TupleExpressionSyntax or DeclarationExpressionSyntax))
+            return [];
+        var methods = new List<JavaType.Method>();
+        AddDeconstructMethods(_model.GetDeconstructionInfo(assignment), methods);
+        return methods;
+    }
+
+    /// <summary>The <c>Deconstruct</c> that a positional pattern calls.</summary>
+    public JavaType.Method? DeconstructMethod(RecursivePatternSyntax pattern) =>
+        _model.GetOperation(pattern) is IRecursivePatternOperation { DeconstructSymbol: IMethodSymbol method } ? MapMethod(method) : null;
+
+    private void AddDeconstructMethods(DeconstructionInfo deconstruction, List<JavaType.Method> methods)
+    {
+        if (deconstruction.Method is { } method)
+            methods.Add(MapMethod(method));
+        foreach (var nested in deconstruction.Nested)
+            AddDeconstructMethods(nested, methods);
+    }
+
+    /// <summary>The overloads of <c>Add</c> that a collection initializer calls, each once.</summary>
+    public IReadOnlyList<JavaType.Method> AddMethods(InitializerExpressionSyntax initializer) =>
+        initializer.IsKind(SyntaxKind.CollectionInitializerExpression)
+            ? initializer.Expressions.Select(element => _model.GetCollectionInitializerSymbolInfo(element).Symbol)
+                .OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).Select(MapMethod).ToList()
+            : [];
+
     private static (bool Reads, bool Writes) AccessKind(ExpressionSyntax access)
     {
         SyntaxNode node = access;

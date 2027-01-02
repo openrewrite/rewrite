@@ -3405,16 +3405,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 : new Empty(Tree.RandomId(), Space.Empty, Markers.Empty);
 
             var type = _typeMapping?.PatternType(node);
+            var deconstruction = WithCalledMethod(
+                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
+                _typeMapping?.DeconstructMethod(node));
             if (node.PropertyPatternClause == null && node.Designation == null)
             {
-                return new DeconstructionPattern(Tree.RandomId(), prefix, Markers.Empty, deconstructor, nested, type);
+                return deconstruction.WithPrefix(prefix);
             }
 
             return new PositionalPattern(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
-                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
+                deconstruction,
                 node.PropertyPatternClause != null
                     ? new PropertyPattern(Tree.RandomId(), Space.Empty, Markers.Empty, null, ParseSubpatterns(node.PropertyPatternClause))
                     : null,
@@ -3821,8 +3824,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.CloseBraceToken.Span.End;
 
         var containerBefore = Space.Empty; // Space before { is in prefix
-        return new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
-            new JContainer<Expression>(containerBefore, elements, Markers.Empty));
+        return WithCalledMethods(new InitializerExpression(Tree.RandomId(), prefix, Markers.Empty,
+            new JContainer<Expression>(containerBefore, elements, Markers.Empty)), _typeMapping?.AddMethods(node));
     }
 
     public override J VisitDefaultExpression(DefaultExpressionSyntax node)
@@ -4380,13 +4383,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Statement but got {bodyStmt?.GetType().Name}");
         }
 
-        var forEachLoop = new ForEachLoop(
+        var forEachLoop = WithCalledMethods(new ForEachLoop(
             Tree.RandomId(),
             hasAwait ? Space.Empty : prefix,
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        );
+        ), _typeMapping?.LoopMethods(node));
 
         if (hasAwait)
         {
@@ -5162,13 +5165,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             throw new InvalidOperationException($"Expected Expression but got {expression?.GetType().Name}");
         }
 
-        return new AwaitExpression(
+        return WithCalledMethod(new AwaitExpression(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             expr,
             _typeMapping?.Type(node)
-        );
+        ), _typeMapping?.AwaiterMethod(node));
     }
 
     private static string Truncate(string s, int maxLen = 120) =>
@@ -5371,14 +5374,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Simple assignment (=) vs compound assignment (+=, -=, etc.)
         if (node.Kind() == SyntaxKind.SimpleAssignmentExpression)
         {
-            return new Assignment(
+            return WithCalledMethods(new Assignment(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
                 leftExpr,
                 new JLeftPadded<Expression>(operatorPrefix, rightExpr),
                 _typeMapping?.Type(node)
-            );
+            ), _typeMapping?.DeconstructMethods(node));
         }
         else
         {
@@ -10372,13 +10375,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse body
         var bodyStatement = (Statement)Visit(node.Statement)!;
 
-        var forEachVariableLoop = new ForEachVariableLoop(
+        var forEachVariableLoop = WithCalledMethods(new ForEachVariableLoop(
             Tree.RandomId(),
             hasAwait ? Space.Empty : prefix,
             Markers.Empty,
             control,
             PadStatement(bodyStatement)
-        );
+        ), _typeMapping?.LoopMethods(node));
 
         if (hasAwait)
         {
