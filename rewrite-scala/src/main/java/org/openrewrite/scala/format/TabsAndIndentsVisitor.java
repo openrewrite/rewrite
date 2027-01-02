@@ -146,7 +146,8 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
             indent = bodyOfHeader((J.Block) tree, parentTree) ? anchor(parent) : anchor(parent) + style.getContinuationIndent();
         } else if (tree instanceof J.Lambda && tree.getMarkers().findFirst(PartialFunctionLiteral.class).isPresent()) {
             indent = anchor(parent) + style.getIndentSize();
-        } else if (tree instanceof J.If.Else || tree instanceof J.Try.Catch || alignsWithDeclaration(tree, parentTree)) {
+        } else if (tree instanceof J.If.Else || tree instanceof J.Try.Catch ||
+                   alignsWithDeclaration(tree, parentTree) && !isWithinPrimaryConstructor(getCursor())) {
             indent = anchor(parent);
         } else if (isCatchParameter(getCursor())) {
             Cursor catchCursor = getCursor().dropParentUntil(J.Try.Catch.class::isInstance);
@@ -406,6 +407,13 @@ public class TabsAndIndentsVisitor<P> extends ScalaIsoVisitor<P> {
                parentTree instanceof S.TypeAlias ||
                parentTree instanceof S.AnonymousGiven ||
                parentTree instanceof S.PatternDefinition;
+    }
+
+    /** Whether the parent is a primary constructor, which continues the line of the class that holds it. */
+    private static boolean isWithinPrimaryConstructor(Cursor cursor) {
+        Cursor parent = cursor.getParentTreeCursor();
+        return parent.getValue() instanceof J.MethodDeclaration &&
+               parent.getParentTreeCursor().getValue() instanceof J.ClassDeclaration;
     }
 
     private static boolean isBraceless(J.Block block) {
