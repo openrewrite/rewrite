@@ -82,8 +82,8 @@ public final class ImportComments {
             boolean endOfFile = i + 1 == imports.size() && cu.getClasses().isEmpty() && next.getComments().isEmpty();
             List<Comment> comments = ListUtils.mapLast(trailing.getComments(), comment -> {
                 String suffix = next.getWhitespace();
-                if (!comment.isMultiline() && !hasLineBreak(suffix) && !endOfFile) {
-                    // only a line break ends a line comment
+                if (!comment.isMultiline() && suffix.indexOf('\n') < 0 && suffix.indexOf('\r') < 0 && !endOfFile) {
+                    // only these two end a line comment, and hasLineBreak also accepts a form feed
                     suffix = (comment.getSuffix().startsWith("\r\n") ? "\r\n" : "\n") + suffix;
                 }
                 return comment.withSuffix(suffix);

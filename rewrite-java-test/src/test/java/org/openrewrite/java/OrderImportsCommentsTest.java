@@ -211,6 +211,28 @@ class OrderImportsCommentsTest implements RewriteTest {
     }
 
     @Test
+    void aFormFeedDoesNotEndTheLineOfATrailingComment() {
+        rewriteRun(
+          spec -> spec.recipe(new OrderImports(true, null)),
+          java(
+            """
+              import java.util.List; // b
+              import java.io.File;\fclass A {
+                  List<File> files;
+              }
+              """,
+            """
+              import java.io.File;
+              import java.util.List; // b
+              \fclass A {
+                  List<File> files;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void preserveTrailingCommentWhenImportMovesLast() {
         rewriteRun(
           java(
