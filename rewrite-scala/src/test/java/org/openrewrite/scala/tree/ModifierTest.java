@@ -42,6 +42,10 @@ class ModifierTest implements RewriteTest {
       inline given x: Int = 1               | inline given
       def f(inline x: Int) = 1              | inline
       transparent trait X                   | transparent
+      override protected final var x = 1    | override protected final
+      private /* final */ val x = 1         | private
+      def f(@unchecked /* inline */ x: Int) = 1 | ''
+      private[inline] inline def x = 1      | private[inline] inline
       """)
     void inSourceOrder(String member, String expected) {
         rewriteRun(

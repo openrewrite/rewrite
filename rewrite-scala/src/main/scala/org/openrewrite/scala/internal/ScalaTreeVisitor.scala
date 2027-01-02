@@ -3433,6 +3433,11 @@ class ScalaTreeVisitor(
         val (parsedModifiers, lastModifierEnd) = extractModifiersFromText(vd.mods, sourceSnippet.substring(0, keywordStart))
         modifiers = parsedModifiers
 
+        // `final` on a `var` forbids overriding, not reassignment, and the printer reads a Final modifier as `val`
+        if (keyword == "var") {
+          modifiers.replaceAll(m => if (m.getType == J.Modifier.Type.Final) m.withType(J.Modifier.Type.LanguageExtension) else m)
+        }
+
         // Whitespace between the last modifier keyword (or start of snippet, if none) and val/var/given.
         if (lastModifierEnd < keywordStart) {
           beforeValVarRaw = sourceSnippet.substring(lastModifierEnd, keywordStart)
@@ -9896,9 +9901,9 @@ class ScalaTreeVisitor(
   /**
    * Parse modifier keywords out of a raw text window — the source text between the
    * cursor and the keyword that ends the modifier list (`class`/`def`/the parameter
-   * name, etc.). Recognises whole-word occurrences only, sorts by source position,
+   * name, etc.). Recognises whole-word occurrences outside comments only, in source order,
    * captures the inter-modifier whitespace, and expands `private[scope]` /
-   * `protected[scope]` qualified-access suffixes.
+   * `protected[scope]` qualified-access suffixes, whose scope may itself spell a modifier.
    *
    * Returns the parsed modifiers along with the offset within `text` where the
    * last consumed modifier ended — callers use that to advance their cursor.
@@ -9908,13 +9913,16 @@ class ScalaTreeVisitor(
       keywords: List[(String, J.Modifier.Type)]
   ): (util.ArrayList[J.Modifier], Int) = {
     val modifierList = new util.ArrayList[J.Modifier]()
-    val present = keywords.flatMap { case (kw, mt) =>
-      val pos = findKeyword(text, kw)
-      if (pos >= 0) Some((pos, kw, mt)) else None
-    }.sortBy(_._1)
-
     var lastEnd = 0
-    for ((pos, kw, mt) <- present) {
+
+    def nextKeyword: Option[(Int, String, J.Modifier.Type)] = keywords
+      .map { case (kw, mt) => (positionOfNextIn(text, kw, lastEnd), kw, mt) }
+      .filter(_._1 >= 0)
+      .minByOption(_._1)
+
+    var next = nextKeyword
+    while (next.isDefined) {
+      val (pos, kw, mt) = next.get
       val spaceBefore = if (pos > lastEnd) ScalaSpace.format(text, lastEnd, pos) else Space.EMPTY
 
       // `private[scope]` / `protected[scope]` qualified access
@@ -9934,6 +9942,7 @@ class ScalaTreeVisitor(
       modifierList.add(new J.Modifier(
         Tree.randomId(), spaceBefore, Markers.EMPTY, fullKw, mt, Collections.emptyList()))
       lastEnd = pos + kwLen
+      next = nextKeyword
     }
     (modifierList, lastEnd)
   }
@@ -9965,7 +9974,7 @@ class ScalaTreeVisitor(
   )
 
   private def extractModifiersFromText(mods: untpd.Modifiers, modifierText: String): (util.ArrayList[J.Modifier], Int) = {
-    // `mods` is unused: `findKeyword` already enforces whole-word matching against the
+    // `mods` is unused: `parseModifierKeywords` already enforces whole-word matching against the
     // source text, which is authoritative — Dotty flags drift for qualified access like
     // `private[scope]`, where the simple `Flags.Private` bit may not be set.
     parseModifierKeywords(modifierText, definitionModifierKeywords)
