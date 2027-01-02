@@ -1293,6 +1293,18 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
     private static final UnaryOperator<String> JAVA_MARKER_WRAPPER =
             out -> "/*~~" + out + (out.isEmpty() ? "" : "~~") + ">*/";
 
+    /**
+     * Right after the {@code /} of a division, the comment of a marker would start a line comment.
+     */
+    private void appendMarker(String marker, PrintOutputCapture<P> p) {
+        int last = p.out.length() - 1;
+        if (marker.startsWith("/") && last >= 0 && p.out.charAt(last) == '/' &&
+            (last == 0 || p.out.charAt(last - 1) != '*')) {
+            p.append(' ');
+        }
+        p.append(marker);
+    }
+
     protected void beforeSyntax(J j, Space.Location loc, PrintOutputCapture<P> p) {
         beforeSyntax(j.getPrefix(), j.getMarkers(), loc, p);
     }
@@ -1302,7 +1314,7 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         List<Marker> markersList = markers.getMarkers();
         for (int i = 0; i < markersList.size(); i++) {
             Marker marker = markersList.get(i);
-            p.append(p.getMarkerPrinter().beforePrefix(marker, new Cursor(getCursor(), marker), JAVA_MARKER_WRAPPER));
+            appendMarker(p.getMarkerPrinter().beforePrefix(marker, new Cursor(getCursor(), marker), JAVA_MARKER_WRAPPER), p);
         }
         if (loc != null) {
             visitSpace(prefix, loc, p);
@@ -1310,7 +1322,7 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         visitMarkers(markers, p);
         for (int i = 0; i < markersList.size(); i++) {
             Marker marker = markersList.get(i);
-            p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(getCursor(), marker), JAVA_MARKER_WRAPPER));
+            appendMarker(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(getCursor(), marker), JAVA_MARKER_WRAPPER), p);
         }
     }
 
@@ -1323,7 +1335,7 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         List<Marker> markersMarkers = markers.getMarkers();
         for (int i = 0; i < markersMarkers.size(); i++) {
             Marker marker = markersMarkers.get(i);
-            p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(getCursor(), marker), JAVA_MARKER_WRAPPER));
+            appendMarker(p.getMarkerPrinter().afterSyntax(marker, new Cursor(getCursor(), marker), JAVA_MARKER_WRAPPER), p);
         }
     }
 }
