@@ -22,8 +22,10 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.IsBuildGradle;
 import org.openrewrite.gradle.IsSettingsGradle;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.PluginClasspath;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
 import org.openrewrite.gradle.marker.GradlePluginDescriptor;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
@@ -56,7 +58,7 @@ import static java.util.Collections.singletonList;
  */
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangePlugin extends Recipe {
+public class ChangePlugin extends ScanningRecipe<Object> {
 
     @EqualsAndHashCode.Exclude
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
@@ -100,12 +102,22 @@ public class ChangePlugin extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
         MethodMatcher pluginMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependenciesSpec id(..)", true);
         MethodMatcher versionMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependencySpec version(..)", true);
         MethodMatcher kotlinVersionMatcher = new MethodMatcher("org.gradle.kotlin.dsl.PluginDependenciesSpecScopeKt version(..)");
         MethodMatcher applyMatcher = new MethodMatcher("org.gradle.api.Project apply(..)", true);
-        return Preconditions.check(
+        return Lockfiles.editor(Preconditions.check(
                 Preconditions.or(new IsBuildGradle<>(), new IsSettingsGradle<>()),
                 new JavaIsoVisitor<ExecutionContext>() {
                     @Nullable
@@ -144,7 +156,6 @@ public class ChangePlugin extends Recipe {
                                     }
                                     return plugin;
                                 }));
-                                updatedGp = PluginClasspath.change(updatedGp, pluginId, newPluginId, writtenVersion, ctx);
                                 g = g.withMarkers(g.getMarkers().setByType(updatedGp));
                             } else if (gradleSettings != null) {
                                 GradleSettings updatedGs = gradleSettings.withPlugins(ListUtils.map(gradleSettings.getPlugins(), plugin -> {
@@ -155,6 +166,10 @@ public class ChangePlugin extends Recipe {
                                 }));
                                 g = g.withMarkers(g.getMarkers().setByType(updatedGs));
                             }
+                            AppliedPlugins.remove(g, pluginId, ctx);
+                            AppliedPlugins.add(g, newPluginId, ctx);
+                            g = PluginClasspath.update(g, classpath ->
+                                    PluginClasspath.change(classpath, pluginId, newPluginId, writtenVersion, ctx));
                         }
                         return g;
                     }
@@ -265,6 +280,6 @@ public class ChangePlugin extends Recipe {
                         return m.withArguments(ListUtils.concat(entry, args.subList(1, args.size())));
                     }
                 }
-        );
+        ));
     }
 }

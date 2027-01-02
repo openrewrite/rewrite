@@ -24,6 +24,7 @@ import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.PinnedVersion;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
@@ -33,6 +34,7 @@ import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.internal.ToolVersion;
 import org.openrewrite.gradle.internal.RecordedVersions;
 import org.openrewrite.gradle.internal.VersionRead;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -70,6 +72,7 @@ import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -153,6 +156,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<String, Map<GroupArtifact, Set<String>>> versionPropNameToGA = new HashMap<>();
 
         /**
+         * The build files of projects that resolve a targeted dependency directly, whether or not a script declares it.
+         */
+        Set<Path> resolvesTarget = new HashSet<>();
+
+        /**
          * The value is either a String representing the resolved version
          * or a MavenDownloadingException representing an error during resolution.
          */
@@ -225,6 +233,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * Where the markers of the build's projects say versions come from.
          */
         RecordedVersions recorded = new RecordedVersions();
+        AppliedPlugins.Classpaths classpaths = new AppliedPlugins.Classpaths();
 
         SharedVersions shared = new SharedVersions();
 
@@ -616,7 +625,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(DependencyVersionState acc) {
-        return getScanner(acc, true);
+        return Lockfiles.scanner(getScanner(acc, true), () -> getVisitor(acc));
     }
 
     /**
@@ -653,7 +662,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         acc.subprojectRepositories.addAll(gradleProject.getMavenRepositories());
                     }
                     if (gradleProject != null) {
+                        if (resolvesTarget(gradleProject)) {
+                            acc.resolvesTarget.add(((SourceFile) tree).getSourcePath());
+                        }
                         acc.recorded.scan((SourceFile) tree, gradleProject);
+                        acc.classpaths.scan((SourceFile) tree, gradleProject);
                         acc.shared.scan((SourceFile) tree, gradleProject);
                     }
                     for (GroupArtifactVersion bom : SpringBomProperty.importedBoms((JavaSourceFile) tree)) {
@@ -666,6 +679,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     recordVariableAliases((JavaSourceFile) tree);
                 }
                 return super.visit(tree, ctx);
+            }
+
+            private boolean resolvesTarget(GradleProject project) {
+                DependencyMatcher target = new DependencyMatcher(groupId, artifactId, null);
+                return project.getConfigurations().stream()
+                        .filter(GradleDependencyConfiguration::isCanBeResolved)
+                        .flatMap(c -> c.getDirectResolved().stream())
+                        .anyMatch(resolved -> target.matches(resolved.getGroupId(), resolved.getArtifactId()));
             }
 
             private void recordVariableAliases(JavaSourceFile script) {
@@ -1315,8 +1336,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
     @Override
+    public Collection<? extends SourceFile> generate(DependencyVersionState acc, ExecutionContext ctx) {
+        Lockfiles.update(ctx);
+        acc.shared.startEditing();
+        return emptyList();
+    }
+
+    @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc) {
-        return getVisitor(acc, UpgradeScope.ALL);
+        return Lockfiles.editor(getVisitor(acc, UpgradeScope.ALL));
     }
 
     TreeVisitor<?, ExecutionContext> getVisitor(DependencyVersionState acc, UpgradeScope within) {
@@ -1420,6 +1448,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     }
                     t = followVersionsWrittenElsewhere(sf, (SourceFile) t, acc, scope, ctx);
+                    t = AppliedPlugins.follow(sf, (SourceFile) t, acc.classpaths, (artifact, version) ->
+                            movedInParent(sf.getSourcePath(), artifact, version, acc, scope, ctx), null, ctx);
                     if (updateGradle.noLongerManaged != null) {
                         for (GroupArtifact ga : updateGradle.noLongerManaged) {
                             doAfterVisit(new AddExplicitDependencyVersion(ga.getGroupId(), ga.getArtifactId(),
@@ -1608,8 +1638,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return null;
             }
         }
+        return movedInParent(buildFile, plugin, version, acc, scope, ctx);
+    }
+
+    /**
+     * The version after the upgrade of something that is on the classpath of a build file because another one puts it there.
+     */
+    private @Nullable String movedInParent(Path buildFile, GroupArtifact plugin, String version, DependencyVersionState acc,
+                                           UpgradeScope scope, ExecutionContext ctx) {
         for (Declaration declaration : acc.declarations.getOrDefault(plugin, emptySet())) {
-            if (declaration.getBuildFile() == null || !SpringManagedVersions.isParent(declaration.getBuildFile(), buildFile)) {
+            if (declaration.getBuildFile() == null || !acc.classpaths.isInherited(declaration.getBuildFile(), buildFile)) {
                 continue;
             }
             String moved = declaration.getVersion() == null ? movedVariable(declaration, version, acc, scope, ctx) :
@@ -2685,12 +2723,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
 
         /**
+         * Tells without having to resolve a project again that an earlier recipe changed.
+         */
+        private boolean mayResolveTarget(SourceFile buildFile, GradleProject project) {
+            return acc.resolvesTarget.contains(buildFile.getSourcePath()) || project.getConfigurations().stream()
+                    .flatMap(c -> c.getPluginDeclared().stream())
+                    .anyMatch(added -> dependencyMatcher.matches(added.getGroupId(), added.getArtifactId()));
+        }
+
+        /**
          * Scans for and applies plugin-provided direct dependencies that are not declared in the build script.
          * A dependency is considered plugin-provided if it appears in resolved dependencies but was not
          * found during the AST scan (not in acc.configurationPerGAPerModule).
          */
         private JavaSourceFile applyPluginProvidedDependencies(JavaSourceFile sourceFile, ExecutionContext ctx) {
-            if (gradleProject == null || !scope.isApplicable()) {
+            if (gradleProject == null || !scope.isApplicable() || !mayResolveTarget(sourceFile, gradleProject)) {
                 return sourceFile;
             }
 

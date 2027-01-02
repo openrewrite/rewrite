@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.AddDependencyVisitor.CommentSplit;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -51,7 +52,7 @@ import static java.util.Objects.requireNonNull;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class AddBomImport extends Recipe {
+public class AddBomImport extends ScanningRecipe<Object> {
 
     @EqualsAndHashCode.Exclude
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
@@ -101,8 +102,18 @@ public class AddBomImport extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (!(tree instanceof JavaSourceFile)) {
@@ -137,7 +148,7 @@ public class AddBomImport extends Recipe {
                 JavaSourceSet.markDirty(ctx, updated);
                 return updated;
             }
-        });
+        }));
     }
 
     private boolean importsBom(JavaSourceFile script) {

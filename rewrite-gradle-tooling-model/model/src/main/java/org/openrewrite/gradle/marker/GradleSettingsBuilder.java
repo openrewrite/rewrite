@@ -44,7 +44,8 @@ public final class GradleSettingsBuilder {
     }
 
     public static GradleSettings gradleSettings(Settings settings) {
-        Set<MavenRepository> pluginRepositories = new HashSet<>();
+        // Gradle looks in them in this order
+        Set<MavenRepository> pluginRepositories = new LinkedHashSet<>();
         pluginRepositories.addAll(mapRepositories(settings.getPluginManagement().getRepositories()));
         pluginRepositories.addAll(mapRepositories(settings.getBuildscript().getRepositories()));
         if (pluginRepositories.isEmpty()) {

@@ -28,7 +28,6 @@ import org.openrewrite.test.RewriteTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
-import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 
@@ -167,8 +166,7 @@ class UpgradeDependencyVersionConstraintTest implements RewriteTest {
     @Test
     void constraintInPlatformWithoutRepositories() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre"))
-            .beforeRecipe(notComparedWithRealGradle("A project's marker doesn't follow upgrades in the projects it depends on")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre")),
           settingsGradle(
             """
               include 'platform', 'app'
@@ -707,6 +705,54 @@ class UpgradeDependencyVersionConstraintTest implements RewriteTest {
                   .extracting(ResolvedDependency::getVersion)
                   .isEqualTo("3.21.0");
             })
+          )
+        );
+    }
+
+    @Test
+    void projectUsingAPlatformProject() {
+        rewriteRun(
+          settingsGradle(
+            """
+              rootProject.name = 'r'
+              include 'platform', 'app'
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-platform'
+              }
+              """,
+            spec -> spec.path("platform/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform(project(':platform'))
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform(project(':platform'))
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+              }
+              """,
+            spec -> spec.path("app/build.gradle").afterRecipe(after -> assertThat(after.getMarkers().findFirst(GradleProject.class))
+              .hasValueSatisfying(project -> assertThat(project.getConfiguration("compileClasspath").getExceptionType()).isNull()))
           )
         );
     }

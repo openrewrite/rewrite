@@ -165,9 +165,6 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     List<GradleDependencyConstraint> constraints;
 
     public List<GradleDependencyConstraint> getConstraints() {
-        if (resolutionContext.isResolveRequired()) {
-            resolutionContext.resolve();
-        }
         return constraints != null ? constraints : emptyList();
     }
 
@@ -176,9 +173,6 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
 
     @Override
     public Map<String, String> getAttributes() {
-        if (resolutionContext.isResolveRequired()) {
-            resolutionContext.resolve();
-        }
         return attributes != null ? attributes : emptyMap();
     }
 

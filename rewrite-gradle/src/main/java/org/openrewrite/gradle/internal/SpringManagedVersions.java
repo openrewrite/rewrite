@@ -210,6 +210,7 @@ public final class SpringManagedVersions {
             } catch (MavenDownloadingException e) {
                 // What BOMs that can't be read manage stays as it was
                 boms = plugin.getImportedBoms();
+                Lockfiles.unknown(e, ctx);
             }
         } else {
             // Without a BOM, nothing else manages a dependency whose entry is gone

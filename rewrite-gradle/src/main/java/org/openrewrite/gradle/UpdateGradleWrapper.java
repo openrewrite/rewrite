@@ -22,6 +22,10 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.Lockfiles;
+import org.openrewrite.gradle.internal.PluginClasspath;
+import org.openrewrite.gradle.internal.plugins.AppliedPlugins;
+import org.openrewrite.gradle.internal.plugins.GradleClasspath;
 import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.gradle.util.DistributionInfos;
 import org.openrewrite.gradle.util.GradleWrapper;
@@ -222,7 +226,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(GradleWrapperState acc) {
-        return Preconditions.or(
+        return Lockfiles.scanner(Preconditions.or(
                 new PropertiesVisitor<ExecutionContext>() {
                     @Nullable
                     String fileDistributionUrl;
@@ -347,7 +351,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                         return tree;
                     }
                 }
-        );
+        ), () -> edit(acc));
     }
 
     private void plan(SourceFile wrapperProperties, GradleWrapperState acc, ExecutionContext ctx) {
@@ -410,6 +414,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
 
     @Override
     public Collection<SourceFile> generate(GradleWrapperState acc, ExecutionContext ctx) {
+        Lockfiles.update(ctx);
         if (Boolean.FALSE.equals(addIfMissing)) {
             return emptyList();
         }
@@ -475,6 +480,10 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(GradleWrapperState acc) {
+        return acc.needsWrapperUpdate ? Lockfiles.editor(edit(acc)) : TreeVisitor.noop();
+    }
+
+    private TreeVisitor<?, ExecutionContext> edit(GradleWrapperState acc) {
         if (!acc.needsWrapperUpdate) {
             return TreeVisitor.noop();
         }
@@ -500,6 +509,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                     throw e;
                 }
                 SourceFile sourceFile = (SourceFile) tree;
+                String currentVersion = acc.currentVersions.size() == 1 ? acc.currentVersions.iterator().next() : null;
                 if (acc.updatedMarker != null) {
                     // a file stamped with another build tool, such as a wrapper beside a nested Gradle build, is
                     // still updated, but keeps its own marker
@@ -507,6 +517,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                             .filter(buildTool -> buildTool.getType() == BuildTool.Type.Gradle);
                     if (maybeCurrentMarker.isPresent()) {
                         BuildTool currentMarker = maybeCurrentMarker.get();
+                        currentVersion = currentMarker.getVersion();
                         VersionComparator versionComparator = requireNonNull(Semver.validate(isBlank(version) ? "latest.release" : version, null).getValue());
                         int compare = versionComparator.compare(null, currentMarker.getVersion(), acc.updatedMarker.getVersion());
                         if (compare < 0) {
@@ -542,10 +553,15 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                     acc.wrapperDirectories.contains(wrapperDirectory(sourceFile.getSourcePath(), 3))) {
                     return gradleWrapper.wrapperJar(sourceFile);
                 }
+                if (sourceFile instanceof JavaSourceFile && currentVersion != null && Lockfiles.isClasspathLocked(sourceFile, ctx)) {
+                    String from = currentVersion;
+                    sourceFile = PluginClasspath.update(sourceFile, classpath ->
+                            GradleClasspath.upgradeGradle(classpath, from, gradleWrapper.getVersion(), ctx));
+                }
                 if (sourceFile instanceof JavaSourceFile && IsBuildGradle.matches(sourceFile.getSourcePath())) {
-                    SourceFile visited = (SourceFile) new WrapperDslVisitor(gradleWrapper).visitNonNull(sourceFile, ctx);
-                    if (visited != sourceFile) {
-                        return visited;
+                    sourceFile = (SourceFile) new WrapperDslVisitor(gradleWrapper).visitNonNull(sourceFile, ctx);
+                    if (currentVersion != null) {
+                        return AppliedPlugins.upgradeGradle(sourceFile, currentVersion, gradleWrapper.getVersion(), ctx);
                     }
                 }
                 return sourceFile;

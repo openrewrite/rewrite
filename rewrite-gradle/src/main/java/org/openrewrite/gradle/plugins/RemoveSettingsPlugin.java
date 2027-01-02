@@ -19,10 +19,11 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.openrewrite.*;
 import org.openrewrite.gradle.IsSettingsGradle;
+import org.openrewrite.gradle.internal.Lockfiles;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveSettingsPlugin extends Recipe {
+public class RemoveSettingsPlugin extends ScanningRecipe<Object> {
     @Option(displayName = "Plugin id",
             description = "The plugin id to remove.",
             example = "com.jfrog.bintray"
@@ -34,7 +35,17 @@ public class RemoveSettingsPlugin extends Recipe {
     String description = "Remove plugin from Gradle settings file `plugins` block by id, along with the `plugins` block it leaves empty.";
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsSettingsGradle<>(), new RemovePluginVisitor(pluginId));
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new IsSettingsGradle<>(), new RemovePluginVisitor(pluginId)));
     }
 }

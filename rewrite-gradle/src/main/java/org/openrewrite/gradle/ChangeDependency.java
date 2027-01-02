@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RecordedVersions;
 import org.openrewrite.gradle.internal.RequestedVersion;
@@ -257,7 +258,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
             return catalog.getTree();
         });
         TreeVisitor<?, ExecutionContext> scanGradle = scanGradle(acc);
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.scanner(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx) ||
@@ -282,7 +283,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
                 return tree;
             }
-        };
+        }, () -> getVisitor(acc));
     }
 
     private TreeVisitor<?, ExecutionContext> scanGradle(Accumulator acc) {
@@ -866,7 +867,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
             ProjectRepositories repositories = acc.repositories.get();
             return changeVersionCatalog(catalog, catalogDependencyMatcher, repositories == null ? null : repositories.getRepositories(), ctx);
         });
-        return new TreeVisitor<Tree, ExecutionContext>() {
+        return Lockfiles.editor(new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 if (updateVersionCatalog.isAcceptable(sourceFile, ctx)) {
@@ -911,7 +912,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
                 return gradleVisitor.visit(tree, ctx);
             }
-        };
+        });
     }
 
     private Tree changeVersionCatalog(VersionCatalog catalog, DependencyMatcher dependencyMatcher,

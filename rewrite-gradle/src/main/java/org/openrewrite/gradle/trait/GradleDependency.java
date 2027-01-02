@@ -1705,7 +1705,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 }
             }
 
-            if (dependency == null) {
+            if (dependency == null || matcher != null && !matcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
                 return null;
             }
 
@@ -1737,24 +1737,20 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 }
             }
 
-            if (matcher == null || matcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
-                // Couldn't find the actual resolved dependency, return a synthetic one instead
-                ResolvedDependency resolvedDependency = ResolvedDependency.builder()
-                        .depth(-1)
-                        .gav(new ResolvedGroupArtifactVersion(null, dependency.getGroupId() == null ? "" : dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion() != null ? dependency.getVersion() : "", null))
-                        .classifier(dependency.getClassifier())
-                        .type(dependency.getType())
-                        .requested(Dependency.builder()
-                                .scope(methodInvocation.getSimpleName())
-                                .type(dependency.getType())
-                                .gav(dependency.getGav())
-                                .classifier(dependency.getClassifier())
-                                .build())
-                        .build();
-                return new GradleDependency(cursor, withRequested(resolvedDependency, dependency));
-            }
-
-            return null;
+            // Couldn't find the actual resolved dependency, return a synthetic one instead
+            ResolvedDependency resolvedDependency = ResolvedDependency.builder()
+                    .depth(-1)
+                    .gav(new ResolvedGroupArtifactVersion(null, dependency.getGroupId() == null ? "" : dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion() != null ? dependency.getVersion() : "", null))
+                    .classifier(dependency.getClassifier())
+                    .type(dependency.getType())
+                    .requested(Dependency.builder()
+                            .scope(methodInvocation.getSimpleName())
+                            .type(dependency.getType())
+                            .gav(dependency.getGav())
+                            .classifier(dependency.getClassifier())
+                            .build())
+                    .build();
+            return new GradleDependency(cursor, withRequested(resolvedDependency, dependency));
         }
 
         /**

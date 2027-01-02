@@ -19,10 +19,11 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.openrewrite.*;
 import org.openrewrite.gradle.IsBuildGradle;
+import org.openrewrite.gradle.internal.Lockfiles;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveBuildPlugin extends Recipe {
+public class RemoveBuildPlugin extends ScanningRecipe<Object> {
     @Option(displayName = "Plugin id",
             description = "The plugin id to remove.",
             example = "com.jfrog.bintray"
@@ -35,7 +36,17 @@ public class RemoveBuildPlugin extends Recipe {
             "Does not remove plugins from the `buildscript` block.";
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new RemovePluginVisitor(pluginId));
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new RemovePluginVisitor(pluginId)));
     }
 }

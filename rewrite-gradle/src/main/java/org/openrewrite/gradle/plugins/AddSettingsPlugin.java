@@ -20,12 +20,13 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.IsSettingsGradle;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.semver.Semver;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class AddSettingsPlugin extends Recipe {
+public class AddSettingsPlugin extends ScanningRecipe<Object> {
     @Option(displayName = "Plugin id",
             description = "The plugin id to apply.",
             example = "com.jfrog.bintray")
@@ -80,10 +81,20 @@ public class AddSettingsPlugin extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(
                 new IsSettingsGradle<>(),
                 new AddPluginVisitor(pluginId, StringUtils.isBlank(version) ? "latest.release" : version, versionPattern, apply, acceptTransitive)
-        );
+        ));
     }
 }

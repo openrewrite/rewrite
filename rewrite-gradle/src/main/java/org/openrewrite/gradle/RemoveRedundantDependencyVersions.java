@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.Lockfiles;
 import org.openrewrite.gradle.internal.RemoveResolutionRules;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
@@ -59,7 +60,7 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveRedundantDependencyVersions extends Recipe {
+public class RemoveRedundantDependencyVersions extends ScanningRecipe<Object> {
     @Option(displayName = "Group",
             description = "Group glob expression pattern used to match dependencies that should be managed." +
                           "Group is the first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
@@ -123,8 +124,18 @@ public class RemoveRedundantDependencyVersions extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+    public Object getInitialValue(ExecutionContext ctx) {
+        return new Object();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Object acc) {
+        return Lockfiles.scanner(TreeVisitor.noop(), () -> getVisitor(acc));
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Object acc) {
+        return Lockfiles.editor(Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
                     @SuppressWarnings("NotNullFieldNotInitialized")
                     GradleProject gp;
                     final Map<String, List<ResolvedPom>> platforms = new HashMap<>();
@@ -551,7 +562,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                         return null;
                     }
                 }
-        );
+        ));
     }
 
     @Value
