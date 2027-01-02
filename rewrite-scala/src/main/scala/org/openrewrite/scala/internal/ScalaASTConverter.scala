@@ -89,7 +89,7 @@ class ScalaASTConverter {
       case pkgDef: Trees.PackageDef[?] if isBracedPackage(pkgDef, visitor) =>
         // A single top-level braced package is a scope that owns its body, so it
         // becomes a statement rather than the compilation unit's package header.
-        statements.add(JRightPadded.build(buildBracedPackage(pkgDef, visitor)))
+        statements.add(JRightPadded.build(buildPackageStatement(pkgDef, visitor)))
       case pkgDef: Trees.PackageDef[?] =>
         // Extract package declaration and create J.Package using the visitor
         // This ensures the cursor is properly updated
@@ -135,8 +135,7 @@ class ScalaASTConverter {
   /**
    * Converts the body statements of a package (or the compilation unit) into a flat
    * list, visiting in source order so the visitor's cursor advances monotonically.
-   * Braced packages nested among the statements become [[S.PackageDeclaration]] so
-   * they keep their own scope; indented packages next to other statements are not yet modeled.
+   * Packages among the statements become [[S.PackageDeclaration]] so they keep their own scope.
    */
   private def convertBody(rawStats: Seq[Trees.Tree[?]], visitor: ScalaTreeVisitor): util.ArrayList[JRightPadded[Statement]] = {
     val out = new util.ArrayList[JRightPadded[Statement]]()
@@ -149,8 +148,7 @@ class ScalaASTConverter {
     for (idx <- sortedStats.indices) {
       val stat = sortedStats(idx)
       val converted: Statement = stat match {
-        case pkg: Trees.PackageDef[?] if isBracedPackage(pkg, visitor) => buildBracedPackage(pkg, visitor)
-        case _: Trees.PackageDef[?] => null // Indented package next to other statements: not yet modeled, skip.
+        case pkg: Trees.PackageDef[?] => buildPackageStatement(pkg, visitor)
         case _ =>
           visitor.visitTree(stat) match {
             case _: J.Empty => null
@@ -183,19 +181,18 @@ class ScalaASTConverter {
     val srcText = visitor.getSourceText
     val scanStart = pkgDef.pid.span.end - visitor.getOffsetAdjustment
     if (scanStart < 0 || scanStart > srcText.length) return false
-    var i = scanStart
-    while (i < srcText.length && Character.isWhitespace(srcText.charAt(i))) {
-      i += 1
-    }
-    i < srcText.length && srcText.charAt(i) == '{'
+    srcText.startsWith("{", visitor.indexOfNextNonWhitespace(scanStart))
   }
 
   /**
-   * Builds an [[S.PackageDeclaration]] for a braced package, recursing into its body
-   * (so nested/sibling braced packages are handled uniformly). The `{`/`}` are owned
-   * by the body [[J.Block]]; the [[J.Package]] head carries only `package <name>`.
+   * Builds an [[S.PackageDeclaration]] for a braced or indented package among other statements, recursing into its
+   * body. The `{` and `}`, or the `:`, are owned by the body [[J.Block]]; the [[J.Package]] head carries only
+   * `package <name>`.
    */
-  private def buildBracedPackage(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): S.PackageDeclaration = {
+  private def buildPackageStatement(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): S.PackageDeclaration = {
+    val srcText = visitor.getSourceText
+    val srcOffset = visitor.getOffsetAdjustment
+    val endMarker = visitor.endMarkerOf(pkgDef)
     val prefix = visitor.extractPrefix(pkgDef.span)
 
     val packageExpr: Expression = TypeTree.build(packageNameFromSource(pkgDef, visitor), '`')
@@ -203,43 +200,39 @@ class ScalaASTConverter {
       Tree.randomId(),
       Space.EMPTY,
       Markers.EMPTY,
-      packageExpr.withPrefix(Space.build(" ", Collections.emptyList())),
+      packageExpr.withPrefix(beforePackageName(pkgDef, visitor)),
       Collections.emptyList()
     )
 
-    val srcText = visitor.getSourceText
-    val srcOffset = visitor.getOffsetAdjustment
-
-    // Consume the space before `{` (becomes the block prefix) and the `{` itself.
-    val scanStart = pkgDef.pid.span.end - srcOffset
-    var braceIdx = scanStart
-    while (braceIdx < srcText.length && srcText.charAt(braceIdx) != '{') {
-      braceIdx += 1
+    val nameEnd = pkgDef.pid.span.end - srcOffset
+    val open = visitor.indexOfNextNonWhitespace(nameEnd)
+    val braced = srcText.startsWith("{", open)
+    if (!braced && !srcText.startsWith(":", open)) {
+      throw visitor.unmappedException(pkgDef)
     }
-    val beforeBrace = srcText.substring(scanStart, braceIdx)
-    visitor.updateCursor(braceIdx + 1 + srcOffset)
+    visitor.updateCursor(open + 1 + srcOffset)
 
     val rpStmts = convertBody(pkgDef.stats, visitor)
 
-    // Consume the space before `}` (becomes the block end) and the `}` itself.
-    val afterStart = visitor.getCursor - srcOffset
-    var closeIdx = afterStart
-    while (closeIdx < srcText.length && srcText.charAt(closeIdx) != '}') {
-      closeIdx += 1
-    }
-    val afterBody = srcText.substring(afterStart, closeIdx)
-    visitor.updateCursor(closeIdx + 1 + srcOffset)
+    val bodyEnd = visitor.getCursor
+    val close =
+      if (braced) visitor.indexOfNextNonWhitespace(bodyEnd)
+      else endMarker.fold(bodyEnd)(_._1)
+    visitor.updateCursor((if (braced) close + 1 else close) + srcOffset)
 
     val block = new J.Block(
       Tree.randomId(),
-      ScalaSpace.format(beforeBrace),
-      Markers.EMPTY,
+      ScalaSpace.format(srcText, nameEnd, open),
+      if (braced) Markers.EMPTY else Markers.build(Collections.singletonList(new IndentedSyntax(Tree.randomId()))),
       JRightPadded.build(false),
       rpStmts,
-      ScalaSpace.format(afterBody)
+      ScalaSpace.format(srcText, bodyEnd, close)
     )
 
-    new S.PackageDeclaration(Tree.randomId(), prefix, Markers.EMPTY, namePkg, block)
+    val pkg = new S.PackageDeclaration(Tree.randomId(), prefix, Markers.EMPTY, namePkg, block)
+    endMarker.fold(pkg) { case (endStart, nameStart) =>
+      visitor.endMarkerAfter(pkg, endStart, nameStart, pkgDef.span.end - srcOffset)
+    }
   }
 
   /**
@@ -250,6 +243,7 @@ class ScalaASTConverter {
   private def createPackageDeclaration(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): (J.Package, Trees.PackageDef[?]) = {
     // Extract the prefix (whitespace before 'package' keyword)
     val prefix = visitor.extractPrefix(pkgDef.span)
+    val beforeFirstName = beforePackageName(pkgDef, visitor)
 
     var clause: Trees.PackageDef[?] = pkgDef
     var packageExpr: Expression = TypeTree.build(packageNameFromSource(clause, visitor), '`')
@@ -258,8 +252,7 @@ class ScalaASTConverter {
     while (chained.isDefined) {
       clause = chained.get
       val beforeKeyword = visitor.extractPrefix(clause.span)
-      val beforeName = ScalaSpace.format(visitor.getSourceText, visitor.getCursor + "package".length,
-        clause.pid.span.start - visitor.getOffsetAdjustment)
+      val beforeName = beforePackageName(clause, visitor)
       val markers = new util.ArrayList[org.openrewrite.marker.Marker]()
       markers.add(ChainedPackage(Tree.randomId()))
       if (end == ';') {
@@ -281,11 +274,16 @@ class ScalaASTConverter {
       Tree.randomId(),
       prefix,
       markers,
-      packageExpr.withPrefix(Space.build(" ", Collections.emptyList())),
+      packageExpr.withPrefix(beforeFirstName),
       Collections.emptyList()
     )
     (declaration, clause)
   }
+
+  /** The space between the `package` keyword, where the cursor is, and the name after it. */
+  private def beforePackageName(pkgDef: Trees.PackageDef[?], visitor: ScalaTreeVisitor): Space =
+    ScalaSpace.format(visitor.getSourceText, visitor.getCursor + "package".length,
+      pkgDef.pid.span.start - visitor.getOffsetAdjustment)
 
   /**
    * The clause that directly follows `clause` and holds the rest of the file. A braced package is a statement, and an

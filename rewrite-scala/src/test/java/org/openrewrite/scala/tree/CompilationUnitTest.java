@@ -546,6 +546,77 @@ class CompilationUnitTest implements RewriteTest {
     }
 
     @Test
+    void indentedPackagesNextToOtherStatements() {
+        rewriteRun(
+          scala(
+            """
+            object First
+
+            package a.b /* : */ :
+              class A
+
+              package c:
+                val x = 42
+              end c
+            end b
+
+            package d:
+              val y = 1
+
+            @main def run = println(a.b.c.x)
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements()).hasSize(4);
+                S.PackageDeclaration ab = (S.PackageDeclaration) cu.getStatements().get(1);
+                assertThat(ab.getName().getPackageName()).isEqualTo("a.b");
+                assertThat(ab.getBody().getStatements()).hasSize(2)
+                  .last().isInstanceOf(S.PackageDeclaration.class);
+                assertThat(((S.PackageDeclaration) cu.getStatements().get(2)).getBody().getStatements()).hasSize(1);
+            })
+          )
+        );
+    }
+
+    @Test
+    void packagesInsideAnIndentedPackage() {
+        rewriteRun(
+          scala(
+            """
+            package outer:
+              package inner:
+                val x = 1
+              package braced {
+                val y = 2
+              }
+              end braced
+            end outer
+            """
+          )
+        );
+    }
+
+    @Test
+    void spaceBeforePackageName() {
+        rewriteRun(
+          scala(
+            """
+            package  a
+            package /* b */ b
+
+            object First
+
+            package /* c */ c:
+              class C
+
+            package  d {
+              class D
+            }
+            """
+          )
+        );
+    }
+
+    @Test
     void nestedBracedPackages() {
         rewriteRun(
           scala(

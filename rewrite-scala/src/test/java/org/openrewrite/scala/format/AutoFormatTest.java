@@ -126,6 +126,32 @@ class AutoFormatTest implements RewriteTest {
     }
 
     @Test
+    void indentsTheBodyOfAnIndentedPackage() {
+        rewriteRun(
+          scala(
+            """
+              object First
+
+              package a:
+                  package b:
+                      def x = 1
+                  end b
+              end a
+              """,
+            """
+              object First
+
+              package a:
+                package b:
+                  def x = 1
+                end b
+              end a
+              """
+          )
+        );
+    }
+
+    @Test
     void leavesFormattedCodeUnchanged() {
         rewriteRun(
           scala(
