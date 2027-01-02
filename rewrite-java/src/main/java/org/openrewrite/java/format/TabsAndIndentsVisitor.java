@@ -702,7 +702,7 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                         char c = text.charAt(i);
                         if (c == '\n') {
                             multiline.append(c);
-                            for (int j = 0; j < Math.abs(shift) && i+j+1 < text.length() && (text.charAt(j + i + 1) == ' ' || text.charAt(j + i + 1) == '\t'); j++) {
+                            for (int j = 0; j < Math.abs(shift) && i + 1 < text.length() && (text.charAt(i + 1) == ' ' || text.charAt(i + 1) == '\t'); j++) {
                                 i++;
                             }
                         } else {

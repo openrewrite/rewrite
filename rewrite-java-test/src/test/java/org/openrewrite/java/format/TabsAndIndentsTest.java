@@ -1263,6 +1263,32 @@ class TabsAndIndentsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void blockCommentWithLinesIndentedLessMovedLeft() {
+        rewriteRun(
+          java(
+            """
+              public class A {
+                        /* first line
+                 * second line
+               * third line
+                        */
+                  int a;
+              }
+              """,
+            """
+              public class A {
+                  /* first line
+              * second line
+              * third line
+                  */
+                  int a;
+              }
+              """
+          )
+        );
+    }
+
     @SuppressWarnings("TextBlockMigration")
     @Test
     void blockCommentCRLF() {
