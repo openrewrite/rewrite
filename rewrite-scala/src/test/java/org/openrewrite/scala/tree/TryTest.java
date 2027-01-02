@@ -541,6 +541,7 @@ class TryTest implements RewriteTest {
               def d = try { 1 } catch onError { e =>
                 2
               }
+              def e = try { 1 } catch { handler /* 3 */ ; }
             }
             """,
             spec -> spec.afterRecipe(cu -> {
@@ -551,7 +552,7 @@ class TryTest implements RewriteTest {
                         return super.visitSTry(tryable, p);
                     }
                 }.visit(cu, 0);
-                assertThat(tries).hasSize(4).allSatisfy(t -> {
+                assertThat(tries).hasSize(5).allSatisfy(t -> {
                     assertThat(t.getCatches()).isNotNull();
                     Statement handler = t.getCatches().getStatements().get(0);
                     Expression expression = handler instanceof S.ExpressionStatement es ? es.getExpression() : (Expression) handler;

@@ -8291,7 +8291,8 @@ class ScalaTreeVisitor(
   private def withoutImplicitReturn(block: J.Block): J.Block =
     block.withStatements(ListUtils.mapLast(block.getStatements, {
       case ret: J.Return if ret.getMarkers.findFirst(classOf[ImplicitReturn]).isPresent =>
-        new S.ExpressionStatement(Tree.randomId(), ret.getExpression.withPrefix(ret.getPrefix))
+        // `withStatements` finds the padding, such as a trailing `;`, by the statement's id.
+        new S.ExpressionStatement(ret.getId, ret.getExpression.withPrefix(ret.getPrefix))
       case statement => statement
     }: java.util.function.Function[Statement, Statement]))
 
