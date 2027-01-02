@@ -1,6 +1,10 @@
+import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
+
+import pytest
 
 from rewrite.rpc import venv_manager
 
@@ -49,6 +53,38 @@ def test_install_into_venv_force_reinstalls_mutable_local_sources(monkeypatch, t
     venv_manager.install_into_venv(venv_dir, "./local-recipes", force=True)
     py = str(venv_manager.venv_python(venv_dir))
     assert calls == [[py, "-m", "pip", "install", "--upgrade", "--force-reinstall", "./local-recipes"]]
+
+
+def _write_wheel(directory: Path, dist_name: str, version: str) -> None:
+    directory.mkdir(exist_ok=True)
+    dist_info = f"{dist_name}-{version}.dist-info"
+    with zipfile.ZipFile(directory / f"{dist_name}-{version}-py3-none-any.whl", "w") as wheel:
+        wheel.writestr(f"{dist_info}/METADATA", f"Metadata-Version: 2.1\nName: {dist_name}\nVersion: {version}\n")
+        wheel.writestr(f"{dist_info}/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        wheel.writestr(f"{dist_info}/RECORD", "")
+
+
+@pytest.mark.parametrize("spec", ["openrewrite", "openrewrite==2.0"])
+def test_install_into_venv_installs_the_version_the_engine_already_has(monkeypatch, tmp_path, spec):
+    wheels = tmp_path / "wheels"
+    _write_wheel(wheels, "openrewrite", "1.0")
+    _write_wheel(wheels, "openrewrite", "2.0")
+    engine = tmp_path / "engine"
+    (engine / "openrewrite-2.0.dist-info").mkdir(parents=True)
+    (engine / "openrewrite-2.0.dist-info" / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: openrewrite\nVersion: 2.0\n")
+    monkeypatch.setenv("PYTHONPATH", str(engine))
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(wheels))
+    venv_dir = tmp_path / "openrewrite"
+    venv_manager.create_venv(sys.executable, venv_dir)
+
+    venv_manager.install_into_venv(venv_dir, "openrewrite==1.0")
+    assert venv_manager.installed_version(venv_dir, "openrewrite") == "1.0"
+
+    venv_manager.install_into_venv(venv_dir, spec)
+    assert venv_manager.installed_version(venv_dir, "openrewrite") == "2.0"
+    assert os.environ["PYTHONPATH"] == str(engine)
 
 
 def test_remove_venv_deletes_the_directory(tmp_path):
