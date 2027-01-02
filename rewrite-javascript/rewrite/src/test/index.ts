@@ -15,3 +15,4 @@
  */
 export * from "./rewrite-test";
 export * from "./run-program";
+export * from "./unchanged-with-warning";
