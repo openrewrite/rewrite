@@ -129,6 +129,12 @@ public class MergeSpacesVisitor extends org.openrewrite.java.format.MergeSpacesV
             return mergeExistentialType((S.ExistentialType) tree, ctx);
         } else if (tree instanceof S.Macro) {
             return mergeMacro((S.Macro) tree, ctx);
+        } else if (tree instanceof S.Quote) {
+            return mergeQuote((S.Quote) tree, ctx);
+        } else if (tree instanceof S.Quote.Type) {
+            return mergeQuoteType((S.Quote.Type) tree, ctx);
+        } else if (tree instanceof S.Splice) {
+            return mergeSplice((S.Splice) tree, ctx);
         } else if (tree instanceof S.ExtensionMethods) {
             return mergeExtensionMethods((S.ExtensionMethods) tree, ctx);
         } else if (tree instanceof S.For) {
@@ -593,6 +599,41 @@ public class MergeSpacesVisitor extends org.openrewrite.java.format.MergeSpacesV
         m = m.withPrefix(visitSpace(m.getPrefix(), Space.Location.LANGUAGE_EXTENSION, newMacro.getPrefix()));
         m = m.withMarkers(visitMarkers(m.getMarkers(), newMacro.getMarkers()));
         return m.withExpression(visitAndCast(m.getExpression(), newMacro.getExpression()));
+    }
+
+    private J mergeQuote(S.Quote quote, @Nullable Object ctx) {
+        if (quote == ctx || !(ctx instanceof S.Quote)) {
+            return quote;
+        }
+        S.Quote newQuote = (S.Quote) ctx;
+        S.Quote q = quote;
+        q = q.withPrefix(visitSpace(q.getPrefix(), Space.Location.LANGUAGE_EXTENSION, newQuote.getPrefix()));
+        q = q.withMarkers(visitMarkers(q.getMarkers(), newQuote.getMarkers()));
+        return q.withBody(visitAndCast(q.getBody(), newQuote.getBody()));
+    }
+
+    private J mergeQuoteType(S.Quote.Type type, @Nullable Object ctx) {
+        if (type == ctx || !(ctx instanceof S.Quote.Type)) {
+            return type;
+        }
+        S.Quote.Type newType = (S.Quote.Type) ctx;
+        S.Quote.Type t = type;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.LANGUAGE_EXTENSION, newType.getPrefix()));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), newType.getMarkers()));
+        t = t.getPadding().withDefinitions(ListUtils.map(t.getPadding().getDefinitions(), (index, d) ->
+                visitRightPadded(d, JRightPadded.Location.LANGUAGE_EXTENSION, newType.getPadding().getDefinitions().get(index))));
+        return t.getPadding().withTypeExpression(visitRightPadded(t.getPadding().getTypeExpression(), JRightPadded.Location.LANGUAGE_EXTENSION, newType.getPadding().getTypeExpression()));
+    }
+
+    private J mergeSplice(S.Splice splice, @Nullable Object ctx) {
+        if (splice == ctx || !(ctx instanceof S.Splice)) {
+            return splice;
+        }
+        S.Splice newSplice = (S.Splice) ctx;
+        S.Splice s = splice;
+        s = s.withPrefix(visitSpace(s.getPrefix(), Space.Location.LANGUAGE_EXTENSION, newSplice.getPrefix()));
+        s = s.withMarkers(visitMarkers(s.getMarkers(), newSplice.getMarkers()));
+        return s.withBody(visitAndCast(s.getBody(), newSplice.getBody()));
     }
 
     private J mergeExtensionMethods(S.ExtensionMethods ext, @Nullable Object ctx) {

@@ -16,7 +16,7 @@
 package org.openrewrite.scala.internal
 
 import dotty.tools.dotc.CompilationUnit
-import dotty.tools.dotc.ast.{tpd, untpd}
+import dotty.tools.dotc.ast.{Trees, tpd, untpd}
 import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.core.Types.{Type, TypeVars}
 import dotty.tools.dotc.typer.{Typer, TyperPhase}
@@ -132,8 +132,8 @@ private[internal] final class TyperRecorder {
 
   def track(index: UntypedNodeIndex): Unit = index.foreach((_, trees) => trees.foreach(sources.add))
 
-  def recordTyped(tree: untpd.Tree, result: tpd.Tree): Unit =
-    if (sources.contains(tree) && !isCachedAdaptation(tree, result)) {
+  def recordTyped(tree: untpd.Tree, result: tpd.Tree)(using Context): Unit =
+    if (sources.contains(tree) && !isCachedAdaptation(tree, result) && !isWrappedInContextFunction(tree, result)) {
       val previous = typed.put(tree, result)
       if (previous ne result) {
         if (previous != null) release(previous)
@@ -149,6 +149,21 @@ private[internal] final class TyperRecorder {
   private def isCachedAdaptation(tree: untpd.Tree, result: tpd.Tree): Boolean = {
     val previous = typed.get(tree)
     previous != null && (previous ne result) && (adapted.get(previous) eq result)
+  }
+
+  /**
+   * Where a context function is expected, the typer makes the tree the body of one. It types the tree as that body
+   * first, and then reports the function as the typing of the same tree. Nested context functions are reported from
+   * the innermost outwards.
+   */
+  private def isWrappedInContextFunction(tree: untpd.Tree, result: tpd.Tree)(using Context): Boolean = {
+    val body = typed.get(tree)
+    def wrapsBody(wrapper: tpd.Tree): Boolean = wrapper match {
+      case Trees.Block(List(function: Trees.DefDef[?]), _: Trees.Closure[?]) =>
+        (function.rhs eq body) || (function.rhs eq adapted.get(body)) || wrapsBody(function.rhs)
+      case _ => false
+    }
+    body != null && wrapsBody(result)
   }
 
   private def release(typing: tpd.Tree): Unit = {

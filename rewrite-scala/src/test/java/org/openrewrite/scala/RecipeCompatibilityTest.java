@@ -116,6 +116,30 @@ class RecipeCompatibilityTest implements RewriteTest {
     }
 
     @Test
+    void findTypesSkipsMemberNamedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("Html", false)),
+          scala(
+            """
+              class Html(val `class`: String)
+              """
+          ),
+          scala(
+            """
+              object O {
+                def f(h: Html) = h.`class`
+              }
+              """,
+            """
+              object O {
+                def f(h: /*~~>*/Html) = h.`class`
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void findTypesInTypeParameterBounds() {
         rewriteRun(
           spec -> spec.recipe(new FindTypes("java.util.LinkedList", false)),

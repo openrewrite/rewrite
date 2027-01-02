@@ -18,6 +18,7 @@ package org.openrewrite.hcl.tree;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Issue;
 import org.openrewrite.Recipe;
 import org.openrewrite.hcl.HclIsoVisitor;
 import org.openrewrite.hcl.HclVisitor;
@@ -207,6 +208,36 @@ class HclAttributeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/6446")
+    @Test
+    void forKeywordsAsNames() {
+        List<String> names = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new HclVisitor<ExecutionContext>() {
+              @Override
+              public Hcl visitAttribute(Hcl.Attribute attribute, ExecutionContext ctx) {
+                  names.add(attribute.getSimpleName());
+                  return super.visitAttribute(attribute, ctx);
+              }
+          })),
+          hcl(
+            """
+              resource "azurerm_policy_definition" "allowed_locations" {
+                if = "a"
+                in = "b"
+                policy_rule = jsonencode({
+                  if = {
+                    field = "location"
+                  }
+                  in = ["eastus"]
+                })
+              }
+              """
+          )
+        );
+        assertThat(names).containsExactly("if", "in", "policy_rule", "if", "field", "in");
     }
 
     @Test

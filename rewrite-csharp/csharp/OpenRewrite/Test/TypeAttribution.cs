@@ -448,14 +448,35 @@ internal static class TypeAttribution
                     return new[] { info.CastInfo.Symbol, info.OperationInfo.Symbol }.OfType<IMethodSymbol>();
                 case Ordering or SelectClause or GroupClause when source.Whole.FirstOrDefault(n => n is OrderingSyntax or SelectOrGroupClauseSyntax) is { } part:
                     return model.GetSymbolInfo(part).Symbol is IMethodSymbol query ? [query] : [];
+                case ForEachLoop or ForEachVariableLoop when source.First.Parent is CommonForEachStatementSyntax loop:
+                    return Extensions([model.GetForEachStatementInfo(loop).GetEnumeratorMethod,
+                        ..loop is ForEachVariableStatementSyntax variables ? Deconstructs(model.GetDeconstructionInfo(variables)) : []]);
+                case DeconstructionPattern when source.First.Parent!.FirstAncestorOrSelf<RecursivePatternSyntax>() is { } pattern:
+                    return Extensions([(model.GetOperation(pattern) as IRecursivePatternOperation)?.DeconstructSymbol]);
                 case Expression when node is Empty || IsControlParentheses(node):
                     return [];
                 case Expression when (Whole ?? source.Ending<ElementBindingExpressionSyntax>() ?? (ExpressionSyntax?)source.Ending<ElementAccessExpressionSyntax>()) is { } expression:
-                    return [..Conversion(expression), ..OperatorOrIndexer(expression)];
+                    return [..Conversion(expression), ..OperatorOrIndexer(expression), ..Extensions(AwaitedAssignedOrAdded(node, expression))];
                 default:
                     return [];
             }
         }
+
+        private IEnumerable<ISymbol?> AwaitedAssignedOrAdded(J node, ExpressionSyntax expression) => (node, expression) switch
+        {
+            (AwaitExpression, AwaitExpressionSyntax awaited) => [model.GetAwaitExpressionInfo(awaited).GetAwaiterMethod],
+            (Assignment, AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax } assignment) =>
+                Deconstructs(model.GetDeconstructionInfo(assignment)),
+            (InitializerExpression, InitializerExpressionSyntax { RawKind: (int)SyntaxKind.CollectionInitializerExpression } initializer) =>
+                initializer.Expressions.Select(e => model.GetCollectionInitializerSymbolInfo(e).Symbol).Distinct(SymbolEqualityComparer.Default),
+            _ => []
+        };
+
+        private static IEnumerable<IMethodSymbol?> Deconstructs(DeconstructionInfo deconstruction) =>
+            deconstruction.Nested.SelectMany(Deconstructs).Prepend(deconstruction.Method);
+
+        private static IEnumerable<IMethodSymbol> Extensions(IEnumerable<ISymbol?> called) =>
+            called.OfType<IMethodSymbol>().Where(m => m.IsExtensionMethod || m.ContainingType is { IsExtension: true });
 
         /// <summary>The compiler reports a conversion of <c>(a.B)</c> on <c>a.B</c> and <c>B</c> too, and the outermost node has it.</summary>
         private IEnumerable<IMethodSymbol> Conversion(ExpressionSyntax expression) =>

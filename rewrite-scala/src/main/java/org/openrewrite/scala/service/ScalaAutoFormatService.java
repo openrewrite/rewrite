@@ -20,10 +20,16 @@ import org.openrewrite.Tree;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.scala.format.AutoFormatVisitor;
+import org.openrewrite.scala.format.NormalizeFormatVisitor;
 
 public class ScalaAutoFormatService extends AutoFormatService {
     @Override
     public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
         return new AutoFormatVisitor<>(stopAfter);
+    }
+
+    @Override
+    public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
+        return new NormalizeFormatVisitor<>(stopAfter);
     }
 }

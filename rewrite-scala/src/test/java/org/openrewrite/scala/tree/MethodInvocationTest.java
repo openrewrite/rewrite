@@ -17,6 +17,8 @@ package org.openrewrite.scala.tree;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
@@ -400,6 +402,23 @@ class MethodInvocationTest implements RewriteTest {
                 val single = Option.apply[String]("hello")
               }
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "this()( o)",
+      "this() /*1*/ ( /*2*/ using /*3*/ o)",
+      "this()()(o)",
+      "this( /*1*/ )() /*2*/ ( o )",
+      "this(1)()(using o)",
+      "{ this()(); println( o ) }"
+    })
+    void selfCallWithSeveralArgumentLists(String call) {
+        rewriteRun(
+          scala(
+            "class A(i: Int) {\n  def this(o: String) = " + call + "\n}\n"
           )
         );
     }
