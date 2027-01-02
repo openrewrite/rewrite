@@ -223,8 +223,7 @@ public class SimplifyBooleanExpressionVisitor extends JavaVisitor<ExecutionConte
                 }
             }
         }
-        if (j instanceof Expression && ternary.getType() == JavaType.Primitive.Boolean &&
-            isBoxedBoolean((Expression) j) &&
+        if (j instanceof Expression && changesPrimitiveType(ternary, (Expression) j) &&
             getCursor().firstEnclosing(SourceFile.class) instanceof J.CompilationUnit) {
             return ternary;
         }
@@ -275,6 +274,15 @@ public class SimplifyBooleanExpressionVisitor extends JavaVisitor<ExecutionConte
 
     private static boolean isPrimitiveOperand(Expression expression) {
         return expression.getType() instanceof JavaType.Primitive && expression.getType() != JavaType.Primitive.String;
+    }
+
+    /**
+     * `true ? 1 : 2.0` is the double 1.0, and `true ? boxed : 0` unboxes, so the operand alone is not the same value.
+     */
+    private static boolean changesPrimitiveType(J.Ternary ternary, Expression replacement) {
+        JavaType type = ternary.getType();
+        return type instanceof JavaType.Primitive && type != JavaType.Primitive.String && type != JavaType.Primitive.Null &&
+               replacement.getType() != null && replacement.getType() != type;
     }
 
     private static boolean isBoxedBoolean(Expression expression) {

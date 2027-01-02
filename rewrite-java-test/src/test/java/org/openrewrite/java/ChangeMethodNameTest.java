@@ -1297,4 +1297,179 @@ class ChangeMethodNameTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void qualifyCallsThatANestedClassWouldHide() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("Outer old*()", "fresh", null, null)),
+          java(
+            """
+              class Outer {
+                  String oldInstance() {
+                      return "outer";
+                  }
+
+                  String call() {
+                      return oldInstance();
+                  }
+
+                  class Hiding {
+                      String fresh() {
+                          return "hiding";
+                      }
+
+                      String call() {
+                          return oldInstance();
+                      }
+                  }
+
+                  class NotHiding {
+                      String call() {
+                          return oldInstance();
+                      }
+                  }
+              }
+              """,
+            """
+              class Outer {
+                  String fresh() {
+                      return "outer";
+                  }
+
+                  String call() {
+                      return fresh();
+                  }
+
+                  class Hiding {
+                      String fresh() {
+                          return "hiding";
+                      }
+
+                      String call() {
+                          return Outer.this.fresh();
+                      }
+                  }
+
+                  class NotHiding {
+                      String call() {
+                          return fresh();
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifyStaticCallsThatANestedClassWouldHide() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("Outer old()", "fresh", null, null)),
+          java(
+            """
+              class Outer {
+                  static String old() {
+                      return "outer";
+                  }
+
+                  Object anonymous = new Object() {
+                      String fresh() {
+                          return old();
+                      }
+                  };
+              }
+              """,
+            """
+              class Outer {
+                  static String fresh() {
+                      return "outer";
+                  }
+
+                  Object anonymous = new Object() {
+                      String fresh() {
+                          return Outer.fresh();
+                      }
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifyStaticallyImportedCallsThatTheClassWouldHide() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodName("lib.Lib old(int)", "fresh", null, null)),
+          java(
+            """
+              package lib;
+              public class Lib {
+                  public static void old(int i) {
+                  }
+              }
+              """,
+            """
+              package lib;
+              public class Lib {
+                  public static void fresh(int i) {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import static lib.Lib.old;
+
+              class Test {
+                  void fresh(String s) {
+                      old(1);
+                  }
+              }
+              """,
+            """
+              import lib.Lib;
+
+              class Test {
+                  void fresh(String s) {
+                      Lib.fresh(1);
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import static lib.Lib.old;
+
+              class PartlyHidden {
+                  void call() {
+                      old(1);
+                  }
+
+                  static class Hiding {
+                      void fresh() {
+                          old(2);
+                      }
+                  }
+              }
+              """,
+            """
+              import lib.Lib;
+
+              import static lib.Lib.fresh;
+
+              class PartlyHidden {
+                  void call() {
+                      fresh(1);
+                  }
+
+                  static class Hiding {
+                      void fresh() {
+                          Lib.fresh(2);
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -225,6 +225,7 @@ public class UnnecessaryParenthesesVisitor<P> extends JavaVisitor<P> {
         if (mi.getSelect() instanceof J.Parentheses) {
             J.Parentheses<?> parentheses = (J.Parentheses<?>) mi.getSelect();
             if (parentheses.getTree() instanceof J.Assignment ||
+                    parentheses.getTree() instanceof J.AssignmentOperation ||
                     parentheses.getTree() instanceof J.Binary ||
                     parentheses.getTree() instanceof J.Ternary ||
                     parentheses.getTree() instanceof J.TypeCast ||
